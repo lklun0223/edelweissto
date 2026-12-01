@@ -126,7 +126,8 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
   const expenseTotal=Object.hasOwn(draft,'expense')?draft.expense:ledger.settings.weekly_formula_expenses?.[end]??null;
   const historicalTotal=rows.expenses.some(({record})=>record.data.type==='GENERAL'&&record.data.entry_week===week)?
     difference(0,sumKnown(rows.expenses.map(row=>row.cents))):null;
-  const recordedExpense=expenseTotal??historicalTotal??confirmedWeek(ledger,week)?.entered_expense??null;
+  const settledExpense=confirmedWeek(ledger,week)?.entered_expense??null;
+  const recordedExpense=expenseTotal??historicalTotal??settledExpense;
   const included=includedExpenseDetails(ledger,cutoff);
   const special=sumKnown([
     ...rows.expenses.filter(({record})=>specialOutflow(record)).map(row=>difference(0,row.cents)),
@@ -144,7 +145,12 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
   const general=difference(expense,special);
   const change=difference(closing,opening);
   const estimatedChange=change!==null&&(observed===null||openingObserved===null);
+  const incomeSource=hasTotal?'entered':recordedIncome!==null?'movements':income!==null?'inferred':'missing';
+  const expenseSource=expenseTotal!==null?'entered':historicalTotal!==null?'movements':
+    settledExpense!==null?'settlement':expense!==null?'inferred':'missing';
   return {week,end,rows,opening,openingEstimated:opening!==null&&openingObserved===null,observed,expense,income,closing,special,general,reconciliation,
+    sources:{income:incomeSource,expense:expenseSource,enteredIncome:typeof declaredIncome==='object'?
+      declaredIncome?.amount??null:declaredIncome,includedIncome:Array.isArray(declaredIncome?.included)?declaredIncome.included:null},
     recordedIncome,recordedExpense,actualIncome,incomeTotal,expenseTotal,estimate,inferExpense,inferIncome,change,estimatedChange,
     ambiguousIncome:!hasTotal&&aggregates.length>1,
     missingRates:special===null||[...rows.income,...rows.expenses].some(row=>row.cents===null)};

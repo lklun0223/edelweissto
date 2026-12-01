@@ -95,7 +95,7 @@ let prepTool=null;
 const savingsDrafts=new Map();
 let fxStatus='',fxLoading=false;
 let currentTrip=null;
-let tripListScroll=0,tripTab='itinerary',prepArea='weekly';
+let tripListScroll=0,tripTab='itinerary',prepArea='journey',journeySection='todo';
 const budgetSelection=new Map();
 const budgetDisclosures=new Map();
 let workDays=7,workDate=today(),showCurrentHour=false,workMobileGrid=false;
@@ -815,7 +815,7 @@ function overview() {
     sundayHistory(ledger.settings).length?null:actionButton('Add your first Sunday savings','Wallet',()=>{
       navigate('Pre-departure',{prepArea:'weekly',scroll:0});content.querySelector('[data-formula=closing]')?.focus();
     }),
-    model.grants.length?actionButton('Subsidy','subsidy',()=>showSection('Pre-departure','subsidy')):null,
+    model.grants.length?actionButton('Subsidies','subsidy',()=>showSection('Pre-departure','subsidy')):null,
     model.approved===0||model.missing?actionButton('Funding details','CircleHelp',grantDiagnostics):null);
   const instrument=funding.obligations.length?fundingInstrument({h,button,chart:allocationView(funding,{classifiedPreview:true}),amount,tr,selected:selectedAllocation,
     onSelect:id=>{selectedAllocation=id;},
@@ -1200,6 +1200,11 @@ function financialSetup(modal,close,returning) {
     finally{delete modal.dataset.applying;submit.disabled=false;}
   });
 }
+async function changeTaskCompletion(row){
+  const prepared=await prepareBatch(ledger,JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),
+    operations:[{op:'UPDATE',entity:'task',record_id:row.id,expected_revision:row.revision,changes:{done:!row.data.done}}]}));
+  await save(prepared.next,'Update task');
+}
 function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
   const data=row.data,flags=[];
   if(isSnapshotSettlement(row))flags.push('Wallet settlement estimate');
@@ -1250,11 +1255,7 @@ function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
   }
   const linkedBudget=row.entity==='task'&&ledger.records.find(item=>item.id===data.budget_item_id);
   if(linkedBudget)actions.push(button(tr('Open linked budget item'),()=>edit(linkedBudget.entity,linkedBudget)));
-  if(row.entity==='task') actions.push(button(tr(data.done?'Reopen':'Complete'),()=>run(async()=>{
-    const prepared=await prepareBatch(ledger,JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),
-      operations:[{op:'UPDATE',entity:row.entity,record_id:row.id,expected_revision:row.revision,changes:{done:!data.done}}]}));
-    await save(prepared.next,'Update task');
-  })));
+  if(row.entity==='task') actions.push(button(tr(data.done?'Reopen':'Complete'),()=>run(()=>changeTaskCompletion(row))));
   if(row.entity==='document') {
     if(ledger.attachments?.[row.id]) actions.push(button(tr('Download'),()=>{
       const link=h('a',{href:ledger.attachments[row.id],download:data.file_name});document.body.append(link);link.click();link.remove();
@@ -1269,11 +1270,12 @@ function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
     const primary=actions[0];
     const options=h('div',{class:'ng-record-actions'},...actions.slice(1),
       actionButton('Edit','Pencil',()=>edit(row.entity,row)),actionButton('Delete','Trash2',()=>remove(row),{kind:'danger'}));
-    return h('article',{class:'ng-grant-row','data-record-id':row.id},
+    return h('article',{class:'ng-grant-row','data-record-id':row.id,'data-grant-status':data.status},
       h('div',{},h('strong',{},data.description),h('small',{},tr(optionLabels[data.status]??data.status))),moneyText(cents(data.amount),data.currency),
       totals?h('p',{class:'ng-grant-progress'},tr('Received')+' '+moneyText(totals.receivedCents).textContent,
         data.status==='已批核等待發放'?' · '+tr('Outstanding')+' '+moneyText(totals.outstandingCents).textContent:null):null,
-      h('div',{class:'ng-grant-actions'},primary,commandMenu(tr('Actions for')+' '+data.description,options)));
+      h('div',{class:'ng-grant-actions'},primary,commandMenu(tr('Actions for')+' '+data.description,options)),
+      data.note?ledgerNotes(row):null);
   }
   if(folio===true) {
     const state=remaining?ledgerPaymentState(remaining):null;
@@ -1283,20 +1285,22 @@ function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
     const metadata=[data.due_date?tr('Due')+' '+compactDate(data.due_date):null,data.subcategory,
       data.frequency&&data.frequency!=='ONCE'?tr(optionLabels[data.frequency]??data.frequency):null].filter(Boolean);
     const actions=h('div',{class:'ng-budget-row-actions'},
-      data.kind!=='RESERVE'?actionButton('Record payment','payment',()=>openBudgetPayment(row),{only:true}):null,
+      data.kind!=='RESERVE'?actionButton('Record payment','payment',()=>openBudgetPayment(row),
+        {only:!detail||state==='Fully paid',kind:detail&&state!=='Fully paid'?'primary':'secondary'}):null,
       commandMenu(tr('Actions for')+' '+data.description,recordActions));
     const details=[remaining?.deposit?tr('Refundable deposit'):null,
       participantShare!==1?tr('Your share')+' '+(participantShare*100).toFixed(1)+'%':null,
       data.confidence?tr(optionLabels[data.confidence]??data.confidence):null,
       data.kind==='RESERVE'?tr('Emergency reserve'):null].filter(Boolean);
-    const showRemaining=remaining&&state!=='Unpaid';
-    const showEstimate=remaining?.currency!=='HKD'&&remaining?.planned!=null&&!showRemaining;
+    const showRemaining=remaining&&state!=='Unpaid'&&state!=='Fully paid';
+    const showEstimate=remaining?.currency!=='HKD'&&remaining?.planned!=null&&state==='Unpaid';
     const rateAction=planningMissing&&state!=='Fully paid'&&!historicalMissing?
       button(tr('Add reference rate'),()=>showSection('Settings','exchange-rates')):null;
     if(rateAction)rateAction.classList.add('ng-ledger-rate-link');
     const identity=h(detail?'div':'button',{type:detail?null:'button',class:'folio-budget-open',
-      'aria-pressed':select?String(selected):null,...(detail?{}:{onclick:()=>select?select(row):edit(row.entity,row)})},
-        h('span',{class:'folio-budget-name'},h('strong',{},data.description),
+      'aria-pressed':select?String(selected):null,...(detail?{}:{onclick:event=>select?select(row,event):edit(row.entity,row)})},
+        h(detail?'div':'span',{class:'folio-budget-name'},
+          detail?h('h2',{class:'ng-detail-title',tabindex:'-1'},data.description):h('strong',{},data.description),
           state?h('small',{class:'ng-ledger-state','data-state':state},tr(state)):null,
           metadata.length||flags.length?h('small',{},[...metadata,...flags.map(tr)].join(' · ')):null),
         h('span',{class:'folio-budget-money'},
@@ -1305,10 +1309,10 @@ function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
             showEstimate?h('small',{},ledgerMoney(remaining.planned,'HKD',true)):null));
     return h('article',{class:'folio-budget-item'+(detail?' ng-budget-selected-record':''),
       'data-record-id':select?null:row.id,'data-budget-choice':select?row.id:null,'data-urgency':String(due.rank)},identity,
+      detail?h('div',{class:'ng-detail-actions'},actionButton('Edit item','Pencil',()=>edit(row.entity,row)),actions):actions,
       select?null:h('div',{class:'ng-ledger-support'},
         remaining?budgetPaymentHistory(row,remaining,details):null,
-        data.note?ledgerNotes(row):null,rateAction),
-      detail?h('div',{class:'ng-detail-actions'},actionButton('Edit item','Pencil',()=>edit(row.entity,row)),actions):actions);
+        data.note?ledgerNotes(row):null,rateAction));
   }
   return h('article',{class:'ng-record','data-record-id':row.id,'data-urgency':String(due.rank)},
     h('button',{type:'button',class:'ng-record-open',onclick:()=>edit(row.entity,row)},
@@ -1639,11 +1643,12 @@ function fundingSources(model) {
     choices.length?h('div',{class:'ng-source-legend',role:'group','aria-label':tr('Funding sources')},...choices.map(choice=>choice.control)):null,
     choices.length?output:null,table);
 }
-function reminderCentre() {
+function reminderCentre({preparation=false}={}) {
   const current=today();
   const horizon=new Date(Date.parse(current+'T00:00:00Z')+14*86400000).toISOString().slice(0,10);
   const reminders=ledger.records.flatMap(row=>{
     const data=row.data;
+    if(preparation&&(data.trip_id||!['task','course','grant'].includes(row.entity)))return [];
     if(row.entity==='task'&&!data.done&&data.due_date&&data.due_date<=horizon)return [{row,date:data.due_date,label:'Task due'}];
     if(row.entity==='course'&&[data.home_approval,data.host_approval].includes('PENDING')&&data.due_date&&data.due_date<=horizon)
       return [{row,date:data.due_date,label:'Course approval'}];
@@ -1656,16 +1661,17 @@ function reminderCentre() {
     return [];
   });
   const start=new Date(Date.parse(current+'T00:00:00Z')-30*86400000).toISOString().slice(0,10);
-  for(const occurrence of billOccurrences(ledger,start,44).filter(row=>!row.paid&&row.data.active!==false))reminders.push({occurrence,date:occurrence.date,label:'Unpaid fixed bill'});
+  if(!preparation)for(const occurrence of billOccurrences(ledger,start,44).filter(row=>!row.paid&&row.data.active!==false))
+    reminders.push({occurrence,date:occurrence.date,label:'Unpaid fixed bill'});
   reminders.sort((a,b)=>a.date.localeCompare(b.date));
   return h('section',{class:'ng-surface'},h('h2',{},'Reminders'),
-    h('p',{class:'ng-caption'},'Due and upcoming records through '+horizon+'. Reminders update when you open Workie and are available offline.'),
+    h('p',{class:'ng-caption'},tr('Due and upcoming through')+' '+compactDate(horizon)),
     reminders.length?h('ol',{class:'ng-timeline'},...reminders.map(({row,occurrence,date,label})=>h('li',{},
-      h('time',{datetime:date},date+(date<current?' · Overdue':'')),
+      h('time',{datetime:date},compactDate(date)+(date<current?' · '+tr('Overdue'):'')),
       button(row?.data.description??occurrence.data.description,()=>row?edit(row.entity,row):
         edit('bill_payment',null,{description:occurrence.data.description,amount:occurrence.data.amount,
-          currency:occurrence.data.currency,rule_id:occurrence.id,period_date:date})),h('small',{},label)))):
-      h('p',{class:'ng-empty'},'No pending reminders in this period.'));
+          currency:occurrence.data.currency,rule_id:occurrence.id,period_date:date})),h('small',{},tr(label))))):
+      h('p',{class:'ng-empty'},tr('No pending reminders in this period.')));
 }
 const arrivalTasks=['Confirm accommodation access and contact','Review saved arrival and registration instructions',
   'Check the next university appointment','Keep emergency and insurance contacts accessible'];
@@ -1792,28 +1798,52 @@ function budgetWorkspace(trip=null,host=content) {
   const chapters=h('div',{class:'ng-budget-chapters',id:'ng-records'});
   const inspector=h('section',{class:'ng-record-inspector','aria-label':tr('Budget item details')});
   const shell=h('div',{class:'ng-master-detail ng-budget-split'},chapters,inspector);
+  let contextCategory=CATEGORIES.find(category=>category.id===(!trip&&filterCategory))??
+    CATEGORIES.find(category=>records.some(row=>row.data.category===category.id))??CATEGORIES[0];
+  function categoryOverview(){
+    const entries=records.filter(row=>row.data.category===contextCategory.id);
+    const obligations=position.obligations.filter(item=>item.category===contextCategory.id);
+    const subtotal=budgetBreakdown(obligations,'cents');
+    return h('div',{class:'ng-detail-placeholder ng-context-overview'},
+      h('p',{class:'ng-context-label'},tr('Budget category')),
+      h('h2',{},tr(contextCategory.name)),
+      h('dl',{},h('div',{},h('dt',{},tr('Items')),h('dd',{},String(entries.length))),
+        h('div',{},h('dt',{},tr(subtotal.incomplete?'Known subtotal':'Still to pay')),
+          h('dd',{},moneyText(obligations.length?subtotal.subtotal:0,'HKD')))),
+      subtotal.unconverted.length?h('p',{class:'ng-caption'},tr('Some items need a reference rate.')):null,
+      h('p',{class:'ng-caption'},tr(entries.length?'Open an item from the list to see payments and notes.':'There are no items in this category.')),
+      actionButton('Add item to category','Plus',()=>add(contextCategory.id),{display:'Add item'}));
+  }
   const storedSelection=budgetSelection.get(key);
   const selectedId=!trip&&filterCategory&&!records.some(row=>row.id===storedSelection&&row.data.category===filterCategory)?null:storedSelection;
-  function drawBudgetDetail(id,{focus=false,returnFocus=false}={}) {
+  function drawBudgetDetail(id,{focus=false,keyboard=false,returnFocus=false}={}) {
     const row=records.find(item=>item.id===id);
     if(row)budgetSelection.set(key,row.id);else budgetSelection.delete(key);
     shell.toggleAttribute('data-selected',Boolean(row));
     for(const choice of chapters.querySelectorAll('[data-budget-choice]'))
       choice.querySelector('.folio-budget-open')?.setAttribute('aria-pressed',String(choice.dataset.budgetChoice===row?.id));
-    inspector.replaceChildren(row?h('div',{class:'ng-detail-inner'},
-      actionButton('Back to budget items','ChevronLeft',()=>drawBudgetDetail(null,{returnFocus:row.id})),
-      h('h2',{class:'ng-detail-title',tabindex:'-1'},tr('Budget item')),
-      recordRow(row,true,{detail:true})):
-      h('div',{class:'ng-detail-placeholder'},h('h2',{},tr('Budget item details')),
-        h('p',{class:'ng-caption'},tr('Choose an item to see its payments, notes and current cost.'))));
+    if(row)contextCategory=CATEGORIES.find(category=>category.id===row.data.category)??contextCategory;
+    const back=row?actionButton('Back to budget items','ChevronLeft',()=>drawBudgetDetail(null,{returnFocus:row.id})):null;
+    back?.classList.add('ng-record-back');
+    inspector.replaceChildren(row?h('div',{class:'ng-detail-inner'},back,recordRow(row,true,{detail:true})):categoryOverview());
+    if(focus&&isSplit(shell)){
+      inspector.scrollTop=0;
+      replaceMotion(inspector);
+      if(keyboard)inspector.querySelector('h2')?.focus({preventScroll:true});
+    }
     if(focus&&!isSplit(shell)) {
       inspector.querySelector('h2')?.focus({preventScroll:true});
-      root.querySelector('.ng-topbar')?.scrollIntoView({block:'nearest'});
-      inspector.scrollIntoView({block:'start'});
+      window.scrollTo({top:0,behavior:'instant'});
+      resetChrome?.();
     }
     if(returnFocus)chapters.querySelector('[data-budget-choice="'+CSS.escape(returnFocus)+'"] .folio-budget-open')?.focus();
   }
-  const choice=row=>recordRow(row,true,{select:item=>drawBudgetDetail(item.id,{focus:true}),selected:row.id===selectedId});
+  inspector.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!event.defaultPrevented&&shell.hasAttribute('data-selected')&&!document.querySelector(':popover-open')){
+      event.preventDefault();drawBudgetDetail(null,{returnFocus:budgetSelection.get(key)});
+    }
+  });
+  const choice=row=>recordRow(row,true,{select:(item,event)=>drawBudgetDetail(item.id,{focus:true,keyboard:event.detail===0}),selected:row.id===selectedId});
   if(!budgetDisclosures.has(key))budgetDisclosures.set(key,new Set([filterCategory||CATEGORIES[0].id]));
   const expanded=budgetDisclosures.get(key);
   if(!trip&&filterCategory)expanded.add(filterCategory);
@@ -1822,7 +1852,10 @@ function budgetWorkspace(trip=null,host=content) {
     const obligations=position.obligations.filter(item=>item.category===category.id);
     const subtotal=budgetBreakdown(obligations,'cents');
     const section=h('details',{class:'ng-final-category','data-budget-category':category.id,open:expanded.has(category.id),
-      ontoggle:event=>{if(event.target.open)expanded.add(category.id);else expanded.delete(category.id);}},
+      ontoggle:event=>{
+        if(!event.target.isConnected)return;
+        if(event.target.open)expanded.add(category.id);else expanded.delete(category.id);
+      }},
       h('summary',{},h('span',{class:'ng-ledger-category-name'},h('b',{},category.label),tr(category.name)),
         h('span',{class:'ng-ledger-category-total'},h('small',{},tr('Still to pay')),
           subtotal.incomplete?h('small',{},tr('Known subtotal')):null,
@@ -1831,6 +1864,10 @@ function budgetWorkspace(trip=null,host=content) {
           subtotal.needsReview?h('small',{},tr('Needs review')):null),icon('ChevronDown')),
       ...rows.map(choice),
       rows.length?null:h('p',{class:'ng-caption'},tr('No items in this category.')));
+    section.querySelector('summary').addEventListener('click',()=>{
+      contextCategory=category;
+      if(!shell.hasAttribute('data-selected'))inspector.replaceChildren(categoryOverview());
+    });
     chapters.append(section);
   }
   const unassigned=records.filter(row=>!CATEGORIES.some(category=>category.id===row.data.category));
@@ -1843,15 +1880,15 @@ function budgetWorkspace(trip=null,host=content) {
       actionButton('Classify items','ListFilter',()=>classifyBudget(unassigned)),
       ...unassigned.map(choice)));
   }
-  host.append(summary);
-  if(duplicateGroups.length)host.append(sectionDisclosure('budget-name-review-'+(key??'vienna'),
+  const overview=h('div',{class:'ng-budget-overview'},summary);
+  if(duplicateGroups.length)overview.append(sectionDisclosure('budget-name-review-'+(key??'vienna'),
     'Review similarly named items',host=>host.append(h('p',{class:'ng-caption'},tr('Compare amounts and dates before deciding whether both items belong in the plan.')),
       ...duplicateGroups.map(group=>h('ul',{},...group.map(row=>h('li',{},
         actionButton(row.data.description,'Pencil',()=>edit(row.entity,row),{
           display:row.data.description+' · '+amount(cents(row.data.amount),row.data.currency)+
             (row.data.due_date?' · '+compactDate(row.data.due_date):''),
         })))))), 'ListFilter',String(duplicateGroups.length)));
-  host.append(shell,budgetPrint(trip,records,position,labels,dependencies,paymentReview));
+  host.append(overview,shell,budgetPrint(trip,records,position,labels,dependencies,paymentReview));
   drawBudgetDetail(selectedId);
 }
 function budgetPrint(trip,records,position,labels,dependencies,paymentReview) {
@@ -1920,26 +1957,44 @@ function classifyBudget(rows,suggestOthers=false) {
 let tripCapacityExpanded;
 const isSplit=shell=>getComputedStyle(shell).getPropertyValue('--split').trim()==='yes';
 function tripDateText(trip) {
-  const dates=[trip.data.start_date,trip.data.end_date].filter(Boolean);
-  return [...new Set(dates)].map(date=>compactDate(date,{day:'numeric',month:'short',year:'numeric'})).join(' – ')||
-    tr('Dates to be confirmed');
+  const dates=[...new Set([trip.data.start_date,trip.data.end_date].filter(Boolean))];
+  return dates.map((date,index)=>compactDate(date,{day:'numeric',month:'short',
+    year:!index&&dates.length===2&&dates[0].slice(0,4)===dates[1].slice(0,4)?undefined:'numeric'})).join(' – ')||tr('Dates to be confirmed');
+}
+const tripSceneIcons={route:'Route',rail:'TrainFront',city:'Landmark',mountain:'Mountain',water:'Waves'};
+function tripStatus(trip,started){
+  if(trip.data.status==='CANCELLED')return 'Cancelled';
+  if(started)return 'Started';
+  return trip.data.status==='CONFIRMED'?'Reserved':'Planned';
+}
+function tripStatusLine(trip,started){
+  const status=tripStatus(trip,started);
+  return h('span',{class:'ng-trip-status','data-trip-status':status},
+    h('span',{},tr(status)),
+    started&&status==='Started'?h('time',{datetime:started.date},compactDate(started.date)):null,
+    h('small',{},tr(trip.data.status==='CANCELLED'?'Excluded from funding plan':'In funding plan')));
 }
 function tripDetail(trip,selectTrip) {
   const data=trip.data;
   const title=data.destination?.trim()||data.description;
+  const started=journeyTimeline(ledger.settings).find(row=>row.id==='J06:'+trip.id);
+  const outstanding=planPosition(renderedModel,trip.id).total;
   const tasks=ledger.records.filter(row=>row.entity==='task'&&row.data.trip_id===trip.id);
   const costs=h('div',{class:'ng-trip-costs'});
   const itinerary=h('section',{class:'ng-trip-reading',id:'ng-trip-itinerary'},
     h('h3',{},tr('Itinerary and trip details')),
     data.note?h('p',{class:'ng-trip-itinerary'},data.note):h('p',{class:'ng-caption'},tr('No itinerary saved.')));
-  const status=data.status?tr(optionLabels[data.status]??data.status):null;
+  const back=actionButton('All trips','ChevronLeft',()=>selectTrip(null));
+  back.classList.add('ng-record-back');
   const detail=h('div',{class:'ng-detail-inner'},
-    actionButton('All trips','ChevronLeft',()=>selectTrip(null)),
-    h('header',{class:'ng-trip-detail-heading'},h('p',{class:'ng-caption'},[tripDateText(trip),status].filter(Boolean).join(' · ')),
+    back,
+    h('header',{class:'ng-trip-detail-heading'},h('p',{class:'ng-caption'},tripDateText(trip)),
       h('h2',{class:'ng-detail-title',tabindex:'-1'},title),
-      title!==data.description?h('p',{},data.description):null),
+      title!==data.description?h('p',{},data.description):null,
+      h('div',{class:'ng-trip-detail-facts'},tripStatusLine(trip,started),
+        h('span',{class:'ng-trip-detail-cost'},h('small',{},tr('Still to pay')),moneyText(outstanding)))),
     h('div',{class:'ng-trip-tools'},
-      tripOpeningAction(trip),actionButton('Edit trip','Pencil',()=>edit('trip',trip)),
+      started?null:tripOpeningAction(trip),actionButton('Edit trip','Pencil',()=>edit('trip',trip)),
       commandMenu(tr('Trip actions'),h('div',{},
         actionButton('Delete trip','Trash2',()=>remove(trip),{kind:'danger'})))),
     segments('ng-trip-mode','Trip detail sections',[['itinerary','Itinerary'],['costs','Costs']],tripTab,key=>{
@@ -1967,60 +2022,52 @@ function tripWorkspace() {
     (a.data.start_date??'9999').localeCompare(b.data.start_date??'9999')||a.data.description.localeCompare(b.data.description));
   const capacity=travelCapacity(renderedModel,trips);
   const vienna=planPosition(renderedModel);
-  const limit=Math.max(1,Math.abs(capacity.cashAfter??0),Math.abs(capacity.expectedAfter??0));
-  const capacityScale=(label,key)=>{
-    const value=capacity[key];
-    const progress=value===null?null:Math.round(value/limit*5000);
-    const drawProgress=(node,percent)=>{
-      node.dataset.negative=String(percent<0);
-      node.style.setProperty('--travel-span',Math.abs(percent)/100+'%');
-    };
-    const bar=progress===null?null:financialFigure(h('span',{'data-negative':String(progress<0),
-      style:'--travel-span:'+Math.abs(progress)/100+'%'}),'travel:bar:'+key,progress,drawProgress);
-    return h('div',{class:'ng-capacity-result'},
-      h('div',{},h('dt',{},tr(label)),financialFigure(
-        h('dd',{'data-travel-metric':key,'data-shortfall':String(value!==null&&value<0)},value===null?tr('Unavailable'):moneyText(value)),
-        'travel:'+key,value,(node,cents)=>node.replaceChildren(moneyText(cents)))),
-      h('div',{class:'ng-capacity-track','aria-hidden':'true','data-known':String(value!==null)},bar));
+  const capacityValue=(tag,key)=>{
+    const value=key==='approved'?approvedDisplay(renderedModel):capacity[key];
+    return financialFigure(h(tag,{'data-travel-metric':key,'data-cents':value,'data-shortfall':String(value!==null&&value<0)},
+      value===null?tr('Unavailable'):moneyText(value)),'travel:'+key,value,
+      (node,updated)=>node.replaceChildren(moneyText(updated)));
   };
-  const detailed=h('dl',{class:'ng-plan-summary'},...[
+  const capacityLine=(label,key,operator=null)=>h('div',{},
+    h('dt',{},operator?h('span',{class:'ng-capacity-operator','aria-hidden':'true'},operator):null,tr(label)),
+    capacityValue('dd',key));
+  const detailed=h('dl',{class:'ng-capacity-breakdown'},...[
       ['Cash available now','available'],[renderedModel.missing&&renderedModel.approved>0?'Approved outstanding with known rates':'Approved outstanding','approved'],
-      ['Expected funding','funding'],['Vienna still to pay','vienna'],
-      ['Cash after Vienna','cash'],['With approved grants','expected'],['Selected trips outstanding','tripsOutstanding'],
-    ].map(([label,key])=>{
-      const value=key==='approved'?approvedDisplay(renderedModel):capacity[key];
-    return h('div',{},h('dt',{},tr(label)),financialFigure(
-      h('dd',{'data-travel-metric':key,'data-shortfall':String(value!==null&&value<0)},value===null?tr('Unavailable'):moneyText(value)),
-      'travel:'+key,value,(node,cents)=>node.replaceChildren(moneyText(cents))));
-    }));
-  const capacityPanel=h('details',{class:'ng-secondary ng-trip-capacity-details',open:tripCapacityExpanded,
-    ontoggle:event=>{if(event.currentTarget.isConnected)tripCapacityExpanded=event.currentTarget.open;}},
-    h('summary',{},h('span',{},tr('Travel capacity')),
-      h('small',{},moneyText(capacity.expectedAfter)),icon('ChevronDown')),
-    h('dl',{class:'ng-capacity-scale','aria-label':tr('Remaining capacity after selected trips')},
-      capacityScale('Cash after trips','cashAfter'),capacityScale('With grants after trips','expectedAfter')),
-    detailed,
-    budgetDependencies([['Vienna still to pay',vienna.obligations,'cents'],['Selected trips outstanding',capacity.tripObligations,'cents']]),
+      ['Expected funding','funding'],['Vienna still to pay','vienna'],['Cash after Vienna','cash'],
+    ].map(([label,key])=>capacityLine(label,key)));
+  const capacityPanel=h('section',{class:'ng-travel-capacity','aria-labelledby':'ng-capacity-title'},
+    h('header',{},h('h2',{id:'ng-capacity-title'},tr('Travel capacity')),
+      h('p',{},tr('Remaining after trips in the funding plan')),capacityValue('strong','expectedAfter'),
+      h('small',{},tr('Includes approved funding still to be received.'))),
+    h('dl',{class:'ng-capacity-breakdown'},capacityLine('Funding capacity before trips','expected'),
+      capacityLine('Included trip obligations','tripsOutstanding','−'),capacityLine('Cash only after trips','cashAfter')),
+    h('details',{class:'ng-secondary ng-trip-capacity-details',open:tripCapacityExpanded,
+      ontoggle:event=>{if(event.currentTarget.isConnected)tripCapacityExpanded=event.currentTarget.open;}},
+      h('summary',{},h('span',{},tr('Full funding breakdown')),icon('ChevronDown')),detailed,
+      budgetDependencies([['Vienna still to pay',vienna.obligations,'cents'],['Included trip obligations',capacity.tripObligations,'cents']])),
     renderedModel.missing?h('p',{class:'ng-caption'},tr('Approved funding needs review.'),' ',
       button(tr('Funding details'),grantDiagnostics)):null,
     renderedModel.cashIssue?h('p',{class:'ng-caption'},tr(renderedModel.cashIssue),' ',
       button(tr(renderedModel.reference?'Review funding':'Enter a Sunday balance'),()=>renderedModel.reference?navigate('Home'):onboarding('history'))):null);
   const list=h('div',{class:'ng-trip-list'});
+  const startedTrips=new Map(journeyTimeline(ledger.settings).filter(row=>row.kind==='J06').map(row=>[row.tripId,row]));
   for(const row of trips) {
     const plan=planPosition(renderedModel,row.id);
     const name=row.data.destination?.trim()||row.data.description;
-    const status=tr(({PLANNED:'Selected',CONFIRMED:'Reserved',CANCELLED:'Cancelled'})[row.data.status]??'Selected');
+    const started=startedTrips.get(row.id);
     list.append(h('button',{type:'button',class:'ng-trip-row','data-trip-id':row.id,
-      'aria-pressed':'false',onclick:()=>selectTrip(row.id)},
-      h('span',{},h('strong',{},name),h('small',{},tripDateText(row)+' · '+status)),
-      h('span',{'data-trip-amounts':''},h('strong',{},moneyText(plan.total)),h('small',{},tr('Outstanding'))),
+      'aria-pressed':'false',onclick:event=>selectTrip(row.id,{keyboard:event.detail===0})},
+      h('span',{class:'ng-trip-identity'},h('strong',{},icon(tripSceneIcons[started?.motif]??'MapPin'),name),
+        h('small',{},tripDateText(row)),tripStatusLine(row,started),
+        row.data.note?.trim()?h('small',{class:'ng-trip-preview-note'},row.data.note.trim().split(/\r?\n/)[0]):null),
+      h('span',{'data-trip-amounts':''},h('strong',{},moneyText(plan.total)),h('small',{},tr('Still to pay'))),
       icon('ChevronRight')??h('b',{'aria-hidden':'true'},'›')));
   }
   if(!trips.length)list.append(h('p',{class:'ng-empty'},tr('Add a trip to give it a separate budget.')));
-  const master=h('section',{class:'ng-trips-portfolio'},
+  const master=h('section',{class:'ng-trips-portfolio'},capacityPanel,
     h('div',{class:'ng-master-toolbar'},h('h2',{},tr('Trip plans')),
       h('div',{class:'ng-actions'},actionButton('Add trip','trip',()=>edit('trip',null,{status:'PLANNED'}),{kind:'primary'}),aiImportAction('trips'))),
-    list,capacityPanel);
+    list);
   const inspector=h('section',{class:'ng-record-inspector','aria-label':tr('Trip details')});
   const shell=h('div',{class:'ng-master-detail ng-trip-split'},master,inspector);
   function drawTrip() {
@@ -2028,18 +2075,30 @@ function tripWorkspace() {
     shell.toggleAttribute('data-selected',Boolean(trip));
     for(const choice of list.querySelectorAll('[data-trip-id]'))
       choice.setAttribute('aria-pressed',String(choice.dataset.tripId===trip?.id));
+    const next=trips.find(row=>row.data.status!=='CANCELLED'&&row.data.start_date&&row.data.start_date>=today());
+    const included=trips.filter(row=>row.data.status!=='CANCELLED').length;
     inspector.replaceChildren(trip?tripDetail(trip,selectTrip):
-      h('div',{class:'ng-detail-placeholder'},h('h2',{},tr('Trip details')),
-        h('p',{class:'ng-caption'},tr('Choose a trip to see the itinerary, costs and packing reminders.'))));
+      h('div',{class:'ng-detail-placeholder ng-context-overview'},h('p',{class:'ng-context-label'},tr('Travel planning')),
+        h('h2',{},tr(next?'Next scheduled trip':'Trip plans')),
+        next?h('p',{},h('strong',{},next.data.destination?.trim()||next.data.description),' · '+tripDateText(next)):null,
+        h('dl',{},h('div',{},h('dt',{},tr('Trips in the funding plan')),h('dd',{},String(included)))),
+        h('p',{class:'ng-caption'},tr(trips.length?'Open a trip from the list to review its itinerary and costs.':'Add a trip to plan its itinerary and costs.')),
+        next?actionButton('Open next scheduled trip','ChevronRight',()=>selectTrip(next.id)):
+          actionButton('Plan a trip','Plus',()=>edit('trip',null,{status:'PLANNED'}))));
   }
-  function selectTrip(id) {
+  function selectTrip(id,{keyboard=false}={}) {
     if(currentTrip===id)return;
     const previous=currentTrip,wide=isSplit(shell);
     if(!previous&&id&&!wide)tripListScroll=window.scrollY;
     currentTrip=id;tripTab='itinerary';
     history.pushState({...history.state,workieRoute:'Trips',workieTrip:id},'');
     drawTrip();
-    if(wide)replaceMotion(inspector);
+    if(wide){
+      inspector.scrollTop=0;
+      replaceMotion(inspector);
+      if(id&&keyboard)inspector.querySelector('h2')?.focus({preventScroll:true});
+      if(!id&&previous)list.querySelector('[data-trip-id="'+CSS.escape(previous)+'"]')?.focus({preventScroll:true});
+    }
     else {
       window.scrollTo({top:id?0:tripListScroll,behavior:'instant'});
       if(id)inspector.querySelector('h2')?.focus({preventScroll:true});
@@ -2047,6 +2106,11 @@ function tripWorkspace() {
       resetChrome?.();
     }
   }
+  inspector.addEventListener('keydown',event=>{
+    if(event.key==='Escape'&&!event.defaultPrevented&&currentTrip&&!document.querySelector(':popover-open')){
+      event.preventDefault();selectTrip(null);
+    }
+  });
   content.append(shell);
   drawTrip();
 }
@@ -2941,7 +3005,8 @@ function showImportedRecord(change) {
   if(row.entity==='trip'){navigate('Trips',{trip:row.id,scroll:0});return;}
   if(row.data.trip_id)navigate('Trips',{trip:row.data.trip_id,scroll:0});
   else if(row.entity==='budget_item')navigate('Budget',{filterCategory:row.data.category,scroll:0});
-  else if(importRegistry[row.entity].module==='preparation')showSection('Settings','preparation');
+  else if(row.entity==='grant')showSection('Pre-departure','subsidy');
+  else if(importRegistry[row.entity].module==='preparation')showSection('Pre-departure','prep-administration');
   else navigate('Pre-departure',{prepArea:'weekly',scroll:0});
   edit(row.entity,row);
 }
@@ -3049,37 +3114,34 @@ function settings() {
     node.querySelector(':scope > h2')?.remove();
     host.append(node);
   },symbol,value);
-  const settingsGroup=(label,...rows)=>h('section',{class:'ng-settings-group','aria-label':tr(label)},
-    h('h2',{},tr(label)),h('div',{class:'ng-settings-list'},...rows));
-  content.append(h('div',{class:'ng-settings-hub'},
-    settingsGroup('Preferences',
+  const backupTools=h('div',{class:'ng-settings-subsections'},
+    sectionDisclosure('gen1','Gen 1 import and review',host=>host.append(h('div',{class:'ng-settings-actions'},
+      actionButton('Restore Gen 1 data','import',chooseLegacyBackup),
+      ledger.legacy?actionButton('Review imported Gen 1 data','migration',reviewImportedExpenses):null,
+      legacyChanges().changed?actionButton('Review legacy changes','migration',()=>run(async()=>{
+        renderMigrationPreview(await migrationPreview(localStorage));
+      })):null)),'migration'),
+    sectionDisclosure('transfer','Advanced transfer',host=>host.append(aiImportAction()),'transfer'),
+    sectionDisclosure('welcome-settings','Welcome and weekly history',host=>host.append(h('div',{class:'ng-settings-actions'},
+      establishedWorkspace()?workspaceStatus():null,
+      actionButton('Welcome and setup','Sparkles',()=>onboarding()),
+      actionButton('Review weekly history','history',()=>onboarding('history')))),'history'));
+  backup.append(backupTools);
+  content.append(h('div',{class:'ng-settings-hub ng-settings-compact'},
+    h('section',{class:'ng-settings-list','aria-label':tr('Settings')},
       group('appearance','Appearance and language',appearance,'appearance',tr(theme==='dark'?'Dark':'Light')+' · '+(language.value==='en'?'English':'繁體中文')),
-      group('exchange-dates','Exchange dates',dates,'dates',ledger.settings.departure_date?compactDate(ledger.settings.departure_date):tr('Set dates'))),
-    settingsGroup('Financial planning',
-      sectionDisclosure('cash-planning','Planning cash source',host=>host.append(planningControls()),'funds'),
-      group('exchange-rates','Exchange rates',rates,'rates',eurRateSummary(displayQuote(ledger,'EUR')))),
-    settingsGroup('This device',
+      group('exchange-dates','Exchange dates',dates,'dates',[ledger.settings.departure_date,ledger.settings.return_date].filter(Boolean)
+        .map(date=>compactDate(date)).join(' – ')||tr('Set dates')),
+      group('exchange-rates','Exchange rates',rates,'rates',eurRateSummary(displayQuote(ledger,'EUR'))),
       group('backups','Backup and restore',backup,'backup'),
-      sectionDisclosure('welcome-settings','Welcome and weekly history',host=>host.append(h('div',{class:'ng-settings-actions'},
-        establishedWorkspace()?workspaceStatus():null,
-        actionButton('Welcome and setup','Sparkles',()=>onboarding()),
-        actionButton('Review weekly history','history',()=>onboarding('history')))),'history'),
-      sectionDisclosure('gen1','Gen 1 import and review',host=>host.append(h('div',{class:'ng-settings-actions'},
-        actionButton('Restore Gen 1 data','import',chooseLegacyBackup),
-        ledger.legacy?actionButton('Review imported Gen 1 data','migration',reviewImportedExpenses):null,
-        legacyChanges().changed?actionButton('Review legacy changes','migration',()=>run(async()=>{
-          renderMigrationPreview(await migrationPreview(localStorage));
-        })):null)),'migration')),
-    settingsGroup('Cloud',
-      sectionDisclosure('sync','Sync and handoff',host=>host.append(syncSettings()),'sync',tr('View sync status'))),
-    settingsGroup('Advanced',
-      sectionDisclosure('transfer','Advanced transfer',host=>host.append(aiImportAction()),'transfer'),
+      sectionDisclosure('sync','Sync and handoff',host=>host.append(syncSettings()),'sync',tr('View sync status')),
+      sectionDisclosure('app-update','Build version',appUpdatePanel,'sync',document.querySelector('meta[name="workie-build"]')?.content)),
+    sectionDisclosure('settings-advanced','Advanced tools',host=>host.append(
+      sectionDisclosure('cash-planning','Planning cash source',host=>host.append(planningControls()),'funds'),
       sectionDisclosure('diagnostics','Diagnostics and migration audit',host=>host.append(
         h('p',{class:'ng-caption'},ledger.records.length+' '+tr('local records')+' · '+tr('Local revision')+' '+ledger.revision),
         actionButton('Funding details','CircleHelp',grantDiagnostics),
-        group('migration','Migration records',migrationRecords,'migration'),group('audit','Change history',audit,'history')),'CircleHelp'),
-      sectionDisclosure('preparation','Exchange preparation',host=>listView('Administration',host),'calendar'),
-      sectionDisclosure('app-update','Build version',appUpdatePanel,'sync',document.querySelector('meta[name="workie-build"]')?.content))));
+        group('migration','Migration records',migrationRecords,'migration'),group('audit','Change history',audit,'history')),'CircleHelp')),'SlidersHorizontal')));
 }
 function eurRateSummary(rate) {
   return rate?'EUR/HKD '+rate.rate+' · '+rate.date+(rateIsStale(rate)?' · '+tr('Stale'):''):tr('EUR/HKD rate needed');
@@ -3794,7 +3856,7 @@ function chooseSunday(end) {
   render();
   content.querySelector('#ng-sunday-title')?.focus({preventScroll:true});
 }
-function editWeeklyFormula(report,key) {
+function editWeeklyFormula(report,key,anchor=key) {
   const closing=key==='closing';
   const label=closing?'This Sunday balance':'Total Expense';
   transferDialog(tr(label),(modal,close)=>{
@@ -3811,7 +3873,7 @@ function editWeeklyFormula(report,key) {
       else (next.settings.weekly_formula_expenses??={})[report.end]=value;
       chartSelections.set('weekly-savings',report.end);
       return {next,reason:closing?'Save Sunday Savings '+report.end:'Save weekly expense total '+report.end,message:'Saved on this device.'};
-    },key);
+    },anchor);
     modal.append(form);
     if(!closing)modal.append(actionButton('Add Special Expense','Plus',async()=>{await close();recordWeeklyExpense(report,{specialOnly:true});}));
   },{quick:true});
@@ -3833,17 +3895,20 @@ function weeklyFormulaPanel(report,history,settlement) {
     h('div',{class:'ng-formula-equation'},h('small',{class:'ng-formula-unit'},'HKD'),
       term('closing','Current Sunday Balance',closing,settlement,
         end<=today()?()=>editWeeklyFormula(report,'closing'):null),
-      term('income','General Income',income,income===null?'':recordedIncome===null?'Implied':'Recorded',()=>recordWeeklyIncome(report)),
+      term('income','General Income',income,income===null?'Enter weekly amount':recordedIncome===null?'Implied':'Recorded',()=>recordWeeklyIncome(report)),
       term('expense','Weekly Total Expense',expense,expense===null?'':recordedExpense===null?'Inferred':'Recorded',()=>editWeeklyFormula(report,'expense')),
-      h('details',{class:'ng-formula-explanation'},h('summary',{},tr('How this week is calculated')),
-      term('opening','Previous Sunday Balance',opening,report.openingEstimated?'Estimated':null,
-        opening===null||report.openingEstimated?()=>openSundayHistory(end,history,calendarDay(end,-7)):null),
-      h('p',{class:'ng-caption'},tr('Previous Sunday balance + weekly income − weekly total expense = current Sunday balance.')),
-      h('p',{class:'ng-caption'},tr('Weekly total expense includes recorded Special Expenses.'))),
-      h('div',{class:'ng-week-track','aria-hidden':'true',style:'--week-positive:'+Math.max(0,(change??0)/scale)+';--week-negative:'+Math.max(0,-(change??0)/scale)},
-        h('i',{'data-side':'negative'}),h('i',{'data-side':'positive'}))),
-    change===null?null:h('div',{class:'ng-sunday-change'},h('span',{},tr('Weekly savings change')+
-      (estimatedChange?' · '+tr('Estimated'):'')),weeklyMoney(change,{signed:true})),
+      change===null?null:h('div',{class:'ng-sunday-change ng-formula-change'},
+        h('div',{},h('span',{},tr('Change since previous Sunday')+
+          (estimatedChange?' · '+tr('Estimated'):'')),weeklyMoney(change,{unit:false,signed:true})),
+        h('div',{class:'ng-week-track','aria-hidden':'true',style:'--week-positive:'+Math.max(0,change/scale)+';--week-negative:'+Math.max(0,-change/scale)},
+          h('i',{'data-side':'negative'}),h('i',{'data-side':'positive'})),
+        h('div',{class:'ng-formula-axis','aria-hidden':'true'},h('span',{},tr('Decline')),h('span',{},'0'),h('span',{},tr('Increase')))),
+      h('details',{class:'ng-formula-explanation'},h('summary',{},tr('Opening balance and calculation')),
+        term('opening','Previous Sunday Balance',opening,report.openingEstimated?'Estimated':null,
+          opening===null||report.openingEstimated?()=>openSundayHistory(end,history,calendarDay(end,-7)):null),
+        h('p',{class:'ng-caption'},tr('Previous Sunday balance + weekly income − weekly total expense = current Sunday balance.')),
+        h('p',{class:'ng-caption'},tr('Weekly total expense includes recorded Special Expenses.')),
+        change===null?null:h('p',{class:'ng-caption'},tr('The change bar starts at zero and uses the largest weekly amount for scale.')))),
     reconciliation?h('p',{class:'ng-week-changed',role:'status'},tr('Entered figures differ by')+' ',weeklyMoney(Math.abs(reconciliation)),
       ' · ',button(tr('Review total expense'),()=>editWeeklyFormula(report,'expense'))):null,
     general<0?h('p',{class:'ng-week-changed',role:'status'},tr('Special Expenses exceed the weekly total by')+' ',weeklyMoney(-general),
@@ -4252,7 +4317,7 @@ function openSettlementEditor(week) {
     modal.append(form);refresh();
   });
 }
-function recordWeeklyIncome(report,row=null,earnings=null) {
+function recordWeeklyIncome(report,row=null,earnings=null,anchor='income') {
   if(!row&&!earnings)report=weeklyFormula(ledger,report.end);
   const title=row?'Edit income':earnings?'Record additional receipt':'New income';
   transferDialog(tr(title),(modal,close)=>{
@@ -4268,7 +4333,7 @@ function recordWeeklyIncome(report,row=null,earnings=null) {
       if(value==null||value<0)throw Error('Enter a valid amount.');
       const next=clone(ledger);saveWeeklyIncomeTotal(next,report.end,value);
       return {next,reason:'Save weekly income total',message:'Income saved.'};
-    });
+    },anchor);
     const special=specialIncomeForm(report,modal,close);
     special.hidden=true;
     const body=h('div',{class:'ng-income-modes'},general,special);
@@ -4464,11 +4529,15 @@ function changeWorkReceipt(earning,currentReceipt=null) {
 function weeklyTransactionList(report,key,formula=false) {
   const income=key==='income';
   const entries=report.rows[income?'income':'expenses'].toSorted((a,b)=>b.date.localeCompare(a.date));
-  const line=(label,meta,total,actions,id)=>h('li',{class:'ng-week-transaction','data-record-id':id},
-    h('div',{},h('strong',{},label),h('small',{},meta)),weeklyMoney(total),
-    actions.length?commandMenu(tr('Actions for')+' '+label,actions):null);
-  const included=income?new Map():includedExpenseDetails(ledger,report.end);
-  const details=ledger.records.filter(row=>included.has(row.id)&&!isSnapshotSettlement(row)&&row.data.date>=report.week&&row.data.date<=report.end);
+  const line=(label,meta,total,actions,id,data=null)=>h('li',{class:'ng-week-transaction','data-record-id':id},
+    h('div',{},h('strong',{},label),h('small',{},meta),
+      formula&&data?.currency!=='HKD'&&data?.amount!=null?h('small',{},tr('Original amount')+' ',moneyText(cents(data.amount),data.currency)):null,
+      formula&&data?.note?h('details',{class:'ng-week-record-note'},h('summary',{},tr('Notes')),h('p',{},data.note)):null),weeklyMoney(total),
+    actions.length?commandMenu(tr('Actions for')+' '+label,h('div',{},...actions)):null);
+  const cutoff=report.end<today()?report.end:today();
+  const included=income?new Map():includedExpenseDetails(ledger,cutoff);
+  const details=ledger.records.filter(row=>included.has(row.id)&&!row.representedBy&&!isSnapshotSettlement(row)&&
+    row.data.date>=report.week&&row.data.date<=cutoff);
   const list=h('ul',{class:'ng-week-transactions'},...entries.map(entry=>{
     const row=entry.record;
     const meta=income?(entry.grant?'Grant receipt':row.data.kind==='REFUND'?'Refund received':row.data.kind==='LOAN_DRAW'?'Loan principal received':
@@ -4493,28 +4562,30 @@ function weeklyTransactionList(report,key,formula=false) {
       const earning=ledger.records.find(candidate=>candidate.id===id);
       return earning?convert(ledger,earning.data.income??earning.data.amount,earning.data.currency,earning.data.date):null;
     }));
-    return line(row.data.description,compactDate(row.data.date)+' · '+tr(meta)+
+    const membership=formula&&income&&report.sources.includedIncome?
+      ' · '+tr(report.sources.includedIncome.includes(row.id)?'Included in saved income':'Outside saved income'):null;
+    return line(row.data.description,compactDate(row.data.date)+' · '+tr(meta)+(membership??'')+
       (linked.length?' · '+linked.length+' '+tr(linked.length===1?'included lesson':'included lessons')+' · '+tr('Explained')+' '+amount(explained,'HKD')+
         ' · '+tr('Unexplained')+' '+amount(difference(entry.cents,explained),'HKD'):''),
-      income?entry.cents:entry.cents===null?null:-entry.cents,actions,row.id);
-  }),...details.map(row=>line(row.data.description,compactDate(row.data.date)+' · '+tr('Included in General total'),
-    convert(ledger,row.data.amount,row.data.currency,row.data.date),
-    [actionButton('Edit','Pencil',()=>edit('expense',row)),actionButton('Delete','Trash2',()=>remove(row),{kind:'danger'})],row.id)));
+      income?entry.cents:entry.cents===null?null:-entry.cents,actions,row.id,row.data);
+  }),...details.map(row=>line(row.data.description,compactDate(row.data.date)+' · '+tr('Included in')+' '+included.get(row.id).data.description,
+    paymentValue(ledger,row),
+    [actionButton('Edit','Pencil',()=>edit('expense',row)),actionButton('Delete','Trash2',()=>remove(row),{kind:'danger'})],row.id,row.data)));
   const addIncome=actionButton('New income','income',()=>recordWeeklyIncome(report),{kind:'primary'});
   addIncome.dataset.entryAnchor='income';
-  const panel=h('section',{id:formula?'ng-week-detail-'+key:'ng-week-detail',class:'ng-week-detail',tabindex:'-1','aria-labelledby':formula?'ng-records-title-'+key:'ng-week-detail-title'},
-    h('div',{class:'ng-week-detail-heading'},h('h3',{id:formula?'ng-records-title-'+key:'ng-week-detail-title'},tr(income?'Weekly income':'Weekly expenses')),formula?null:income?addIncome:null),
-    formula&&!income&&report.general!==null&&report.general>=0?h('div',{class:'ng-general-remainder','data-general-cents':report.general},
-      h('span',{},h('strong',{},tr('General Expense')),h('small',{},tr('Calculated from the weekly balance'))),weeklyMoney(report.general)):null,
+  const panel=h('section',{id:formula?'ng-week-detail-'+key:'ng-week-detail',class:'ng-week-detail',tabindex:'-1',
+    'aria-label':formula?tr(income?'Income transactions':'Expense transactions'):null,'aria-labelledby':formula?null:'ng-week-detail-title'},
+    formula?null:h('div',{class:'ng-week-detail-heading'},h('h3',{id:'ng-week-detail-title'},tr(income?'Weekly income':'Weekly expenses')),income?addIncome:null),
     formula?null:h('p',{class:'ng-week-detail-total'},tr(income?'Recorded income':'Recorded expenses'),' ',weeklyMoney(income?report.income:report.expense)),
-    entries.length||details.length?list:h('p',{class:'ng-caption'},tr(income?'No receipts recorded for this week.':'No expenses recorded for this week.')));
+    entries.length||details.length?list:h('p',{class:'ng-caption'},tr(formula?'No individual transactions for this week.':
+      income?'No receipts recorded for this week.':'No expenses recorded for this week.')));
   if(income) {
     const posted=ledger.records.filter(row=>row.entity==='income_entry'&&!row.data.period);
     const lessonIds=new Set(posted.map(row=>row.data.source_id));
     const earnings=[...posted,...ledger.records.filter(row=>row.entity==='lesson'&&row.data.status==='CONFIRMED'&&
       (!row.origin||row.origin.edited)&&!lessonIds.has(row.id))].filter(row=>row.data.date>=report.week&&row.data.date<=report.end||
         entries.some(entry=>entry.record===workReceipt(ledger,row)));
-    if(earnings.length)panel.append(h('h3',{},tr('Tutoring earnings')),
+    if(earnings.length)panel.append(h('details',{class:'ng-week-work',open:!formula},h('summary',{},tr('Tutoring earnings')),
       h('ul',{class:'ng-week-transactions'},...earnings.map(row=>{
         const receipt=workReceipt(ledger,row);
         const individual=Boolean(receipt?.data.work_income_id);
@@ -4530,9 +4601,49 @@ function weeklyTransactionList(report,key,formula=false) {
         ];
         return line(row.data.description,compactDate(row.data.date)+' · '+tr(label)+(receipt?' · '+receipt.data.description:''),
           convert(ledger,row.data.amount??row.data.income,row.data.currency,row.data.date),actions,row.id);
-      })));
+      }))));
   }
   return panel;
+}
+function weeklyRecords(report) {
+  const {sources}=report;
+  const provenance={
+    entered:'Entered for this week',movements:'From recorded movements',settlement:'Saved with the weekly settlement',
+    inferred:'Inferred from Sunday balances',missing:'No weekly amount available',
+  };
+  const line=(kind,title,value,source)=>h('div',{class:'ng-week-source','data-week-source':kind,'data-source':source,'data-cents':value},
+    h('dt',{},h('strong',{},tr(title)),h('small',{},tr(provenance[source]??source))),h('dd',{},weeklyMoney(value)));
+  const statements=[
+    line('income',sources.income==='entered'?'Saved General Income':'General Income',
+      sources.income==='entered'?sources.enteredIncome:report.income,sources.income),
+    sources.includedIncome&&report.income!==null&&report.income!==sources.enteredIncome?
+      line('other-income','Other included income',difference(report.income,sources.enteredIncome),'Outside the saved aggregate'):null,
+  ];
+  const costs=[
+    line('expense','Weekly Total Expense',report.expense,sources.expense),
+    report.expense!==null||report.special>0||report.special===null?
+      line('special','Special Expenses',report.special,report.special===null?'Review recorded costs':
+        report.expense===null?'From recorded movements':'Included in the weekly total'):null,
+    report.general!==null?line('general','General Expense',report.general,sources.expense==='inferred'?
+      'Inferred total less Special Expenses':'Weekly total less Special Expenses'):null,
+  ];
+  const cutoff=report.end<today()?report.end:today();
+  const included=includedExpenseDetails(ledger,cutoff);
+  const separate=ledger.records.filter(row=>included.has(row.id)&&!row.representedBy&&!isSnapshotSettlement(row)&&
+    row.data.date>=report.week&&row.data.date<=cutoff).length;
+  const group=(key,label,rows,action,count)=>h('section',{class:'ng-week-record-group'},
+    h('header',{},h('h3',{},tr(label)),action),h('dl',{},...rows),
+    sectionDisclosure('formula-'+key,'Individual records',host=>host.append(weeklyTransactionList(report,key,true)),
+      null,String(count)));
+  const incomeEdit=actionButton('Edit weekly income','Pencil',()=>recordWeeklyIncome(report,null,null,'weekly-records-income'),{only:true});
+  const expenseEdit=actionButton('Edit weekly expense','Pencil',()=>editWeeklyFormula(report,'expense','weekly-records-expense'),{only:true});
+  incomeEdit.dataset.entryAnchor='weekly-records-income';
+  expenseEdit.dataset.entryAnchor='weekly-records-expense';
+  return h('section',{class:'ng-finance-panel ng-formula-records','aria-labelledby':'ng-week-records-heading','data-record-week':report.end},
+    h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-week-records-heading'},tr('Weekly records')),
+      h('p',{},weekDateRange(report.week))),
+    group('income','Income',statements,incomeEdit,report.rows.income.length),
+    group('expenses','Expenses',costs,expenseEdit,report.rows.expenses.length+separate));
 }
 function chartWeekStatistics(end) {
   const report=weeklyFormula(ledger,end);
@@ -4660,48 +4771,54 @@ function preDeparture() {
     return;
   }
   content.append(h('div',{class:'ng-prep-switch'},
-    segments('ng-prep-mode','Prep sections',[['weekly','Weekly Finance'],['journey','Journey and preparation']],prepArea,key=>{
+    segments('ng-prep-mode','Prep sections',[['weekly','Finance'],['journey','Journey']],prepArea,key=>{
       prepArea=key;render();
       content.querySelector('[name=ng-prep-mode]:checked')?.focus({preventScroll:true});
     }),
-    actionButton('Work tools','BriefcaseBusiness',()=>openPrepTool('work'))));
+    prepArea==='weekly'?actionButton('Work tools','BriefcaseBusiness',()=>openPrepTool('work')):null));
   if(prepArea==='journey'){
-    secondarySections.add('journey');
-    content.append(h('div',{class:'ng-pre-layout ng-pre-journey'},journeyOverview(),
-      sectionDisclosure('subsidy','Subsidy',subsidies,'subsidy',tr('Grants and receipts'))));
+    content.append(journeyOverview());
     return;
   }
   const end=selectedSunday??latestSunday();
   const history=sundayHistory(ledger.settings);
   const report=weeklyFormula(ledger,end);
-  const breakdown=h('section',{class:'ng-formula-records','aria-label':tr('Weekly records')},h('h2',{},tr('Weekly records')),
-    sectionDisclosure('formula-income','Income records',host=>host.append(weeklyTransactionList(report,'income',true)),'income'),
-    sectionDisclosure('formula-expenses','Expense records',host=>host.append(weeklyTransactionList(report,'expense',true)),'expense'));
   const settlement=report.observed!==null?tr('Confirmed Sunday balance'):
     tr(report.end<=today()?'Settlement pending':'Sunday has not occurred');
   const finances=h('div',{class:'ng-pre-finances'},weeklyFormulaPanel(report,history,settlement));
-  const trends=h('div',{class:'ng-pre-finances'},savingsJourneyRail(),weeklyChart(end,history),breakdown);
-  content.append(h('div',{class:'ng-pre-layout'},finances,trends));
+  const trends=h('div',{class:'ng-pre-finances'},weeklyChart(end,history));
+  content.append(h('div',{class:'ng-pre-layout'},finances,trends),
+    h('div',{class:'ng-pre-finance-lower'},weeklyRecords(report),subsidyPanel()));
 }
 function journeyData(state) {
   return exchangeProgress(state.records,sundayHistory(state.settings));
 }
 let milestoneCard;
 const journeyName=entry=>tr(journeyTitles[entry.kind]);
+const completedTaskLabel=count=>tr(count===1?'tracked task complete':'tracked tasks complete');
 const journeyDetail=entry=>entry.kind==='J01'?entry.threshold+'% · '+amount(entry.balance,'HKD')+' / '+amount(entry.target,'HKD'):
-  entry.kind==='J06'?entry.name:entry.kind==='J03'?tr('Configured departure day'):entry.count?entry.count+' '+tr('tracked tasks complete'):'';
+  entry.kind==='J06'?entry.name:entry.kind==='J03'?tr('Configured departure day'):entry.count?entry.count+' '+completedTaskLabel(entry.count):'';
 
 const routePaths={
   route:'M12 65 Q45 13 76 49 T134 32 Q148 23 168 35',
-  rail:'M12 65 L43 65 Q55 65 64 51 L85 34 Q90 29 100 29 H168',
-  city:'M12 65 H40 V42 H57 V55 H76 V21 H97 V49 H117 V32 H145 V49 H168',
+  rail:'M8 69 H44 Q55 69 65 55 L88 30 Q96 22 114 22 H172',
+  city:'M9 64 H37 V37 H58 V56 H76 V20 H101 V50 H120 V30 H148 V60 H173',
   mountain:'M12 65 L48 28 L67 53 L105 14 L144 60 L168 36',
   water:'M12 52 Q32 30 52 52 T92 52 T132 52 T168 45',
   ready:'M44 66 V22 H110 V66 Z M62 22 V12 H134 V57 H111 M57 35 H96 M57 44 H96 M57 54 H81',
   departure:'M11 62 C43 68 79 42 108 30 S146 17 168 18 M12 56 V68 M162 18 H171 M168 14 V22',
-  vienna:'M12 67 H167 M24 66 V47 H42 V66 M53 66 V39 H66 V28 L74 12 L82 28 V49 H91 V66 M102 66 V44 H118 V35 H129 V43 H145 V66 M133 51 H139',
-  home:'M26 67 H157 M39 67 V40 L84 14 L128 40 V67 M65 67 V46 H82 V67 M95 43 H114 V56 H95 Z M132 67 V52 L149 36 L164 52 V67',
+  vienna:'M5 68 H175 M21 68 V51 H51 V68 M53 68 V48 L66 37 L82 48 V68 M68 48 V31 H72 V25 L77 8 L82 25 V30 H85 V57 H105 V68 M88 43 L98 37 L106 46 V57 M127 68 L141 44 L155 68 M141 24 V62 M121 43 H161 M127 29 L155 57 M155 29 L127 57 M161 43 A20 20 0 1 1 121 43 A20 20 0 1 1 161 43 Z',
+  home:'M8 66 H172 M24 66 V29 H62 V66 M30 66 V35 H55 V66 M48 51 H51 M76 55 V30 H111 V55 Z M76 38 H111 M83 45 H88 M94 45 H99 M83 50 H88 M136 66 L131 54 H156 L152 66 M143 55 V35 Q143 26 154 24 Q153 35 143 38 M143 46 Q133 37 128 39 Q131 47 143 47',
   retrospective:'M11 57 C49 57 48 34 76 34 S105 53 123 43 S149 18 168 21 M12 52 V62 M76 29 V39 M123 38 V48 M168 16 V26',
+};
+const routeDetails={
+  rail:'M118 25 V14 H151 L164 23 V32 H118 Z M124 14 V7 H145 V14 M126 20 H135 M142 20 H151 M147 38 A3 3 0 1 0 147 32 A3 3 0 1 0 147 38 M126 38 A3 3 0 1 0 126 32 A3 3 0 1 0 126 38',
+  city:'M13 72 H170 M82 29 H94 M82 37 H94 M82 45 H94 M126 38 H142 M126 46 H142 M126 54 H142 M43 44 H52 M43 50 H52 M162 64 V49 M158 53 H166',
+  mountain:'M12 75 H169 M40 38 L48 28 L55 38 M94 25 L105 14 L115 26 M146 70 Q153 60 166 59',
+  water:'M12 62 Q32 40 52 62 T92 62 T132 62 T168 55 M13 72 H167 M80 40 H105 L98 48 H87 Z M92 22 V39 M94 24 L101 36 H94 Z',
+  departure:'M8 71 H171 M25 71 V64 M57 71 V64 M89 71 V64 M121 71 V64 M153 71 V64',
+  vienna:'M14 74 H170 M27 56 H44 M27 62 H44 M57 52 L65 45 L75 52 M57 58 L65 51 L75 58 M63 67 V60 H71 V67 M75 31 H80 M78 23 V35 M112 68 V53 H120 V68',
+  home:'M17 73 H165 M29 24 H56 M80 22 H105 M132 19 H155',
 };
 function journeyDrawing(motif) {
   if(!motif)return null;
@@ -4713,10 +4830,15 @@ function journeyDrawing(motif) {
     line.setAttribute('d',routePaths[motif]??routePaths.route);
     line.setAttribute('pathLength','1');line.setAttribute('class','ng-route-'+name);svg.append(line);
   }
+  if(routeDetails[motif]){
+    const accent=document.createElementNS(svg.namespaceURI,'path');
+    accent.setAttribute('d',routeDetails[motif]);accent.setAttribute('class','ng-route-detail');svg.append(accent);
+  }
   return svg;
 }
 function journeyLog(entries,{sequence=false}={}) {
-  return h('ol',{class:'ng-journey-log'+(sequence?' ng-journey-sequence':'')},...entries.map((entry,index)=>
+  return h('ol',{class:'ng-journey-log'+(sequence?' ng-journey-sequence':''),tabindex:sequence?'0':null,
+    'aria-label':sequence?tr('Earlier milestones'):null},...entries.map((entry,index)=>
     h('li',{'data-journey-entry':entry.id,style:'--journey-beat:'+index},
       h('time',{datetime:entry.date},compactDate(entry.date,{day:'numeric',month:'short',year:'numeric'})),
       h('strong',{},journeyName(entry)),journeyDetail(entry)?h('span',{},journeyDetail(entry)):null,
@@ -4725,17 +4847,34 @@ function journeyLog(entries,{sequence=false}={}) {
         entry.tripId&&ledger.records.some(row=>row.id===entry.tripId)?
           button(tr('Open trip record'),()=>navigate('Trips',{trip:entry.tripId,scroll:0})):null):null)));
 }
-const milestoneTiming={J01:3300,J02:3500,J03:4200,J04:4400,J05:3600,J06:3900,J07:6400};
+const milestoneTiming={J01:3400,J02:3800,J03:4300,J04:4700,J05:4100,J06:3900,J07:8600};
 const milestoneChapters={J01:'Savings milestone',J02:'Preparation complete',J03:'Scheduled departure',
   J04:'Arrival confirmed',J05:'Settling in',J06:'Trip started',J07:'Exchange complete'};
-const milestoneMotifs={J02:'ready',J03:'departure',J04:'vienna',J05:'home',J07:'retrospective'};
-function savingsMilestone(entry) {
+const milestoneMotifs={J03:'departure',J04:'vienna',J05:'home'};
+function savingsMilestone(entry,reduced) {
   const reached=Math.min(100,Math.max(0,entry.balance/entry.target*100));
-  return h('div',{class:'ng-moment-savings'},
-    h('p',{},h('strong',{},weeklyMoney(entry.balance)),h('span',{},tr('Confirmed Sunday balance'))),
+  const amountText=h('strong',{'aria-hidden':'true'},weeklyMoney(entry.balance));
+  if(!reduced)requestAnimationFrame(()=>{
+    if(amountText.isConnected)tweenNumbers(amountText,{value:Math.ceil(entry.target*entry.threshold/100)},{value:entry.balance},
+      ({value})=>amountText.replaceChildren(weeklyMoney(value)));
+  });
+  return h('div',{class:'ng-moment-savings'},h('strong',{class:'ng-moment-threshold'},entry.threshold+'%'),
+    h('p',{},h('span',{},tr('Confirmed Sunday balance')),amountText,h('span',{class:'ng-screen-reader'},amount(entry.balance,'HKD'))),
     h('div',{class:'ng-moment-savings-track',style:'--achieved:'+reached+'%;--threshold:'+entry.threshold+'%','aria-hidden':'true'},
-      h('i',{class:'ng-moment-savings-fill'}),h('b',{class:'ng-moment-savings-marker'})),
-    h('p',{class:'ng-moment-savings-label'},h('strong',{},entry.threshold+'%'),h('span',{},tr('Target')+' · '+amount(entry.target,'HKD'))));
+      h('i',{class:'ng-moment-savings-fill'}),h('b',{class:'ng-moment-savings-marker'}),
+      ...journeyThresholds.map(value=>h('span',{class:'ng-moment-tick',style:'--tick:'+value+'%'}))),
+    h('p',{class:'ng-moment-savings-label'},h('span',{},tr('Savings target')),h('span',{},amount(entry.target,'HKD'))));
+}
+function preparationMilestone(entry) {
+  return h('div',{class:'ng-moment-checklist'},
+    h('div',{class:'ng-moment-checklist-art','aria-hidden':'true'},
+      ...['CalendarCheck','ListChecks','Check'].map((name,index)=>h('div',{style:'--piece:'+index},icon(name)))),
+    h('p',{},h('strong',{},String(entry.count)),' '+completedTaskLabel(entry.count)));
+}
+function travelMilestone(entry,motif){
+  return h('div',{class:'ng-moment-travel-scene'},
+    journeyDrawing(motif),
+    entry.kind==='J03'?h('p',{},tr('Scheduled departure for Vienna')):null);
 }
 function playMilestones(entries,{replay=false}={}) {
   if(milestoneCard||!entries.length||document.querySelector('dialog[open]'))return;
@@ -4752,17 +4891,21 @@ function playMilestones(entries,{replay=false}={}) {
     const reduced=reduceMotion();
     const duration=reduced?0:milestoneTiming[entry.kind];
     const timeline=ending?journeyTimeline(ledger.settings).filter(row=>row.kind!=='J07'):[];
+    const artwork=entry.kind==='J01'?savingsMilestone(entry,reduced):entry.kind==='J02'?preparationMilestone(entry):
+      ending?null:travelMilestone(entry,motif);
     const close=()=>card.close('continue');
-    const card=h('dialog',{class:'ng-milestone-stage','data-kind':entry.kind,'data-motif':motif,
+    const card=h('dialog',{class:'ng-milestone-stage','data-kind':entry.kind,'data-motif':motif,'aria-labelledby':'ng-moment-title',
       'data-reduced':String(reduced),style:'--moment-time:'+duration+'ms'},
       h('div',{class:'ng-moment-inner'},
         h('header',{class:'ng-moment-header'},h('p',{},tr(milestoneChapters[entry.kind])),
           h('time',{datetime:entry.date},compactDate(entry.date,{day:'numeric',month:'long',year:'numeric'}))),
-        h('div',{class:'ng-moment-scene'},entry.kind==='J01'?savingsMilestone(entry):journeyDrawing(motif),
-          h('h2',{class:'ng-moment-title'},trip?entry.name:journeyName(entry)),
-          trip?h('p',{},journeyName(entry)):entry.count?h('p',{},entry.count+' '+tr('tracked tasks complete')):
-          entry.kind==='J03'?h('p',{},tr('Configured departure day')):null),
-        ending&&timeline.length?journeyLog(timeline,{sequence:true}):null,
+        h('div',{class:'ng-moment-scene'},
+          h('div',{class:'ng-moment-copy'},h('h2',{id:'ng-moment-title',class:'ng-moment-title'},trip?entry.name:journeyName(entry)),
+            trip?h('p',{},journeyName(entry)):entry.kind==='J05'?h('p',{},entry.count+' '+completedTaskLabel(entry.count)):
+            ending?h('p',{},tr('Your recorded exchange milestones')):null),
+          artwork,
+          ending?(timeline.length?journeyLog(timeline,{sequence:true}):
+            h('p',{class:'ng-moment-empty'},tr('Completion is the first milestone in this history.'))):null),
         h('footer',{class:'ng-moment-actions'},
           button(tr(duration?'Skip animation':'Continue'),close,'primary'))));
     milestoneCard=card;
@@ -4770,6 +4913,7 @@ function playMilestones(entries,{replay=false}={}) {
     if(!openDialog(card)){milestoneCard=null;card.remove();return;}
     card.querySelector('button')?.focus({preventScroll:true});
     const timer=duration&&!replay?setTimeout(close,duration):null;
+    if(ending)card.querySelector('.ng-journey-sequence')?.addEventListener('focusin',()=>clearTimeout(timer));
     card.addEventListener('close',()=>{
       clearTimeout(timer);card.remove();milestoneCard=null;
       play();
@@ -4837,7 +4981,7 @@ function confirmJourney(intent,trip=null) {
 }
 function tripOpeningAction(trip) {
   const entries=journeyTimeline(ledger.settings),started=entries.find(row=>row.id==='J06:'+trip.id);
-  if(started)return h('p',{class:'ng-caption','data-trip-started':trip.id},tr('Started')+' · '+compactDate(started.date));
+  if(started)return null;
   if(trip.data.status==='CANCELLED'||entries.some(row=>row.kind==='J07'))return null;
   return button(tr('Start trip'),()=>confirmJourney('trip',trip));
 }
@@ -4852,47 +4996,126 @@ async function checkJourneyDate() {
 }
 function journeyOverview() {
   const {stages,tasks,achievements}=journeyData(ledger);
-  const checked=tasks.filter(row=>row.data.done).length;
-  return sectionDisclosure('journey','Exchange journey',host=>{
-    const funding=planPosition(renderedModel);
-    const summary=h('ol',{class:'ng-journey-map'},...stages.map(stage=>
-      h('li',{'data-stage':stage.id,'data-complete':String(stage.complete)},h('strong',{},tr(stage.title)),
-        h('small',{},stage.entries.length?stage.done+' / '+stage.entries.length+' '+tr('tracked tasks complete'):tr('No tracked tasks')),
-        stage.entries.length?h('progress',{max:stage.entries.length,value:stage.done,'aria-label':tr(stage.title)}):null)));
-    summary.insertBefore(h('li',{'data-stage':'funding'},h('strong',{},tr('Funding preparation')),
-      h('small',{},funding.total===null||funding.available===null||!funding.obligations.length?tr('Funding readiness unavailable'):
-        amount(funding.available)+' · '+tr('Cash available now')),button(tr('Review funding'),()=>navigate('Home',{scroll:0}))),summary.children[1]);
-    const collection=child=>{
-      const badges=achievements.map(item=>h('li',{'data-achievement':item.id,'data-complete':String(item.complete)},
-        icon(item.complete?'Award':'Circle'),h('div',{},h('strong',{},tr(item.title)),h('small',{},
-          tr(item.complete?'Complete':'In progress')+' · '+tr(item.criterion)))));
-      child.append(h('ul',{class:'ng-achievement-list'},badges));
-    };
-    const history=journeyTimeline(ledger.settings);
-    const arrived=history.some(row=>row.kind==='J04'),ended=history.some(row=>row.kind==='J07');
-    host.append(summary,h('div',{class:'ng-actions ng-journey-actions'},
-      !ended?button(tr('Savings target'),journeyTargetEditor):null,
-      !arrived?button(tr('Confirm arrival in Vienna'),()=>confirmJourney('arrival')):null,
-      arrived&&!ended?button(tr('Confirm exchange completion'),()=>confirmJourney('completion')):null),
-      sectionDisclosure('journey-log',ended?'Exchange retrospective':'Journey log',child=>{
-        child.append(history.length?journeyLog(history):h('p',{class:'ng-caption'},tr('Confirmed milestones will appear here.')));
-      },'history',String(history.length)),
-      sectionDisclosure('journey-quests','Preparation objectives',child=>{
-        const sorted=[...tasks].sort((a,b)=>Number(a.data.done)-Number(b.data.done)||
-          (a.data.due_date??'9999').localeCompare(b.data.due_date??'9999'));
-        child.append(h('ul',{class:'ng-quest-list'},...sorted.map(row=>h('li',{'data-quest':row.id},
-          button(row.data.description,()=>edit('task',row)),h('small',{},tr(row.data.done?'Complete':'Open task')+
-            (row.data.due_date?' · '+compactDate(row.data.due_date):''))))));
-        if(!tasks.length)child.append(h('p',{class:'ng-caption'},tr('No tracked tasks')));
-        child.append(button(tr('Manage preparation tasks'),()=>showSection('Settings','preparation')));
-      },'calendar',checked+' / '+tasks.length),
-      sectionDisclosure('achievements','Achievements',collection,'Award',
-      String(achievements.filter(row=>row.complete).length)+' / '+achievements.length));
-  },'Map',checked+' / '+tasks.length+' '+tr('tracked tasks complete'));
+  const current=today();
+  const {departure_date:departure,return_date:returnDate}=ledger.settings;
+  const history=journeyTimeline(ledger.settings);
+  const arrived=history.find(row=>row.kind==='J04'),ended=history.find(row=>row.kind==='J07');
+  const days=departure?(Date.parse(departure)-Date.parse(current))/86400000:null;
+  const stage=ended?'complete':arrived?'vienna':days!==null&&days<=0?'departure':'preparation';
+  const returnDue=stage==='vienna'&&returnDate&&returnDate<=current;
+  const chapter={
+    preparation:['Getting ready',days===null?'Set a departure date when your plans are ready.':
+      tr(days===1?'1 day until scheduled departure':'{days} days until scheduled departure').replace('{days}',days)],
+    departure:[days===0?'Departure day':'After scheduled departure','Vienna arrival is awaiting confirmation.'],
+    vienna:[returnDue?'Review exchange completion':'Living in Vienna',returnDue?'The scheduled return date has arrived. Confirm when your exchange has ended.':
+      arrived?tr('Arrival confirmed')+' · '+compactDate(arrived.date):''],
+    complete:['Exchange complete',ended?tr('Completed')+' · '+compactDate(ended.date):''],
+  }[stage];
+  const ordered=[...tasks].sort((a,b)=>(a.data.due_date??'9999').localeCompare(b.data.due_date??'9999')||
+    a.data.description.localeCompare(b.data.description));
+  const open=ordered.filter(row=>!row.data.done), completed=ordered.filter(row=>row.data.done);
+  const addTask=()=>edit('task',null,{done:false,group:stage==='vienna'?'ARRIVAL':'OTHER'},
+    {onClose:()=>content.querySelector('#ng-prep-add')?.focus({preventScroll:true})});
+  const arrival=()=>actionButton('Confirm arrival in Vienna','MapPin',()=>confirmJourney('arrival'),
+    {kind:stage==='departure'?'primary':'secondary'});
+  const finish=kind=>actionButton('Confirm exchange completion','Flag',()=>confirmJourney('completion'),{kind});
+  const tabs=[['todo','To do'],['journey','Journey'],['history','History']];
+  const body=h('div',{class:'ng-prep-body'});
+  const switcher=segments('ng-journey-section','Preparation views',tabs,journeySection,key=>{
+    journeySection=key;draw();replaceMotion(body);
+  });
+  const nextTask=()=>{
+    if(journeySection!=='todo'){
+      const radio=switcher.querySelector('input[value=todo]');
+      radio.checked=true;radio.dispatchEvent(new Event('change'));
+    }
+    body.querySelector('.ng-prep-task-name')?.focus();
+  };
+  const dateLabel=date=>date?compactDate(date,{day:'numeric',month:'short',year:'numeric'}):tr('Date not set');
+  const chapterPanel=h('header',{class:'ng-prep-chapter','data-chapter':stage},
+    h('div',{},h('h2',{},tr(chapter[0])),h('p',{},tr(chapter[1])),
+      h('div',{class:'ng-prep-chapter-actions'},
+        stage==='departure'?arrival():returnDue?finish('primary'):
+          open.length?actionButton('Go to next task','ChevronDown',nextTask,{kind:'primary'}):null,
+        !departure&&!ended?actionButton('Set exchange dates','CalendarDays',()=>showSection('Settings','exchange-dates')):null)),
+    h('dl',{class:'ng-prep-chapter-facts'},
+      h('div',{},h('dt',{},tr(arrived?'Confirmed arrival':'Scheduled departure')),h('dd',{},dateLabel(arrived?.date??departure))),
+      h('div',{},h('dt',{},tr('Preparation tasks')),h('dd',{},tasks.length?
+        completed.length+' / '+tasks.length+' '+tr('complete'):tr('None tracked')))));
+  function taskRow(row){
+    const data=row.data;
+    const due=data.due_date;
+    const toggle=actionButton((data.done?tr('Reopen task'):tr('Complete task'))+' · '+data.description,
+      data.done?'CircleCheck':'Circle',()=>run(async()=>{
+        toggle.disabled=true;
+        try{
+          await changeTaskCompletion(row);
+          const restoreTaskFocus=()=>{
+            const targetFocus=[...content.querySelectorAll('[data-quest]')]
+              .find(item=>item.dataset.quest===row.id&&item.getClientRects().length);
+            (targetFocus?.querySelector('button')??content.querySelector('[data-quest] button, #ng-prep-add'))?.focus({preventScroll:true});
+          };
+          const milestone=document.querySelector('.ng-milestone-stage[open]');
+          if(milestone)milestone.addEventListener('close',restoreTaskFocus,{once:true});
+          else restoreTaskFocus();
+        }finally{toggle.disabled=false;}
+      }),{only:true});
+    return h('li',{'data-quest':row.id,'data-done':String(data.done)},toggle,
+      h('button',{type:'button',class:'ng-prep-task-name',onclick:()=>edit('task',row)},
+        h('strong',{},data.description),h('small',{},[data.group?tr(optionLabels[data.group]??data.group):null,
+          due?tr(due<current&&!data.done?'Overdue':'Due')+' '+dateLabel(due):tr('No due date')].filter(Boolean).join(' · '))),
+      icon('ChevronRight'));
+  }
+  function draw(){
+    if(journeySection==='todo'){
+      const add=actionButton('Add preparation task','Plus',addTask,{kind:'primary',display:'Add task'});
+      add.id='ng-prep-add';
+      body.replaceChildren(h('section',{id:'ng-section-journey-quests',class:'ng-prep-list'},
+        h('header',{},h('div',{},h('h3',{},tr('Open tasks')),h('p',{class:'ng-caption'},open.length?
+          open.length+' '+tr(open.length===1?'task to do':'tasks to do'):tr('No open preparation tasks.'))),add),
+        ...[[open.filter(row=>row.data.due_date),'Dated tasks'],[open.filter(row=>!row.data.due_date),'Without a due date']]
+          .filter(([rows])=>rows.length).map(([rows,label])=>h('div',{class:'ng-prep-task-group'},h('h4',{},tr(label)),
+            h('ul',{class:'ng-quest-list'},...rows.map(taskRow)))),
+        completed.length?sectionDisclosure('prep-completed','Completed tasks',host=>
+          host.append(h('ul',{class:'ng-quest-list'},...completed.map(taskRow))),'Check',String(completed.length)):null),
+        sectionDisclosure('prep-reminders','Reminders',host=>host.append(reminderCentre({preparation:true})),'Bell'));
+    }else if(journeySection==='journey'){
+      const phases=[
+        ...stages.map(item=>[item.title,item.entries.length?item.done+' / '+item.entries.length+' '+tr('complete'):tr('Untracked')]),
+        ['Scheduled departure',dateLabel(departure)],
+        ['Vienna arrival',arrived?dateLabel(arrived.date):tr('Awaiting confirmation')],
+        ['Exchange completion',ended?dateLabel(ended.date):returnDate?tr('Scheduled return')+' · '+dateLabel(returnDate):tr('Awaiting confirmation')],
+      ];
+      body.replaceChildren(h('section',{class:'ng-prep-list',id:'ng-section-journey-timeline'},h('header',{},h('h3',{},tr('Exchange timeline'))),
+        h('ol',{class:'ng-journey-map'},...phases.map(([title,detail])=>
+          h('li',{},h('strong',{},tr(title)),h('small',{},detail)))),
+        h('div',{class:'ng-prep-chapter-actions'},
+          arrived&&!ended&&!returnDue?finish('secondary'):null,
+          actionButton('Edit exchange dates','CalendarDays',()=>showSection('Settings','exchange-dates')))),
+        !arrived&&!ended&&stage==='preparation'?sectionDisclosure('prep-confirmations','Journey confirmations',host=>
+          host.append(arrival()),'MapPin'):null,
+        sectionDisclosure('funding-preparation','Funding preparation',host=>host.append(
+          savingsJourneyRail(),
+          h('div',{class:'ng-prep-chapter-actions'},actionButton('Review funding','funds',()=>navigate('Home',{scroll:0})),
+            actionButton('Savings target','Target',journeyTargetEditor))),
+        'funds'),
+        sectionDisclosure('prep-administration','Courses and documents',host=>listView('Administration',host),'calendar'));
+    }else{
+      const earned=achievements.filter(item=>item.complete);
+      body.replaceChildren(h('section',{class:'ng-prep-list',id:'ng-section-journey-log'},
+        h('header',{},h('h3',{},tr(ended?'Exchange retrospective':'Journey history'))),
+        history.length?journeyLog(history):h('p',{class:'ng-caption'},tr('Confirmed milestones will appear here.')),
+        earned.length?sectionDisclosure('achievements','Completed checkpoints',host=>host.append(
+          h('ul',{class:'ng-achievement-list'},...earned.map(item=>h('li',{'data-achievement':item.id},
+            icon('Check'),h('strong',{},tr(item.title)))))),'Award',String(earned.length)):null));
+    }
+  }
+  draw();
+  return h('section',{id:'ng-section-journey',class:'ng-prep-hub'},chapterPanel,switcher,body);
 }
 function subsidies(host) {
   const grants=ledger.records.filter(row=>row.entity==='grant');
-  const receipts=ledger.records.filter(row=>row.entity==='cash_event'&&row.data.related_id&&
+  const receipts=ledger.records.filter(row=>row.entity==='cash_event'&&row.data.kind==='INCOME'&&!row.data.voided&&row.data.related_id&&
     grants.some(grant=>grant.id===row.data.related_id));
   host.append(h('div',{class:'ng-actions ng-context-actions'},
     editAction('Add subsidy','subsidy','grant',{status:'可申請'},{kind:'primary'}),
@@ -4901,6 +5124,18 @@ function subsidies(host) {
       [h('p',{class:'ng-empty'},tr('Add a subsidy to track its approval and expected disbursement.'))])));
   if(receipts.length)host.append(sectionDisclosure('subsidy-receipts','Grant receipt history',
     child=>child.append(...receipts.map(row=>recordRow(row))),'history'));
+}
+function subsidyPanel() {
+  const model=renderedModel;
+  const summaries=[[model.missing&&model.approved>0?'Approved outstanding with known rates':'Approved outstanding',approvedDisplay(model)],
+    ['Received funding',sumKnown(model.grants.map(row=>row.receivedCents))]];
+  return h('section',{class:'ng-finance-panel ng-finance-subsidies','aria-labelledby':'ng-subsidies-heading'},
+    h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-subsidies-heading'},tr('Subsidies'))),
+    model.grants.length?h('dl',{class:'ng-subsidy-summary'},...summaries.map(([label,value])=>
+      h('div',{},h('dt',{},tr(label)),h('dd',{},moneyText(value,'HKD'))))):null,
+    model.missing?h('p',{class:'ng-caption'},tr('Approved funding needs review.'),' ',
+      button(tr('Funding details'),grantDiagnostics)):null,
+    sectionDisclosure('subsidy','Manage subsidies',subsidies,'subsidy',String(model.grants.length)));
 }
 function financialActions(host) {
   const grants=new Set(ledger.records.filter(row=>row.entity==='grant').map(row=>row.id));
@@ -4973,8 +5208,14 @@ function financeDashboard() {
   return panel;
 }
 function showSection(route,id) {
+  if(route==='Settings'){
+    if(['gen1','transfer','welcome-settings'].includes(id))secondarySections.add('backups');
+    if(['cash-planning','diagnostics','migration','audit'].includes(id))secondarySections.add('settings-advanced');
+    if(['migration','audit'].includes(id))secondarySections.add('diagnostics');
+  }
   secondarySections.add(id);
-  navigate(route,route==='Pre-departure'?{prepArea:'journey',scroll:0}:undefined);
+  if(route==='Pre-departure'&&id==='prep-administration')journeySection='journey';
+  navigate(route,route==='Pre-departure'?{prepArea:id==='subsidy'?'weekly':'journey',scroll:0}:undefined);
   requestAnimationFrame(()=>{
     const label=content.querySelector('#ng-section-'+id)?.parentElement.querySelector('summary');
     label?.focus();

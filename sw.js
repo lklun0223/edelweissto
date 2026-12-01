@@ -1,4 +1,4 @@
-const CACHE = 'workie-nextgen-shell-1659908429aa60f7';
+const CACHE = 'workie-nextgen-shell-62b7c7a86e010524';
 const SHELL_PATHS = [
   "index.html",
   "manifest.json",
@@ -15,8 +15,8 @@ const SHELL_PATHS = [
   "nextgen/coverage.mjs",
   "nextgen/csv.mjs",
   "nextgen/editorial.css",
-  "nextgen/expense-analytics.js",
   "nextgen/exchange-progress.mjs",
+  "nextgen/expense-analytics.js",
   "nextgen/folio.css",
   "nextgen/i18n.mjs",
   "nextgen/inter-variable.woff2",
@@ -35,12 +35,12 @@ const SHELL_PATHS = [
   "nextgen/rates.mjs",
   "nextgen/refinement.css",
   "nextgen/repository.mjs",
-  "nextgen/tailwind-3.4.17.js",
-  "nextgen/weekly-settlement.css",
   "nextgen/sync-firebase.mjs",
   "nextgen/sync-shared.mjs",
   "nextgen/sync-snapshot.mjs",
   "nextgen/sync-ui.mjs",
+  "nextgen/tailwind-3.4.17.js",
+  "nextgen/weekly-settlement.css",
   "nextgen/weekly-settlement.mjs",
   "nextgen/work-analytics.mjs",
   "nextgen/work-data.mjs",

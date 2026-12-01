@@ -182,20 +182,6 @@ body.ng-active, #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
 .ng-ai-rate-detail { display:block; margin-block-start:.18rem; }
 .ng-ai-coverage { margin:.35rem 0 .6rem; padding-inline-start:1.1rem; font-size:.78rem; }
 .ng-payment-context { font-weight: 650; margin-bottom: .65rem; }
-.ng-travel-capacity .ng-plan-summary { box-shadow: none; padding-inline: 0; }
-.ng-capacity-scale { display: grid; grid-template-columns: 1fr 1fr; gap: .72rem; margin: 0; }
-.ng-capacity-result { min-width: 0; padding: .72rem .68rem; border-radius: 12px; background: var(--product-well); }
-.ng-capacity-result dt { color: var(--product-muted); font-size: .75rem; }
-.ng-capacity-result dd { font-size: clamp(.92rem,2.1vw,1.28rem); margin: .15rem 0 .5rem; }
-.ng-capacity-result dd[data-shortfall="true"] { color: var(--product-danger); }
-.ng-capacity-track { position: relative; height: .5rem; border-radius: 999px; background: var(--product-line); }
-.ng-capacity-track::before {
-  content: ''; position: absolute; z-index: 1; left: 50%; inset-block: -.14rem; width: 1px; background: var(--product-muted);
-}
-.ng-capacity-track>span {
-  position: absolute; left: 50%; inset-block: 0; width: var(--travel-span); border-radius: 999px; background: var(--product-action);
-}
-.ng-capacity-track>span[data-negative="true"] { left: auto; right: 50%; background: var(--product-danger); }
 .ng-trip-list { gap: .6rem; margin: .85rem 0; max-width: none; }
 .ng-trip-row { min-height: 72px; border: 1px solid var(--product-line); padding-inline: .95rem; }
 .ng-trip-row small { font-size: .74rem; }
