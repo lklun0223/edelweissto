@@ -6,20 +6,47 @@ import {loadFirebase,writesEnabled} from './sync-firebase.mjs';
 import {weeklyFormula,sundayHistory} from './weekly-settlement.mjs';
 import {planningModel,planPosition} from './product-finance.mjs';
 import {valuationLedger} from './rates.mjs';
+import {equal} from './sync-shared.mjs';
 
 const preference='workie-sync-auto';
 const storage=indexedDBCheckpoints();
 const repository={read:async()=>await readLedger()??emptyLedger(),commit:commitLedger};
 const statusNames={
-  local:'Local only · 僅限本機',busy:'Syncing · 同步中',synced:'Synced · 已同步',
-  offline:'Offline · 離線',conflict:'Conflict · 有衝突',error:'Error · 發生錯誤',
+  local:['Saved on this device','已儲存在本機'],busy:['Synchronizing…','正在同步…'],
+  pending:['Changes awaiting sync','變更等待同步'],reconnecting:['Reconnecting…','正在重新連線…'],
+  online:['Connection restored','網絡連線已恢復'],
+  synced:['Up to date','已同步'],offline:['Offline · changes stay on this device','離線 · 變更保留在本機'],
+  conflict:['Choices needed before syncing','同步前需要選擇版本'],error:['Sync needs attention','同步需要處理'],
 };
-const label=(value)=>value.replaceAll('_',' ');
+const showContent=(node,...parts)=>node.replaceChildren(...parts.filter(value=>value!=null&&value!==false));
+function recordChanges(before,after) {
+  const first=new Map((before?.records??[]).map(row=>[row.id,row.data]));
+  const second=new Map(after.records.map(row=>[row.id,row.data]));
+  return [...new Set([...first.keys(),...second.keys()])].filter(id=>!equal(first.get(id),second.get(id))).length;
+}
 
-export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
+export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldName,formatField,currencyAmount}) {
   let sdk,loading,user,transport,engine,checkpoint,unsubscribe,unobserve,busy,review,resuming;
-  let generation=0,timer,host,status='local',message='',dirty=false,auto=false,remoteDirty=false;
+  let generation=0,timer,host,status='local',message='',dirty=false,auto=false,remoteDirty=false,reconnectedAt=0;
   const t=(en,zh)=>lang()==='zh-Hant'?zh:en;
+  const statusLabel=key=>t(...statusNames[key]);
+  const friendly=error=>{
+    const detail=error?.code??error?.message??'';
+    if(/popup-closed|cancelled-popup/.test(detail))return t('Sign-in was cancelled.','登入已取消。');
+    if(/popup-blocked/.test(detail))return t('Allow pop-ups for Workie and try signing in again.','請允許 Workie 開啟彈出式視窗，再試登入。');
+    if(/another Workie account|account changed/.test(detail))return t('Use the Google account linked to this browser, or open a separate browser profile.',
+      '請使用已連結此瀏覽器的 Google 帳戶，或開啟另一個瀏覽器設定檔。');
+    if(/700 KiB/.test(detail))return t('This workspace is too large to sync. Use a complete backup to move it.',
+      '此工作區超出同步容量。請使用完整備份移轉。');
+    if(/advanced beyond|acknowledgement|differs from this device/.test(detail))return t('Workie could not safely resume the last sync. Keep both copies and export a backup before retrying.',
+      'Workie 無法安全繼續上次同步。請保留兩份資料並匯出備份，再試一次。');
+    if(/changed.*review/i.test(detail))return t('Records changed during review. Open Sync now to compare the latest copies.',
+      '檢視期間資料有變。請選擇「立即同步」比較最新版本。');
+    if(/permission.denied|unauthorized/.test(detail))return t('This account could not access cloud records. Check the signed-in account.',
+      '此帳戶無法存取雲端紀錄。請檢查登入帳戶。');
+    return t('Workie could not complete sync. Your local records are available. Try again when connected.',
+      'Workie 未能完成同步。本機紀錄仍可使用。請在連線後重試。');
+  };
   const set=(state,detail='')=>{status=state;message=detail;draw();};
   const stop=()=>{
     generation++;
@@ -40,7 +67,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
       auto=localStorage.getItem(preference)===transport.owner&&Boolean(saved?.rows);
       set(navigator.onLine?'local':'offline');
       listen();schedule();
-    } catch(error) {if(token===generation)set('error',error.message);}
+    } catch(error) {if(token===generation)set('error',friendly(error));}
   }
   async function connect() {
     if(loading)return;
@@ -51,14 +78,14 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
       sdk??=await loadFirebase();
       unobserve??=sdk.observe(current=>void account(current));
       await sdk.signIn();
-    } catch(error) {set('error',error.code??error.message);}
+    } catch(error) {set('error',friendly(error));}
     finally {loading=false;draw();}
   }
   async function disconnect() {
     localStorage.removeItem(preference);
     auto=false;
     stop();user=null;set('local');
-    try {await sdk.signOut();}catch(error){set('error',error.code??error.message);}
+    try {await sdk.signOut();}catch(error){set('error',friendly(error));}
   }
   function listen() {
     unsubscribe?.();unsubscribe=null;
@@ -69,7 +96,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
         dirty=true;
         if(busy)remoteDirty=true;else schedule();
       }
-    },error=>{if(token===generation)set('error',error.code??error.message);});
+    },error=>{if(token===generation)set('error',friendly(error));});
   }
   function schedule() {
     if(!writesEnabled||!auto||!engine||busy||review?.conflicts.length)return;
@@ -88,7 +115,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
         await action(active);
       });
     } catch(error) {
-      if(active()){review=null;set(navigator.onLine?'error':'offline',error.message);}
+      if(active()){review=null;set(navigator.onLine?'error':'offline',friendly(error));}
     } finally {
       busy=false;draw();
       if(remoteDirty){remoteDirty=false;schedule();}
@@ -96,7 +123,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
   }
   async function applied(plan,active) {
     if(!writesEnabled)throw Error('Security Rules verification is required before cloud sync can be applied.');
-    set('busy');
+    set('busy',t('Applying the approved changes…','正在套用已確認的變更…'));
     const result=await engine.apply(plan,{consent:true,active});
     if(!active())return;
     checkpoint=result;
@@ -121,17 +148,34 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
     });
   }
   function describe(value,key) {
-    if(value===null)return t('Removed or missing','已移除或沒有資料');
-    if(Array.isArray(value)&&value.at(-1)?.amount!==undefined)return 'HKD '+(value.at(-1).amount/100).toFixed(2);
-    if(key.startsWith('weekly_formula_')&&typeof (value.amount??value)==='number')return 'HKD '+((value.amount??value)/100).toFixed(2);
-    return typeof value==='object'?JSON.stringify(value):String(value);
+    if(value==null)return t('No value in this copy','此版本沒有數值');
+    if(Array.isArray(value)&&value.at(-1)?.amount!==undefined)return currencyAmount(value.at(-1).amount,'HKD');
+    if(key.startsWith('weekly_')&&typeof (value.amount??value)==='number')return currencyAmount(value.amount??value,'HKD');
+    if(typeof value==='boolean')return t(value?'Yes':'No',value?'是':'否');
+    if(typeof value==='object')return Object.entries(value).filter(([,part])=>part!=null)
+      .map(([field,part])=>fieldName(field)+' · '+describe(part,field)).join(' · ')||'—';
+    return String(value);
+  }
+  function conflictTitle(conflict) {
+    const description=conflict.device?.data?.description??conflict.cloud?.data?.description;
+    if(description)return description;
+    const [group,item]=conflict.key.split('/');
+    const titles={sunday_savings:t('Sunday balance','星期日結餘'),weekly_formula_incomes:t('Weekly income','每週收入'),
+      weekly_formula_expenses:t('Weekly expense','每週支出'),weekly_observations:t('Weekly observation','每週觀察值'),
+      weekly_openings:t('Weekly opening balance','每週期初結餘'),weekly_settlements:t('Weekly settlement','每週結算'),
+      weekly_observation_history:t('Weekly history','每週紀錄')};
+    if(titles[group])return titles[group]+' · '+item;
+    if(group==='setting')return t('Workspace setting','工作區設定')+' · '+fieldName(item);
+    if(group==='batch')return t('Transfer history','移轉紀錄');
+    return t('Record versions','紀錄版本');
   }
   function comparison(conflict) {
     const {device,cloud,key}=conflict;
     const a=device?.data??device,b=cloud?.data??cloud;
-    const fields=a&&!Array.isArray(a)&&typeof a==='object'&&b&&!Array.isArray(b)&&typeof b==='object'&&
-      (device?.data||cloud?.data)?[...new Set([...Object.keys(a),...Object.keys(b)])].filter(k=>JSON.stringify(a[k])!==JSON.stringify(b[k])):[];
-    const values=fields.length?fields.map(field=>[label(field),describe(a[field]??null,key),describe(b[field]??null,key)]):
+    const fields=device?.data||cloud?.data?[...new Set([...Object.keys(a??{}),...Object.keys(b??{})])]
+      .filter(k=>!equal(a?.[k],b?.[k])):[];
+    const entity=device?.entity??cloud?.entity;
+    const values=fields.length?fields.map(field=>[fieldName(field,entity),a?formatField(entity,a,field):'—',b?formatField(entity,b,field):'—']):
       [[t('Value','數值'),describe(a,key),describe(b,key)]];
     return h('div',{class:'ng-sync-compare'},...values.map(([field,local,remote])=>
       h('div',{},h('strong',{},field),h('span',{},local),h('span',{},remote))));
@@ -139,8 +183,8 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
   const weeklyDisplay=(state,end)=>{
     if(!state)return '—';
     const week=weeklyFormula(state,end);
-    return [week.opening,week.income,week.expense,week.closing].map(amount=>amount===null?'—':(amount/100).toFixed(2))
-      .reduce((text,value,index)=>text+(['',' + ',' − ',' = '][index])+value,'HKD ');
+    return [week.opening,week.income,week.expense,week.closing].map(value=>value===null?'—':currencyAmount(value,'HKD'))
+      .reduce((text,value,index)=>text+(['',' + ',' − ',' = '][index])+value,'');
   };
   function show(initial) {
     const token=generation;
@@ -149,16 +193,30 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
     dialog(t('Review sync','檢視同步'),(sheet,close)=>{
       const body=h('div',{class:'ng-sync-review'});
       const showPlan=()=>{
+        const continuation=sheet.contains(body)&&body.hasChildNodes();
         const weekly=plan.weekly.map(end=>h('div',{class:'ng-sync-week'},
           h('strong',{},end),
           h('p',{},t('This device','本機')+' · '+weeklyDisplay(plan.deviceLedger,end)),
           h('p',{},t('Cloud','雲端')+' · '+weeklyDisplay(plan.cloudLedger,end)),
           plan.next?h('p',{},t('Merged','合併後')+' · '+weeklyDisplay(plan.next,end)):null));
-        body.replaceChildren(
-          h('p',{},plan.cloudRevision===0?t('The server confirmed there is no cloud workspace.','伺服器確認沒有雲端工作區。'):
-            t('Cloud revision','雲端版本')+' '+plan.cloudRevision),
-          h('p',{},t('This device','本機')+' '+plan.localCount+' · '+t('Cloud','雲端')+' '+plan.cloudCount+
-            (plan.next?' · '+t('Merged records','合併紀錄')+' '+plan.next.records.length:'')),
+        const direction=plan.conflicts.length?t('Compare the differences below. Choose which values to keep before any change is applied.',
+          '請比較下方差異並選擇保留的數值。確認前不會套用變更。'):
+          plan.uploads&&plan.hasChanges?t('Combine changes from both copies and save the result on this device and in the cloud.',
+            '合併兩份資料的變更，並將結果儲存在本機及雲端。'):
+          plan.uploads?t('Upload this device’s changes to the cloud.','將本機變更上載至雲端。'):
+          plan.hasChanges?t('Download cloud changes to this device.','將雲端變更下載至本機。'):
+          t('Both copies already match.','兩份資料已一致。');
+        showContent(body,
+          h('p',{class:'ng-sync-direction',tabindex:'-1'},direction),
+          plan.cloudRevision===0?h('p',{class:'ng-caption'},t('There is no saved cloud copy for this account yet.','此帳戶尚未有雲端副本。')):null,
+          h('p',{class:'ng-caption'},t('This device','本機')+' · '+plan.localCount+' '+t('records','筆紀錄')+
+            ' / '+t('Cloud','雲端')+' · '+plan.cloudCount+' '+t('records','筆紀錄')),
+          plan.next?h('ul',{class:'ng-sync-effects'},
+            h('li',{},t('Records after sync','同步後的紀錄')+' · '+plan.next.records.length),
+            plan.hasChanges?h('li',{},t('Records changed on this device','本機變更紀錄')+' · '+recordChanges(plan.deviceLedger,plan.next)):null,
+            plan.uploads?h('li',{},t('Records changed in the cloud','雲端變更紀錄')+' · '+recordChanges(plan.cloudLedger,plan.next)):null,
+            h('li',{class:'ng-caption'},t('Changes may also include weekly balances and settings.',
+              '變更亦可能包括每週結餘及設定。'))):null,
           plan.empty?h('p',{},t('There are no financial or work records to sync.','沒有可同步的財務或工作紀錄。')):null,
           ...weekly,
           ...plan.conflicts.map(conflict=>{
@@ -167,16 +225,18 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
               h('option',{value:'device'},t('Keep this device','保留本機')),
               h('option',{value:'cloud'},t('Keep cloud version','保留雲端')),
               conflict.keepBoth?h('option',{value:'both'},t('Keep both','兩者皆保留')):null);
-            return h('section',{},h('h3',{},conflict.device?.data?.description??conflict.cloud?.data?.description??label(conflict.key)),
+            return h('section',{},h('h3',{},conflictTitle(conflict)),
               h('div',{class:'ng-sync-compare'},h('div',{},h('span',{}),h('strong',{},t('This device','本機')),h('strong',{},t('Cloud','雲端')))),
               comparison(conflict),h('label',{class:'ng-field'},h('span',{},t('Resolution','處理方式')),select));
           }),
           plan.next?h('p',{},t('Merged planned outlays','合併後計劃開支')+' · '+(()=>{
             const total=planPosition(planningModel(plan.next,sundayHistory(plan.next.settings).at(-1),today(),valuationLedger(plan.next))).total;
-            return total===null?t('Unavailable','未能計算'):'HKD '+(total/100).toFixed(2);
+            return total===null?t('Unavailable','未能計算'):currencyAmount(total,'HKD');
           })()):null,
           plan.next&&plan.first?h('p',{},t('Confirming links this browser ledger to this Google account. Workie keeps a local restore point before the first upload.',
             '確認後會將本機帳簿連結至此 Google 帳戶。首次上載前會建立還原點。')):null,
+          plan.cloudRevision?h('details',{class:'ng-sync-technical'},h('summary',{},t('Sync details','同步詳情')),
+            h('p',{},t('Cloud revision','雲端版本')+' '+plan.cloudRevision)):null,
           !writesEnabled?h('p',{},t('Cloud writes are disabled until Security Rules are verified.','驗證安全規則前，雲端寫入已停用。')):null);
         const notice=h('p',{role:'alert'});
         const next=button(plan.conflicts.length?t('Preview choices','預覽選擇'):t('Confirm sync','確認同步'),async()=>{
@@ -194,7 +254,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
                 plan=await engine.preview();choices.clear();
               } else plan=resolved;
               showPlan();
-            } catch(error) {notice.textContent=error.message;next.disabled=false;}
+            } catch(error) {notice.textContent=/Choose a version|請選擇/.test(error.message)?error.message:friendly(error);next.disabled=false;}
           } else {
             await close();
             await locked(async active=>{
@@ -212,16 +272,21 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
           }
         });
         next.disabled=plan.empty||!plan.conflicts.length&&!writesEnabled;
-        body.append(notice,h('div',{class:'ng-actions'},next,button(t('Cancel','取消'),()=>void close())));
+        const footer=sheet.querySelector('.ng-sync-footer')??h('footer',{class:'ng-scoped-apply ng-sync-footer'});
+        showContent(footer,notice,h('div',{class:'ng-actions'},next,button(t('Cancel','取消'),()=>void close())));
+        if(!footer.isConnected&&!sheet.contains(footer))sheet.append(footer);
+        if(continuation)body.querySelector('.ng-sync-direction').focus();
       };
       sheet.append(body);showPlan();
     },{quick:true});
   }
   function draw() {
     if(!host?.isConnected)return;
-    const current=!navigator.onLine&&user?'offline':status;
+    const current=!navigator.onLine?'offline':status==='conflict'||status==='error'?status:
+      busy?'busy':reconnectedAt?(user&&auto&&engine?'reconnecting':'online'):dirty&&user?'pending':status;
     const badge=host.closest('details')?.querySelector('.ng-section-value');
-    if(badge)badge.textContent=writesEnabled?statusNames[current]:'LOCAL_ONLY';
+    if(badge)badge.textContent=statusLabel(current);
+    const previousFocus=host.contains(document.activeElement)?document.activeElement.dataset.syncControl:null;
     const toggle=h('input',{type:'checkbox',disabled:!writesEnabled||!checkpoint?.rows||!user||busy,onchange:event=>{
       auto=event.target.checked;
       if(auto)localStorage.setItem(preference,transport.owner);
@@ -229,32 +294,48 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang}) {
       listen();schedule();draw();
     }});
     toggle.checked=auto;
+    toggle.dataset.syncControl='auto';
     const syncNow=button(t('Sync now','立即同步'),()=>void sync(true));
     syncNow.disabled=busy||!user||!navigator.onLine||blocked();
+    syncNow.dataset.syncControl='now';
     const signIn=button(t('Sign in with Google','使用 Google 登入'),()=>void connect());
     signIn.disabled=loading||!navigator.onLine||blocked();
-    host.replaceChildren(
-      h('p',{class:'ng-caption',role:'status'},statusNames[current]+(message?' · '+message:'')),
+    signIn.dataset.syncControl='sign-in';
+    const disconnectButton=button(t('Disconnect','中斷連線'),()=>void disconnect());
+    disconnectButton.dataset.syncControl='disconnect';
+    const conflicts=button(t('Review conflicts','檢視衝突'),()=>show(review));
+    conflicts.dataset.syncControl='conflicts';
+    const statusNode=host.querySelector('[data-sync-status]')??h('p',{class:'ng-caption',role:'status','data-sync-status':'',tabindex:'-1'});
+    const text=statusLabel(current)+(message&&current===status?' · '+message:'');
+    if(statusNode.textContent!==text)statusNode.textContent=text;
+    statusNode.dataset.syncState=current;
+    showContent(host,statusNode,
       !writesEnabled?h('p',{class:'ng-caption'},t('Cloud writes are disabled pending Security Rules verification.','驗證安全規則前，雲端寫入已停用。')):null,
       user?h('p',{},user.email??t('Google account','Google 帳戶')):signIn,
       user?h('label',{class:'ng-check'},toggle,h('span',{},t('Auto Sync','自動同步'))):null,
       user?h('p',{class:'ng-caption'},t('Last successful sync','上次成功同步')+' · '+
-        (checkpoint?.syncedAt?new Date(checkpoint.syncedAt).toLocaleString():'—')):null,
+        (checkpoint?.syncedAt?new Date(checkpoint.syncedAt).toLocaleString(lang()==='zh-Hant'?'zh-HK':'en-HK'):'—')):null,
       user&&(dirty||!checkpoint?.rows||checkpoint?.pending)?h('p',{class:'ng-caption'},t('Local changes are pending review or sync.','本機變更等待檢視或同步。')):null,
       user?h('div',{class:'ng-actions'},syncNow,
-        review?.conflicts.length?button(t('Review conflicts','檢視衝突'),()=>show(review)):null,
-        button(t('Disconnect','中斷連線'),()=>void disconnect())):null,
+        review?.conflicts.length?conflicts:null,disconnectButton):null,
       h('p',{class:'ng-caption'},t('Attachments and original backup archives stay on this device. Use complete backup to move them.',
         '附件及原始備份檔保留於本機。請使用完整備份移轉。')),
       h('p',{class:'ng-caption'},t('Synced legacy records include the source needed to verify them.','同步舊版紀錄時會包括其驗證來源。')));
+    if(previousFocus)(host.querySelector('[data-sync-control="'+previousFocus+'"]:not(:disabled)')??statusNode)
+      .focus({preventScroll:true});
   }
   addEventListener('workie-ledger-change',()=>{if(user){dirty=true;draw();schedule();}});
   function resume() {
     if(!writesEnabled||sdk||loading||resuming||!localStorage.getItem(preference)||!navigator.onLine)return;
     resuming=loadFirebase().then(value=>{sdk=value;unobserve=sdk.observe(current=>void account(current));})
-      .catch(error=>set('error',error.code??error.message)).finally(()=>{resuming=null;});
+      .catch(error=>set('error',friendly(error))).finally(()=>{resuming=null;});
   }
-  addEventListener('online',()=>{draw();resume();schedule();});
+  addEventListener('online',()=>{
+    if(status==='offline')status='local';
+    const reconnected=reconnectedAt=Date.now();
+    draw();resume();schedule();
+    setTimeout(()=>{if(reconnectedAt===reconnected){reconnectedAt=0;draw();}},700);
+  });
   addEventListener('offline',draw);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){resume();schedule();}});
   resume();

@@ -1,6 +1,7 @@
 // Protocol primitives. Product adapters must resolve identity/revision and revalidate
 // this preview under the same transaction used to write records and batch history.
 import {calendarDay,weekOf} from './lesson-time.mjs';
+import {CATEGORIES} from './coverage.mjs';
 const protocol = 'workie-transfer';
 const version = 1;
 const maxBytes = 128 * 1024;
@@ -15,10 +16,13 @@ const reference = {type:'string',maxLength:180,nullable:true,optional:true};
 const note = {type:'string',maxLength:2000,optional:true,allowEmpty:true};
 const cashScope = {balance_id:reference,after_balance:{type:'boolean',optional:true},voided:{type:'boolean',optional:true},account_id:reference};
 const payment = {description:text,amount,currency,date,...cashScope};
+const settlementHkd={...amount,optional:true,nullable:true};
+const weeklyBalanceEffect={...enumerated(['BUDGET_ONLY','TRACKED']),optional:true,nullable:true};
+const budgetCategory=enumerated(CATEGORIES.map(({id})=>id));
 const weeklyEntry = {entry_week:optionalDate,entry_created_at:{type:'string',maxLength:24,optional:true,nullable:true}};
 const budgetFields={
   description:{type:'string',maxLength:240},amount,currency,
-  category:enumerated(['TRANSPORT','HOUSING','FOOD','LEISURE']),
+  category:budgetCategory,
   due_date:optionalDate,priority:enumerated(['HIGH','MEDIUM','LOW']),
   subcategory:{...text,optional:true},trip_id:reference,completed_on:optionalDate,
   frequency:{...enumerated(['ONCE','MONTHLY','DAILY']),optional:true},
@@ -33,10 +37,10 @@ export const schema = {
     description:{type:'string',maxLength:240}, amount:{type:'money'}, currency:{type:'currency'},
     date:{type:'date'}, type:enumerated(['GENERAL','SPECIAL']), fixed:{type:'boolean',optional:true},
     payee:{...text,optional:true,nullable:true},
-    category:{...enumerated(['TRANSPORT','HOUSING','FOOD','LEISURE']),optional:true,nullable:true},
+    category:{...budgetCategory,optional:true,nullable:true},
     bill:{...enumerated(['rent','water','electricity','internet','phone','other']),nullable:true,optional:true},
     budget_item_id:reference,trip_id:reference,rule_id:reference,note,
-    included_in_general_id:reference,
+    included_in_general_id:reference,settlement_hkd:settlementHkd,weekly_balance_effect:weeklyBalanceEffect,
     ...cashScope,...weeklyEntry,
   },
   savings_deposit:{...payment,direction:{...enumerated(['IN','OUT']),optional:true},account_id:reference,note},
@@ -47,6 +51,7 @@ export const schema = {
   loan:{description:text,amount,currency,due_date:optionalDate,
     repayment_amount:{...amount,optional:true},repayment_frequency:{...enumerated(['MONTHLY','WEEKLY','ONCE']),optional:true},note},
   cash_event:{...payment,kind:enumerated(['INCOME','REFUND','LOAN_DRAW','LOAN_REPAYMENT','INTEREST','SECURITY_PAYMENT']),
+    settlement_hkd:settlementHkd,weekly_balance_effect:weeklyBalanceEffect,
     ...weeklyEntry,
     related_id:reference,student_id:reference,work_income_id:reference,receipt_week:optionalDate,
     included_work_ids:{type:'references',optional:true},
@@ -76,7 +81,8 @@ export const schema = {
   account:{description:text,kind:enumerated(['CASH','BANK','EWALLET']),currency,note},
   account_transfer:{description:text,amount,currency,date,
     from_account_id:{type:'string',maxLength:180},to_account_id:{type:'string',maxLength:180},note},
-  fx_quote:{description:text,currency,rate:{type:'number',minimum:0.00000001,maximum:1e9},date,source:text},
+  fx_quote:{description:text,currency,rate:{type:'number',minimum:0.00000001,maximum:1e9},date,source:text,
+    retrieved:{type:'boolean',optional:true}},
   balance:{description:text,amount,currency,as_of:date,scope:{...enumerated(['EXCHANGE','ACCOUNT']),optional:true},account_id:reference},
   document:{description:text,file_name:text,media_type:text,owner_id:reference,note},
   course:{description:text,credits:{type:'number',minimum:0,maximum:120},
@@ -352,6 +358,7 @@ export const schemaForPrompt = (entities=Object.keys(schema),{ai=false}={}) => J
     references:'Copy existing immutable IDs from selected record context. Do not invent a reference.',
     income_entry:'Reporting income summary. Actual exchange cash is reconciled separately through balances, savings deposits and cash events.',
     fx_quote:'rate is HKD per one unit of currency, with a recorded date and source.',
+    weekly_balance_effect:'For linked Budget payments and their refunds only. BUDGET_ONLY excludes the movement from weekly funds; TRACKED includes it once. New payments default to BUDGET_ONLY. Omit on UPDATE to preserve the existing treatment.',
     shares:'participants is an array of {name, share, self}. share ranges from 0 to 1, totals 1, and exactly one participant has self:true.',
   },
   operations:ai?{...importActions,optional_ADD:['local_ref']}:{...importActions,DELETE:['entity','record_id','expected_revision']},

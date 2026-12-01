@@ -12,7 +12,6 @@
   --v3-selected:#dcebe1;
   --v3-edge:#fff;
   --v3-shadow:0 1px 0 var(--v3-edge) inset,0 1px 3px #122c301f,0 12px 30px #122c3026;
-  --v3-ease:cubic-bezier(.2,.82,.24,1);
   --v3-gap:clamp(1.15rem,4vw,4.3rem);
 }
 :root.dark {
@@ -81,7 +80,7 @@
   background:var(--v3-selected);
   box-shadow:0 1px 0 var(--v3-edge) inset;
   transform:translateX(calc(var(--v3-tab-index,0) * 100%));
-  transition:transform 270ms var(--v3-ease);
+  transition:transform var(--workie-time-reorder) var(--workie-curve-move);
 }
 .ng-active #ng-mobile-navigation .ng-button {
   display:flex;
@@ -272,13 +271,13 @@
   background:repeating-linear-gradient(to top,#b5d6db27 0 1px,transparent 1px 25%);
   border-top:1px solid #b5d6db27;
 }
-.v3-chart-columns { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); }
+.v3-chart-columns { display:grid; grid-auto-columns:minmax(0,1fr); grid-auto-flow:column; }
 .v3-chart-category {
   --v3-block-width:62%;
   display:grid; grid-template-rows:var(--v3-plot-height) auto;
   gap:.27rem; border:0; min-width:0; background:transparent; color:var(--v3-chart-ink);
   padding:.25rem 0; border-radius:14px; cursor:pointer;
-  transition:background-color 200ms ease;
+  transition:background-color var(--workie-time-hover);
 }
 .v3-chart-category:hover { background:#c6f0ed10; }
 .v3-chart-category[aria-pressed="true"] { background:linear-gradient(180deg,#a8dad409,#bce4e427); }
@@ -338,8 +337,7 @@
 .v3-chart-table .ng-table { width:100%; color:var(--v3-chart-ink); font-size:.76rem; }
 .v3-chart-table .ng-table :is(caption,th,td) { color:inherit; border-color:#b4d4d44f; }
 .v3-overview+.folio-appendix { padding-top:1.55rem; }
-.v3-reveal .v3-balance, .v3-reveal .v3-instrument { animation:folio-enter 500ms var(--v3-ease) backwards; }
-.v3-reveal .v3-instrument { animation-delay:65ms; }
+.v3-reveal .v3-instrument { animation:folio-enter var(--workie-time-enter) var(--workie-curve-arrive) backwards; }
 
 /* Editors use the existing dialog lifecycle and keyboard focus. On desktop
    they dock beside the originating workspace. Mobile gets a bottom sheet. */
@@ -356,10 +354,6 @@
 }
 #ng-editor[data-v3="true"]::backdrop, .v3-destinations::backdrop { background:#0b1c285c; }
 #ng-editor[data-v3="true"] { height:calc(100dvh - 2rem); }
-#ng-editor[data-v3="true"][open], .v3-destinations[open] { animation:v3-inspector-in 290ms var(--v3-ease) both; }
-#ng-editor[data-v3="true"][data-closing] { animation:v3-inspector-out 160ms ease-in both; }
-@keyframes v3-inspector-in { from { opacity:.45; transform:translateX(min(6rem,20vw)); } }
-@keyframes v3-inspector-out { to { opacity:0; transform:translateX(2.5rem); } }
 #ng-editor[data-v3="true"] form { min-height:100%; display:flex; flex-direction:column; }
 #ng-editor[data-v3="true"] .ng-dialog-title {
   position:sticky; top:-1.3rem; z-index:3; padding:.28rem 0 .65rem; border:0;
@@ -371,7 +365,7 @@
   padding:0; background:var(--v3-well); border-color:transparent; font-size:1.5rem;
 }
 #ng-editor[data-v3="true"] :is(input:not([type="checkbox"]),select,textarea) {
-  color:var(--v3-ink); background:var(--v3-well); border:1px solid transparent;
+  color:var(--v3-ink); background-color:var(--v3-well); border:1px solid transparent;
   border-radius:11px; box-shadow:none;
 }
 #ng-editor[data-v3="true"] :is(input,select,textarea):focus-visible { border-color:var(--v3-accent); }
@@ -436,14 +430,10 @@
     height:auto; max-height:calc(var(--ng-viewport-height,100dvh) - 2rem); min-height:0;
     border-radius:26px 26px 0 0; padding:1rem 1rem calc(.8rem + env(safe-area-inset-bottom));
   }
-  #ng-editor[data-v3="true"][open], .v3-destinations[open] { animation-name:v3-sheet-in; }
-  #ng-editor[data-v3="true"][data-closing] { animation-name:v3-sheet-out; }
   #ng-editor[data-v3="true"] .ng-dialog-title { top:-1rem; }
   #ng-editor[data-v3="true"] .ng-form-actions { bottom:-.8rem; padding-bottom:.45rem; }
   #ng-editor[data-v3="true"] .ng-form-actions [type="submit"] { flex:1; }
 }
-@keyframes v3-sheet-in { from { opacity:.45; transform:translateY(3.5rem); } }
-@keyframes v3-sheet-out { to { opacity:0; transform:translateY(2.5rem); } }
 @media(prefers-reduced-motion:reduce) {
   #ng-editor[data-v3="true"][open], .v3-destinations[open], .v3-reveal :is(.v3-balance,.v3-instrument) { animation:none; }
   #ng-mobile-navigation .ng-button, .ng-active #ng-mobile-navigation::before, .v3-chart-category { transition:none; }

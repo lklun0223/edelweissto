@@ -1,9 +1,10 @@
-const CACHE = 'workie-nextgen-shell-54ccab594254ecbe';
+const CACHE = 'workie-nextgen-shell-eb582ad3c115cc51';
 const SHELL_PATHS = [
   "index.html",
   "manifest.json",
   "icon-192.png",
   "icon-512.png",
+  "nextgen/ai-import-ui.mjs",
   "nextgen/allocation-view.mjs",
   "nextgen/backup-merge.mjs",
   "nextgen/budget-plans.mjs",
@@ -14,6 +15,7 @@ const SHELL_PATHS = [
   "nextgen/csv.mjs",
   "nextgen/editorial.css",
   "nextgen/expense-analytics.js",
+  "nextgen/exchange-progress.mjs",
   "nextgen/folio.css",
   "nextgen/i18n.mjs",
   "nextgen/inter-variable.woff2",

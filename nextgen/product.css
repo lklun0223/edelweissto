@@ -12,7 +12,8 @@
   --product-glow:#e6e6f5;
   --product-danger:#9b3544;
   --product-shadow:0 1px 0 #fff inset,0 1px 2px #2a255313,0 14px 36px #32274712;
-  --product-max:1210px;
+  --product-max:1400px;
+  --product-control-edge:#87839f;
 }
 :root.dark {
   --product-paper:#1a1a24;
@@ -22,6 +23,7 @@
   --product-action:#c1c2f8;
   --product-on-action:#2c305a;
   --product-line:#54536d;
+  --product-control-edge:#8c88a3;
   --product-well:#33334a;
   --product-glow:#343452;
   --product-danger:#ffabb7;
@@ -38,6 +40,11 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   color:var(--product-ink);
 }
 .ng-active:has(#nextgen-workspace) .app-shell { max-width:var(--product-max); padding-inline:clamp(1rem,4vw,2.8rem); }
+#nextgen-workspace[data-route="Budget"] { --product-reading-width:78rem; }
+#nextgen-workspace[data-route="Settings"] { --product-reading-width:67rem; }
+#nextgen-workspace:is([data-route="Budget"],[data-route="Settings"]) #ng-content {
+  max-inline-size:var(--product-reading-width); margin-inline:auto;
+}
 #nextgen-workspace[data-folio="true"], #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
   --folio-ink:var(--product-ink);
   --folio-muted:var(--product-muted);

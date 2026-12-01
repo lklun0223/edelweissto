@@ -4,7 +4,7 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="theme-color" content="#f7f1e7">
-<meta name="workie-build" content="2026.11.26-import.1">
+<meta name="workie-build" content="2026.12.01-experience.2">
 <script>
 (function(){
  const root=document.documentElement;
@@ -1613,7 +1613,7 @@ details[open]>summary>.ui-chevron-down{rotate:-90deg}
 .preparation-track>span{animation:none;transition:none}
 }
 
-:root.work-theme-transition::view-transition-old(root),:root.work-theme-transition::view-transition-new(root){animation-duration:260ms;mix-blend-mode:normal}
+:root.work-theme-transition::view-transition-old(root),:root.work-theme-transition::view-transition-new(root){animation-duration:var(--workie-time-theme,260ms);mix-blend-mode:normal}
 #chart-info-bar{transition:transform 160ms var(--ui-ease),opacity 160ms var(--ui-ease)}
 /* Work tools use the existing panels and shared sheet; timing is never cash. */
 .work-tool-fields{display:grid;gap:12px}

@@ -7,21 +7,81 @@ export const actionIcons=Object.freeze({
 });
 
 export const permitsMotion=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
-export const movementCurve='cubic-bezier(.22,.8,.25,1)';
-
-const panelMotions=new WeakMap();
-export function resizePanel(node,previousHeight) {
+const curveByRole={press:'move',hover:'move',enter:'arrive',exit:'leave',reorder:'move',expand:'arrive',
+  navigate:'arrive',number:'arrive',progress:'arrive',replace:'arrive'};
+const motions=new WeakMap();
+function timing(role) {
+  const style=getComputedStyle(document.documentElement);
+  return {duration:parseFloat(style.getPropertyValue('--workie-time-'+role)),
+    easing:style.getPropertyValue('--workie-curve-'+curveByRole[role]).trim()};
+}
+export function stopMotion(node,role) {
+  motions.get(node)?.get(role)?.cancel();
+}
+export function move(node,role,frames) {
+  if(!node)return;
+  stopMotion(node,role);
   if(!permitsMotion()||!node.isConnected)return;
-  panelMotions.get(node)?.cancel();
+  let active=motions.get(node);
+  if(!active){active=new Map();motions.set(node,active);}
+  const animation=node.animate(frames,timing(role));
+  active.set(role,animation);
+  animation.finished.catch(()=>{}).finally(()=>{if(active.get(role)===animation)active.delete(role);});
+  return animation;
+}
+export const replaceMotion=node=>move(node,'replace',[{opacity:.72,translate:'0 3px'},{opacity:1,translate:'none'}]);
+
+export function installControlMotion(doc) {
+  const selector=':is(#nextgen-workspace,#ng-editor,.ng-workie-surface,#ng-mobile-navigation) button:not(:disabled)';
+  let pressed;
+  doc.addEventListener('keydown',event=>{
+    if(!['Enter',' '].includes(event.key)||!event.target.matches(selector)||event.repeat)return;
+    pressed=event.target;pressed.dataset.keyPress='';
+  });
+  const release=()=>{if(pressed)delete pressed.dataset.keyPress;pressed=null;};
+  doc.addEventListener('keyup',release);
+  doc.addEventListener('focusout',release);
+
+  if(CSS.supports('interpolate-size: allow-keywords')&&CSS.supports('selector(details::details-content)'))return;
+  doc.documentElement.dataset.workieDetailsFallback='';
+  const pending=new WeakMap();
+  doc.addEventListener('click',event=>{
+    const summary=event.target.closest('summary');
+    if(!summary?.closest('#nextgen-workspace,#ng-editor,.ng-workie-surface')||
+      event.target.closest('button,a,input')||!permitsMotion())return;
+    const details=summary.parentElement,before=details.getBoundingClientRect().height;
+    const open=!(pending.get(details)?.open??details.open);
+    event.preventDefault();
+    stopMotion(details,'expand');
+    details.open=false;
+    const closed=details.getBoundingClientRect().height;
+    details.open=true;
+    summary.setAttribute('aria-expanded',String(open));
+    const next={open};
+    pending.set(details,next);
+    const finish=()=>{
+      if(pending.get(details)!==next)return;
+      pending.delete(details);details.open=open;summary.removeAttribute('aria-expanded');
+    };
+    requestAnimationFrame(()=>{
+      if(pending.get(details)!==next)return;
+      const target=open?details.getBoundingClientRect().height:closed;
+      const animation=move(details,'expand',[{height:before+'px',overflow:'clip'},{height:target+'px',overflow:'clip'}]);
+      if(animation)void animation.finished.then(finish,()=>{});else finish();
+    });
+  });
+}
+
+export function resizePanel(node,previousHeight) {
+  stopMotion(node,'expand');
+  if(!permitsMotion()||!node.isConnected)return;
   const height=node.getBoundingClientRect().height;
-  if(Math.abs(previousHeight-height)<2)return;
-  const animation=node.animate([{height:previousHeight+'px',overflow:'clip'},{height:height+'px',overflow:'clip'}],
-    {duration:290,easing:movementCurve});
-  panelMotions.set(node,animation);
-  animation.finished.catch(()=>{}).finally(()=>{if(panelMotions.get(node)===animation)panelMotions.delete(node);});
+  if(Math.abs(previousHeight-height)<2||Math.max(previousHeight,height)>innerHeight*.75)return;
+  return move(node,'expand',[{height:previousHeight+'px',overflow:'clip'},{height:height+'px',overflow:'clip'}]);
 }
 
 const activeNumbers=new WeakMap();
+export const displayedNumbers=node=>activeNumbers.get(node)?.values;
 export function tweenNumbers(node,from,to,draw) {
   const previous=activeNumbers.get(node);
   if(previous)cancelAnimationFrame(previous.frame);
@@ -29,10 +89,10 @@ export function tweenNumbers(node,from,to,draw) {
     activeNumbers.delete(node);draw(to);return;
   }
   from=previous?.values??from;
-  const time=performance.now(),state={frame:0,values:from};
+  const time=performance.now(),duration=timing('number').duration,state={frame:0,values:from};
   const step=now=>{
     if(!node.isConnected){activeNumbers.delete(node);return;}
-    const progress=Math.min(1,(now-time)/370),eased=1-(1-progress)**3;
+    const progress=permitsMotion()?Math.max(0,Math.min(1,(now-time)/duration)):1,eased=1-(1-progress)**3;
     state.values=Object.fromEntries(Object.entries(to).map(([key,value])=>[
       key,Number.isFinite(value)&&Number.isFinite(from[key])?
         Math.round(from[key]+(value-from[key])*eased):value,

@@ -2,6 +2,7 @@ import {allocateWaterfall,expectedCoverage} from './coverage.mjs';
 import {schema,parseWtp,validateRecord,batchHash,previewWtp,importActions,importRegistry} from './wtp.mjs';
 import {calendarDay,lessonInterval,weekOf} from './lesson-time.mjs';
 import {migrateWorkDetails} from './legacy-work.mjs';
+import {validateJourney} from './exchange-progress.mjs';
 
 export const clone = value => structuredClone(value);
 export const today = () => new Intl.DateTimeFormat('en-CA',{
@@ -202,8 +203,10 @@ function cashDirection(row) {
 }
 export function quote(ledger,currency,asOf=today()) {
   if(currency==='HKD') return {rate:1,date:asOf,source:'Base currency'};
-  return ledger.records.filter(row=>row.entity==='fx_quote' && row.data.currency===currency && row.data.date<=asOf).reverse()
-    .sort((a,b)=>b.data.date.localeCompare(a.data.date))[0]?.data??null;
+  return ledger.records.filter(row=>row.entity==='fx_quote'&&row.data.currency===currency&&row.data.date<=asOf&&
+    Number.isFinite(row.data.rate)&&row.data.rate>0&&
+    (!row.data.retrieved||Date.parse(asOf)-Date.parse(row.data.date)<=7*86400000)).reverse()
+    .sort((a,b)=>b.data.date.localeCompare(a.data.date)||Number(!!a.data.retrieved)-Number(!!b.data.retrieved))[0]?.data??null;
 }
 export function convert(ledger,amount,currency,asOf=today()) {
   const rate=quote(ledger,currency,asOf)?.rate;
@@ -220,10 +223,30 @@ export function convertUnits(ledger,amount,from,to,asOf=today()) {
   const result=Math.round(source/targetRate);
   return Number.isSafeInteger(result)?result:null;
 }
+export function paymentValue(ledger,row,to='HKD') {
+  const {amount,currency,date,settlement_hkd}=row.data;
+  if(currency===to)return cents(amount);
+  return currency!=='HKD'&&settlement_hkd!=null?
+    convertUnits(ledger,settlement_hkd,'HKD',to,date):convertUnits(ledger,amount,currency,to,date);
+}
+export function isBudgetPayment(row,records) {
+  if(row?.entity==='expense')return Boolean(row.data.budget_item_id);
+  if(row?.entity!=='cash_event')return false;
+  if(row.data.kind==='SECURITY_PAYMENT')return Boolean(row.data.related_id);
+  if(row.data.kind!=='REFUND')return false;
+  const original=records.get(row.data.related_id);
+  return original?.data.kind!=='REFUND'&&isBudgetPayment(original,records);
+}
+
+export function weeklyBalanceEffect(row,records) {
+  if(!isBudgetPayment(row,records))return null;
+  return row.data.weekly_balance_effect??'TRACKED';
+}
 export function reconcileBalance(ledger,id) {
   const balance=ledger.records.find(row=>row.id===id && row.entity==='balance');
   if(!balance) throw Error('Balance record was not found.');
-  const included=balance.data.scope==='ACCOUNT'?accountMovements(ledger,balance.data.account_id,balance.data.as_of):actuals(ledger,balance.data.as_of);
+  const included=balance.data.scope==='ACCOUNT'?accountMovements(ledger,balance.data.account_id,balance.data.as_of):
+    trackedActuals(ledger,actuals(ledger,balance.data.as_of));
   balance.reconciliation=included
     .map(row=>({id:row.id,fingerprint:fingerprint(row)}));
   balance.requiresReconciliation=false;
@@ -243,15 +266,19 @@ export function includedExpenseDetails(ledger,asOf=today()) {
     .map(row=>[row.id,aggregates.get(row.data.included_in_general_id)]));
 }
 export function recordedMovements(ledger,asOf=today(),{includeLegacyWeeklyEstimate=true}={}) {
-  return actuals(ledger,asOf,includeLegacyWeeklyEstimate).map(row=>{
+  return trackedActuals(ledger,actuals(ledger,asOf,includeLegacyWeeklyEstimate)).map(row=>{
     const direction=cashDirection(row);
-    const value=convert(ledger,row.data.amount,row.data.currency,row.data.date);
+    const value=paymentValue(ledger,row);
     const kind=row.entity==='savings_deposit'?'savings':
       row.entity!=='cash_event'?'spending':
       ({INCOME:'income',REFUND:'refund',INTEREST:'spending',SECURITY_PAYMENT:'deposit',
         LOAN_DRAW:'financing',LOAN_REPAYMENT:'financing'})[row.data.kind];
     return {id:row.id,date:row.data.date,kind,cents:value===null?null:direction*value};
   });
+}
+function trackedActuals(ledger,rows) {
+  const records=new Map(ledger.records.map(row=>[row.id,row]));
+  return rows.filter(row=>weeklyBalanceEffect(row,records)!=='BUDGET_ONLY');
 }
 export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{exchangeOverrideOnly=false}={}) {
   const balances=ledger.records.filter(row=>row.entity==='balance' && row.data.scope!=='ACCOUNT' &&
@@ -265,7 +292,7 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
   if(base&&ledger.records.some(row=>included.has(row.id)&&details.get(row.id)?.data.date>base.data.as_of))
     issues.push('A weekly expense spans the confirmed cash balance. Review the included expenses.');
   const unsettledSnapshots=base?ledger.records.filter(row=>isSnapshotSettlement(row)&&row.data.date>base.data.as_of&&row.data.date<=asOf):[];
-  for(const row of cashRecords) {
+  for(const row of trackedActuals(ledger,cashRecords)) {
     const acknowledged=included.get(row.id);
     if(acknowledged) {
       if(acknowledged.fingerprint!==fingerprint(row)) {
@@ -281,7 +308,7 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
       historyReview.push({id:row.id,reason:base?'Recorded on or before the confirmed balance date':'Exchange opening cash has not been confirmed'});
       continue;
     }
-    const native=base?convertUnits(ledger,row.data.amount,row.data.currency,base.data.currency,row.data.date):null;
+    const native=base?paymentValue(ledger,row,base.data.currency):null;
     const value=native===null?null:convert(ledger,native/100,base.data.currency,asOf);
     changes.push(native===null?null:native*cashDirection(row));
     applied.push({id:row.id,description:row.data.description,entity:row.entity,date:row.data.date,
@@ -299,10 +326,10 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
     const receipts=ledger.records.filter(receipt=>receipt.entity==='cash_event' && !receipt.data.voided &&
       receipt.data.related_id===row.id && receipt.data.kind==='INCOME' && receipt.data.date<=asOf);
     const approved=cents(row.data.amount);
-    const received=sum(receipts.map(receipt=>convertUnits(ledger,receipt.data.amount,receipt.data.currency,row.data.currency,receipt.data.date)));
+    const received=sum(receipts.map(receipt=>paymentValue(ledger,receipt,row.data.currency)));
     const outstanding=approved===null||received===null?null:Math.max(0,approved-received);
     return {id:row.id,status:row.data.status,receivedNative:received,outstandingNative:outstanding,receiptCount:receipts.length,
-      receivedCents:sum(receipts.map(receipt=>convert(ledger,receipt.data.amount,receipt.data.currency,receipt.data.date))),
+      receivedCents:sum(receipts.map(receipt=>paymentValue(ledger,receipt))),
       outstandingCents:outstanding===null?null:convert(valuationLedger,outstanding/100,row.data.currency,asOf)};
   });
   const coverage=expectedCoverage(available,grants);
@@ -319,8 +346,8 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
        payment.entity==='cash_event' && payment.data.kind==='SECURITY_PAYMENT' && payment.data.related_id===row.id));
     const refunds=payments.flatMap(payment=>refundsByPayment.get(payment.id)??[]);
     const paidGross=sum(payments
-      .map(payment=>convertUnits(ledger,payment.data.amount,payment.data.currency,row.data.currency,payment.data.date)));
-    const refundsInItemCurrency=sum(refunds.map(refund=>convertUnits(ledger,refund.data.amount,refund.data.currency,row.data.currency,refund.data.date)));
+      .map(payment=>paymentValue(ledger,payment,row.data.currency)));
+    const refundsInItemCurrency=sum(refunds.map(refund=>paymentValue(ledger,refund,row.data.currency)));
     const deposit=row.data.kind==='SECURITY_DEPOSIT';
     // Returned security is a cash receipt, but does not create a second deposit obligation.
     const paidAgainstPlan=deposit?paidGross:refundsInItemCurrency===null?null:sum([paidGross,-refundsInItemCurrency]);
@@ -329,8 +356,8 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
     const unlinkedPaid=!row.derivedFrom && row.origin?.raw?.budgetStatus==='paid' && !payments.length;
     const complete=Boolean(row.data.completed_on&&row.data.completed_on<=asOf);
     const actualPaid=unlinkedPaid?null:sum([
-      ...payments.map(payment=>convert(ledger,payment.data.amount,payment.data.currency,payment.data.date)),
-      ...refunds.map(refund=>{const value=convert(ledger,refund.data.amount,refund.data.currency,refund.data.date);return value===null?null:-value;}),
+      ...payments.map(payment=>paymentValue(ledger,payment)),
+      ...refunds.map(refund=>{const value=paymentValue(ledger,refund);return value===null?null:-value;}),
     ]);
     const currency=row.data.currency,originalCurrency=row.budgetBaseline?.currency??currency;
     const remaining=complete?0:required===null||paidAgainstPlan===null||unlinkedPaid?null:
@@ -354,7 +381,7 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
       return null;
     }
     const principal=sum(events.filter(row=>['LOAN_DRAW','LOAN_REPAYMENT'].includes(row.data.kind))
-      .map(row=>{const value=convertUnits(ledger,row.data.amount,row.data.currency,loan.data.currency,row.data.date);
+      .map(row=>{const value=paymentValue(ledger,row,loan.data.currency);
         return value===null?null:value*(row.data.kind==='LOAN_DRAW'?1:-1);}));
     return principal===null?null:convert(ledger,principal/100,loan.data.currency,asOf);
   });
@@ -389,7 +416,7 @@ export function accountBalances(ledger,asOf=today()) {
       }
       if(!base || row.data.date<=base.data.as_of) {known=false;continue;}
       const sign=row.entity==='account_transfer'?(row.data.to_account_id===account.id?1:-1):cashDirection(row);
-      const value=convertUnits(ledger,row.data.amount,row.data.currency,account.data.currency,row.data.date);
+      const value=paymentValue(ledger,row,account.data.currency);
       values.push(value===null?null:value*sign);
     }
     for(const id of included.keys())if(!ledger.records.some(row=>row.id===id))known=false;
@@ -461,6 +488,7 @@ export function validateRelations(ledger, operations=new Map()) {
   };
   const settings=ledger.settings;
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Workspace settings need recovery.');
+  validateJourney(settings);
   if(settings.widgets!==undefined&&(!Array.isArray(settings.widgets)||new Set(settings.widgets).size!==settings.widgets.length||
     settings.widgets.some(id=>!['payments','milestones','work'].includes(id))))throw Error('Overview widget settings are invalid.');
   if(settings.scenarios!==undefined&&(!Array.isArray(settings.scenarios)||settings.scenarios.some(row=>
@@ -552,6 +580,10 @@ export function validateRelations(ledger, operations=new Map()) {
       const id=row.data[key];
       if(id && !entities.includes(records.get(id)?.entity)) reject(row.data.description+' has an invalid '+key,key,row.id,id);
     }
+    if(row.data.currency==='HKD'&&row.data.settlement_hkd!=null)
+      reject('HKD payments already record the settled HKD amount. Clear the separate settlement amount.','settlement_hkd',row.id);
+    if(row.data.weekly_balance_effect!=null&&!isBudgetPayment(row,records))
+      reject('Weekly balance effect applies to linked Budget payments and their refunds.','weekly_balance_effect',row.id);
     if(row.entity==='expense'&&row.data.trip_id&&row.data.budget_item_id) {
       const budgetTrip=records.get(row.data.budget_item_id)?.data.trip_id;
       if(budgetTrip&&budgetTrip!==row.data.trip_id)reject('Choose the same journey for the expense and its linked budget item.','trip_id',row.id,row.data.budget_item_id);
@@ -601,7 +633,7 @@ export function validateRelations(ledger, operations=new Map()) {
       if(kind==='REFUND') {
         if(related.entity==='cash_event' && related.data.kind!=='SECURITY_PAYMENT') reject('Refunds require an expense or security deposit payment.','related_id',row.id,related.id);
         if(isSnapshotSettlement(related))reject('Link the refund to its actual payment. The wallet settlement is a cumulative estimate.','related_id',row.id,related.id);
-        const refund=convertUnits(ledger,row.data.amount,row.data.currency,related.data.currency,row.data.date);
+        const refund=paymentValue(ledger,row,related.data.currency);
         if(refund===null)reject('Add a dated FX quote to reconcile this refund in the original payment currency.','currency',row.id,related.id);
         const previous=refunds.get(related.id);
         const total=(previous?.total??0)+refund;
@@ -609,7 +641,7 @@ export function validateRelations(ledger, operations=new Map()) {
         refunds.set(related.id,{total,ids:[...(previous?.ids??[]),row.id]});
       }
       if(['LOAN_DRAW','LOAN_REPAYMENT'].includes(kind)) {
-        const principal=convertUnits(ledger,row.data.amount,row.data.currency,related.data.currency,row.data.date);
+        const principal=paymentValue(ledger,row,related.data.currency);
         if(principal===null)reject('Add a dated FX quote for this loan principal movement.','currency',row.id,related.id);
         const totals=kind==='LOAN_DRAW'?draws:repayments;
         totals.set(related.id,(totals.get(related.id)??0)+principal);
@@ -760,6 +792,15 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   if(budgetPlan)for(const change of diff) {
     if(change.op==='ADD'&&['budget_item','trip_budget_item'].includes(change.entity))change.after.scenario=budgetPlan;
   }
+  const proposedRecords=new Map(ledger.records.map(row=>[row.id,row]));
+  diff.forEach((change,index)=>{
+    if(change.after)proposedRecords.set(newIds[index]??change.record_id,{entity:change.entity,data:change.after});
+    else proposedRecords.delete(change.record_id);
+  });
+  diff.forEach((change,index)=>{
+    const row=proposedRecords.get(newIds[index]);
+    if(change.op==='ADD'&&isBudgetPayment(row,proposedRecords))row.data.weekly_balance_effect??='BUDGET_ONLY';
+  });
   if(weeklyTransfer) {
     for(const [index,change] of diff.entries()) {
       if(change.op!=='ADD')continue;
@@ -787,8 +828,9 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
     else {
       const row=next.records[original];
       const preservePlan=['budget_item','trip_budget_item'].includes(row.entity)&&!row.budgetBaseline&&
+        Object.keys(batch.operations[index].changes).some(key=>key!=='category')&&
         (row.entity==='trip_budget_item'||row.data.trip_id||ledger.settings.departure_date&&ledger.settings.departure_date<=today()||
-          change.after.completed_on);
+          change.after.completed_on||row.data.currency!==change.after.currency);
       const budgetBaseline=preservePlan?Object.fromEntries(['amount','currency','frequency','start_date','end_date','share','participants']
         .filter(key=>Object.hasOwn(row.data,key)).map(key=>[key,clone(row.data[key])])):row.budgetBaseline;
       next.records[original]={...row,revision:row.revision+1,

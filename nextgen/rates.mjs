@@ -2,6 +2,43 @@ import {quote,today} from './ledger.mjs';
 
 export const RATE_URL='https://api.frankfurter.dev/v2/rates?base=EUR&quotes=HKD&providers=ecb';
 const source='European Central Bank via Frankfurter';
+const dateCode=/^\d{4}-\d{2}-\d{2}$/;
+const isoDay=value=>new Date(value).toISOString().slice(0,10);
+
+export async function fetchDatedRate(currency,requested,{fetcher=fetch,signal}={}) {
+  if(!/^[A-Z]{3}$/.test(currency)||currency==='HKD'||!dateCode.test(requested)||
+    !Number.isFinite(Date.parse(requested))||isoDay(requested)!==requested)throw Error('Select a valid currency and date.');
+  const earliest=isoDay(Date.parse(requested)-7*86400000);
+  const params=new URLSearchParams({base:currency,quotes:'HKD',from:earliest,to:requested});
+  const response=await fetcher('https://api.frankfurter.dev/v2/rates?'+params,{credentials:'omit',cache:'no-store',signal});
+  if(!response.ok)throw Error('The provider returned HTTP '+response.status+'.');
+  const result=await response.json();
+  const row=Array.isArray(result)?result.filter(item=>item?.base===currency&&item.quote==='HKD'&&dateCode.test(item.date)&&
+    Number.isFinite(Date.parse(item.date))&&isoDay(item.date)===item.date&&item.date>=earliest&&item.date<=requested&&
+    Number.isFinite(item.rate)&&item.rate>=0.00000001&&item.rate<=1e9)
+    .sort((a,b)=>b.date.localeCompare(a.date))[0]:null;
+  if(!row)throw Error('No valid published reference within seven days of '+requested+'.');
+  return {description:currency+'/HKD reference',currency,rate:row.rate,date:row.date,source:'Frankfurter reference',retrieved:true};
+}
+
+export function rateRequirements(ledger,asOf=today()) {
+  const requests=new Map();
+  const add=(currency,date,record,planning=false)=>{
+    if(!/^[A-Z]{3}$/.test(currency)||currency==='HKD'||!dateCode.test(date)||date>asOf)return;
+    const key=currency+' '+date+(planning?' planning':'');
+    if(!requests.has(key))requests.set(key,{currency,date,planning,records:[],
+      rate:planning?displayQuote(ledger,currency,date):quote(ledger,currency,date)});
+    requests.get(key).records.push(record);
+  };
+  for(const row of ledger.records){
+    const data=row.data;
+    if(data.voided||row.entity==='fx_quote'||data.amount==null)continue;
+    if(['budget_item','trip_budget_item','grant','loan','housing_option'].includes(row.entity))
+      add(data.currency,asOf,row,true);
+    else if(data.settlement_hkd==null)add(data.currency,data.date??data.as_of,row);
+  }
+  return [...requests.values()].sort((a,b)=>Number(!!a.rate)-Number(!!b.rate)||b.date.localeCompare(a.date));
+}
 export function rateIsStale(rate,now=today()) {
   return !rate||Date.parse(now)-Date.parse(rate.date)>4*86400000;
 }

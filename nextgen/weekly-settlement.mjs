@@ -1,4 +1,4 @@
-import {convert,expenseClassification,includedExpenseDetails,isSnapshotSettlement,recordedMovements,today} from './ledger.mjs';
+import {expenseClassification,includedExpenseDetails,isBudgetPayment,isSnapshotSettlement,paymentValue,recordedMovements,today} from './ledger.mjs';
 import {calendarDay,wallTime,weekOf} from './lesson-time.mjs';
 import {difference,sumKnown} from './product-finance.mjs';
 
@@ -107,7 +107,8 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
   const ids=new Map(ledger.records.map(record=>[record.id,record]));
   const rows={income:[],expenses:[]};
   const deposit=record=>record.data.kind==='SECURITY_PAYMENT'||ids.get(record.data.budget_item_id)?.data.kind==='SECURITY_DEPOSIT';
-  const specialOutflow=record=>deposit(record)||record.entity==='expense'&&expenseClassification(ledger,record)==='SPECIAL';
+  const specialOutflow=record=>deposit(record)||record.entity==='expense'&&
+    (isBudgetPayment(record,ids)||expenseClassification(ledger,record)==='SPECIAL');
   for(const movement of recordedMovements(ledger,cutoff,{includeLegacyWeeklyEstimate:false})) {
     if(movement.date<week||movement.kind==='savings')continue;
     const record=ids.get(movement.id);
@@ -131,7 +132,7 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
     ...rows.expenses.filter(({record})=>specialOutflow(record)).map(row=>difference(0,row.cents)),
     ...ledger.records.filter(row=>included.has(row.id)&&row.data.date>=week&&row.data.date<=cutoff&&
       !row.representedBy&&!isSnapshotSettlement(row)&&specialOutflow(row))
-      .map(row=>convert(ledger,row.data.amount,row.data.currency,row.data.date)),
+      .map(row=>paymentValue(ledger,row)),
   ]);
   const inferExpense=recordedExpense===null?difference(sumKnown([opening,recordedIncome]),observed):null;
   const inferIncome=recordedIncome===null&&rows.income.length===0?difference(sumKnown([observed,recordedExpense]),opening):null;
@@ -206,7 +207,8 @@ export function weeklySettlement(ledger,week,options={}) {
     const grant=allRows.get(record.data.related_id)?.entity==='grant';
     const key=movement.kind==='savings'?'neutral':
       movement.kind==='income'&&!grant?'income':
-      ['expense','bill_payment'].includes(record.entity)?'expenses':'adjustments';
+      ['expense','bill_payment'].includes(record.entity)||record.data.kind==='SECURITY_PAYMENT'&&
+        record.data.weekly_balance_effect==='TRACKED'?'expenses':'adjustments';
     rows[key].push({...movement,record,grant});
   }
   for(const record of entries) {

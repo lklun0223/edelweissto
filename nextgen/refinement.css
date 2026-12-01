@@ -111,28 +111,76 @@ body.ng-active, #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
 .ng-final-category>summary { min-height: 54px; gap: .68rem; }
 .ng-final-category>summary::after { content: none; }
 .ng-final-category[open]>summary>.ng-action-icon { transform: rotate(180deg); }
-.ng-final-category>summary>strong { margin-inline-start: auto; }
-.ng-budget-row-actions { display: flex; align-self: start; gap: .16rem; }
-#nextgen-workspace .ng-budget-row-actions .ng-action-control {
-  color: var(--product-action); background: var(--product-well); border-color: transparent;
+.ng-ledger-category-name { display:flex; align-items:center; gap:.55rem; min-width:0; }
+.ng-final-category>summary .ng-ledger-category-name b { margin-inline-end:0; flex:none; }
+.ng-ledger-category-total {
+  display:grid; justify-items:end; gap:.12rem; min-width:0; margin-inline-start:auto; text-align:end;
 }
+.ng-ledger-category-total small { color:var(--product-muted); font-size:.74rem; }
+.ng-ledger-category-total strong { font-size:.87rem; }
+.ng-ledger-money { font-variant-numeric:tabular-nums; white-space:nowrap; overflow-wrap:normal; }
+.ng-final-category,.ng-budget-chapters { container-type:inline-size; }
+.folio-budget-item {
+  grid-template-columns:minmax(0,1fr) auto; column-gap:.55rem; align-items:start; padding:.56rem 0;
+}
+.folio-budget-item:last-child { border-bottom:0; }
+.folio-budget-open {
+  display:grid; grid-template-columns:minmax(0,1fr) minmax(max-content,37%); align-items:start;
+  gap:.55rem; min-height:44px; padding:.1rem 0; line-height:1.3;
+}
+.folio-budget-open :is(.folio-budget-name,.folio-budget-money) { display:grid; gap:.18rem; }
+.folio-budget-open .ng-ledger-money { display:inline; overflow-wrap:normal; }
+#nextgen-workspace .folio-budget-money strong { font-size:1rem; }
+.folio-budget-open small { font-size:.77rem; }
+.folio-budget-name .ng-ledger-state {
+  width:fit-content; color:var(--product-muted); font-weight:650;
+}
+.folio-budget-name .ng-ledger-state[data-state="Fully paid"] { color:var(--product-action); }
+.ng-ledger-fx-issue { color:var(--product-action); }
+.ng-ledger-support { grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:start; gap:0 .65rem; }
+.ng-ledger-support:has(details[open]) { display:grid; min-width:0; }
+.ng-ledger-support:not(:has(>*)) { display:none; }
+.ng-budget-row-actions { display:flex; align-self:start; gap:.16rem; grid-column:2; grid-row:1; }
+#nextgen-workspace .ng-budget-row-actions>.ng-action-control {
+  color:var(--product-action); background:transparent; border-color:transparent;
+}
+#nextgen-workspace :is(.ng-budget-row-actions,.ng-linked-actions)>.ng-action-control:is(:hover,:focus-visible) { background:var(--product-well); }
 .folio-row-context>summary { min-height: 44px; }
-.ng-linked-history { grid-column: 1/-1; padding: .13rem .05rem .4rem; }
-.ng-linked-history>summary {
+:is(.ng-linked-history,.ng-ledger-notes) { min-width:0; }
+:is(.ng-linked-history,.ng-ledger-notes)>summary {
   display: flex; align-items: center; gap: .42rem; min-height: 44px; width: fit-content;
-  color: var(--product-action); list-style: none; cursor: pointer; font-size: .8rem; padding-inline: .22rem;
+  color:var(--product-action); list-style:none; cursor:pointer; font-size:.83rem; padding-inline:.16rem;
 }
-.ng-linked-history>summary::-webkit-details-marker { display: none; }
-.ng-linked-history>summary>.ng-action-icon:last-child { margin-inline-start: .3rem; }
-.ng-linked-history[open]>summary>.ng-action-icon:last-child { transform: rotate(180deg); }
-.ng-linked-history>summary small { padding-inline: .38rem; border-radius: 999px; background: var(--product-well); }
+:is(.ng-linked-history,.ng-ledger-notes)>summary::-webkit-details-marker { display:none; }
+:is(.ng-linked-history,.ng-ledger-notes)[open]>summary>.ng-action-icon:last-child { transform:rotate(180deg); }
+.ng-linked-history>summary small { color:var(--product-muted); font-variant-numeric:tabular-nums; }
+.ng-ledger-history-body,.ng-ledger-note { border-inline-start:2px solid var(--product-line); padding-inline-start:.68rem; }
 .ng-payment-totals {
-  display: grid; grid-template-columns: repeat(auto-fit,minmax(7.1rem,1fr)); gap: .5rem 1rem;
-  padding: .57rem .7rem; border-radius: 10px; background: var(--product-well);
+  display:flex; flex-wrap:wrap; gap:.4rem 1.1rem; padding:0 0 .35rem; margin:0;
 }
-.ng-payment-totals dt { font-size: .72rem; color: var(--product-muted); }
-.ng-payment-totals dd { font-size: .9rem; }
-.ng-payment-actions { display: flex; align-items: center; }
+.ng-payment-totals>div { display:flex; align-items:baseline; flex-wrap:wrap; gap:.14rem .4rem; }
+.ng-payment-totals dt { font-size:.8rem; color:var(--product-muted); }
+.ng-payment-totals dd { margin:0; font-size:.85rem; }
+.ng-linked-actions { display:flex; align-items:center; }
+#nextgen-workspace .ng-linked-actions>.ng-action-control { background:transparent; border-color:transparent; }
+.ng-linked-payment { grid-template-columns:minmax(0,1fr) auto auto; align-items:start; gap:.45rem; }
+.ng-linked-payment>.ng-ledger-money { padding-block-start:.1rem; }
+.ng-linked-payment small { font-size:.8rem; line-height:1.4; }
+.ng-linked-history .ng-caption,.ng-ledger-note { margin:0 0 .35rem; overflow-wrap:anywhere; }
+.ng-ledger-note { max-width:75ch; font-size:.9rem; line-height:1.5; }
+.ng-ledger-warning { display:flex; flex-wrap:wrap; align-items:center; gap:0 .6rem; font-size:.86rem; color:var(--product-muted); }
+#nextgen-workspace :is(.ng-ledger-rate-link,.ng-linked-payment small>.ng-button,.ng-ledger-warning>.ng-button) {
+  min-height:44px; padding:.1rem .16rem; border:0; background:none; color:var(--product-action);
+  text-decoration:underline; text-underline-offset:.16em; box-shadow:none; font-size:.83rem;
+}
+#ng-editor[data-financial-editor][data-v3] #ng-editor-title { font:650 1.2rem/1.25 var(--ui-font); letter-spacing:normal; }
+.ng-ledger-note,.ng-trip-itinerary { white-space:pre-wrap; }
+.ng-rate-entry { display:grid; gap:.3rem; padding:.6rem .5rem; border-bottom:1px solid var(--product-line); }
+.ng-rate-entry:last-child { border-bottom:0; }
+.ng-rate-entry small { display:block; color:var(--product-muted); }
+.ng-rate-entry details div { display:flex; align-items:center; flex-wrap:wrap; gap:.3rem; }
+.ng-ai-rate-detail { display:block; margin-block-start:.18rem; }
+.ng-ai-coverage { margin:.35rem 0 .6rem; padding-inline-start:1.1rem; font-size:.78rem; }
 .ng-payment-context { font-weight: 650; margin-bottom: .65rem; }
 .ng-travel-capacity .ng-plan-summary { box-shadow: none; padding-inline: 0; }
 .ng-capacity-scale { display: grid; grid-template-columns: 1fr 1fr; gap: .72rem; margin: 0; }
@@ -164,17 +212,25 @@ body.ng-active, #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
 #nextgen-workspace .ng-settings-grid h3 { margin-top: 1.1rem; font-weight: 650; }
 @media (max-width: 700px) {
   .ng-pre-workspace { grid-template-columns: 1fr; gap: .85rem; }
-  .ng-budget-row-actions { gap: 0; }
-  .folio-budget-item>.folio-budget-open { grid-column: 1/-1; }
-  .folio-budget-item>.ng-budget-row-actions { grid-column: 2; grid-row: 2; z-index: 1; }
-  .folio-budget-item>.ng-linked-history { grid-row: 2; }
-  .folio-budget-item>.folio-budget-open .folio-budget-name { padding-inline-end: .45rem; }
-  .ng-linked-payment { grid-template-columns: minmax(0,1fr) auto; }
-  .ng-linked-payment .ng-payment-actions { grid-column: 1/-1; justify-content: end; }
+}
+@container (max-width: 500px) {
+  .folio-budget-item { row-gap:.16rem; }
+  .folio-budget-open { grid-column:1/-1; }
+  .ng-budget-row-actions { grid-row:2; gap:0; }
+  .ng-ledger-support { grid-row:2; }
+  .ng-ledger-support:not(:has(details[open])) { grid-column:1; }
+  .ng-ledger-support:has(details[open])>details:first-child>summary { max-width:calc(100% - 5.6rem); }
+  .ng-linked-payment { grid-template-columns:minmax(0,1fr) auto; }
+  .ng-linked-payment>div:first-child { grid-row:1 / span 2; }
+  .ng-linked-actions { justify-content:end; grid-column:2; grid-row:2; }
+}
+@container (min-width: 501px) {
+  :is(.ng-linked-history,.ng-ledger-notes)>summary { min-height:38px; }
 }
 @media (prefers-reduced-motion: no-preference) {
-  :is(.ng-focus-surface,.ng-expense-types span,.ng-action-control,.ng-final-category>summary>.ng-action-icon,.ng-linked-history>summary>.ng-action-icon) {
-    transition: background .16s ease, color .16s ease, transform .18s var(--v3-ease);
+  :is(.ng-focus-surface,.ng-expense-types span,.ng-final-category>summary>.ng-action-icon,.ng-linked-history>summary>.ng-action-icon) {
+    transition: background-color var(--workie-time-hover),color var(--workie-time-hover),
+      transform var(--workie-time-hover) var(--workie-curve-move);
   }
 }
 .ng-action-icon { width: 1.02em; height: 1.02em; min-width: .95rem; flex: none; }
@@ -184,6 +240,6 @@ body.ng-active, #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
 :is(.ng-action-control,.ng-action-close):focus-visible { outline: 2px solid var(--product-action); outline-offset: 3px; }
 :is(.ng-action-control,.ng-action-close):disabled { opacity: .48; box-shadow: none; cursor: not-allowed; }
 @media (max-width: 440px) {
-  #nextgen-workspace :is(.ng-plan-summary dd,.ng-metrics dd,.v3-insight dd) { font-size: clamp(.63rem,2.7vw,.83rem); }
+  #nextgen-workspace :is(.ng-plan-summary dd,.ng-metrics dd,.v3-insight dd) { font-size: clamp(.78rem,3.25vw,.91rem); }
   .v3-balance .folio-balance-amount { font-size: clamp(2.05rem,9.4vw,2.65rem); }
 }

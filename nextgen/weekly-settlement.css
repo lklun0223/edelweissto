@@ -131,7 +131,7 @@
   text-align: start;
   font: inherit;
 }
-button.ng-week-term { cursor: pointer; transition: border-color var(--workie-motion),background var(--workie-motion); }
+button.ng-week-term { cursor:pointer; transition:border-color var(--workie-time-hover),background-color var(--workie-time-hover); }
 button.ng-week-term:hover,button.ng-week-term[aria-expanded="true"] {
   border-color: var(--product-action);
   background: var(--product-surface);
@@ -283,23 +283,28 @@ button.ng-week-term:hover,button.ng-week-term[aria-expanded="true"] {
 .ng-student-facts dt svg { width: .95rem; height: .95rem; flex: none; }
 .ng-student-facts dd { margin: 0; text-align: end; overflow-wrap: anywhere; }
 .ng-student-note { margin-block: .6rem; font-size: .86rem; }
-.ng-command-menu { position: relative; }
-.ng-command-menu[open] { z-index: 15; }
-.ng-command-panel {
-  min-width: 12rem;
-  width: max-content;
-  max-width: calc(100vw - 2rem);
-  padding: .38rem;
-  background: var(--product-surface,var(--ui-surface));
-  border: 1px solid var(--product-line,var(--ui-control-edge));
-  border-radius: 14px;
-  box-shadow: 0 10px 32px #17132330;
+.ng-financial-menu {
+  box-sizing:border-box; position:fixed; inset:var(--menu-top,0px) auto auto var(--menu-left,0px);
+  width:min(15rem,calc(100vw - 1rem)); max-height:min(60vh,24rem); overflow:auto;
+  margin:0; padding:.3rem; border:1px solid var(--product-line); border-radius:13px;
+  background:var(--product-surface); color:var(--ui-ink,var(--folio-ink));
+  box-shadow:0 10px 28px #16122538;
 }
-.ng-command-panel .ng-action-control { width: 100%; justify-content: flex-start; text-align: start; border-color: transparent; }
-.ng-command-panel .ng-action-control:hover,.ng-command-panel .ng-action-control:focus-visible { background: var(--product-well,var(--ui-recessed)); }
-.ng-context-sheet .ng-command-panel { width:auto; min-width:0; padding:0; border:0; box-shadow:none; }
-.ng-context-sheet .ng-record-actions { display:grid; justify-content:stretch; gap:.28rem; }
-.ng-context-sheet .ng-record-actions>.ng-button { min-height:44px; justify-content:flex-start; text-align:start; }
+#nextgen-workspace .ng-financial-menu>.ng-button {
+  display:flex; width:100%; min-height:40px; height:auto; margin:0; padding:.42rem .65rem;
+  justify-content:flex-start; gap:.58rem; text-align:start; white-space:normal;
+  background:transparent; border:0; border-radius:8px; font:600 .86rem/1.3 var(--ui-font);
+  color:inherit; box-shadow:none;
+}
+#nextgen-workspace .ng-financial-menu>.ng-button.danger { color:var(--product-danger); }
+#nextgen-workspace .ng-financial-menu>.ng-button:is(:hover,:focus-visible) { background:var(--product-well); }
+@media (max-width:600px) {
+  .ng-financial-menu {
+    inset:auto 0 max(.5rem,env(safe-area-inset-bottom)); margin-inline:auto;
+    width:min(26rem,calc(100% - 1rem)); border-radius:16px;
+  }
+  #nextgen-workspace .ng-financial-menu>.ng-button { min-height:44px; }
+}
 .ng-history-add { display:flex; align-items:end; gap:.5rem; }
 .ng-history-add label { flex:1; min-width:0; }
 .ng-history-rows { display:grid; gap:.2rem; }

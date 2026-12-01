@@ -1,5 +1,5 @@
-import {allocateWaterfall} from './coverage.mjs';
-import {convert,financialModel,isSnapshotSettlement,recordedMovements,today} from './ledger.mjs';
+import {allocateFunding,allocateWaterfall} from './coverage.mjs';
+import {financialModel,isSnapshotSettlement,paymentValue,recordedMovements,today} from './ledger.mjs';
 
 export function sumKnown(values) {
   if(values.some(value=>!Number.isSafeInteger(value)))return null;
@@ -45,10 +45,21 @@ export function planPosition(model,scope=null) {
     expectedPosition:difference(model.expected,total)};
 }
 
+export function fundingPosition(model) {
+  // One entry per active obligation. Trip-linked budget records move groups,
+  // while linked payments are already reconciled into the remaining amount.
+  const scopes=new Map(model.budgetRows.map(row=>[row.id,budgetScope(row)]));
+  const obligations=model.obligations.map(item=>scopes.get(item.id)?{...item,category:'TRIPS'}:item);
+  const total=sumKnown(obligations.map(item=>item.cents));
+  return {obligations,funding:allocateFunding(model.available,model.missing?null:model.approved,obligations),
+    total,expected:model.expected,available:model.available,
+    coverage:total!==null&&total>0&&model.expected!==null?model.expected*100/total:null};
+}
+
 export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledger) {
   const model=financialModel(ledger,asOf,valuationLedger,{exchangeOverrideOnly:true});
   const exchangeOverride=model.base;
-  const base=ledger.settings.planning_basis==='EXCHANGE'&&!exchangeOverride?.requiresReconciliation?exchangeOverride:null;
+  const base=!reference&&ledger.settings.planning_basis==='EXCHANGE'&&!exchangeOverride?.requiresReconciliation?exchangeOverride:null;
   const movements=reference&&!base?recordedMovements(ledger,asOf,{includeLegacyWeeklyEstimate:false})
     .filter(row=>row.date>reference.end&&row.kind!=='savings'):[];
   const available=base?model.available:reference?sumKnown([reference.balance,...movements.map(row=>row.cents)]):null;
@@ -88,7 +99,7 @@ export function tripActual(ledger,position,tripId,asOf=today()) {
   const ids=new Set(expenses.map(row=>row.id));
   const refunds=ledger.records.filter(row=>row.entity==='cash_event'&&row.data.kind==='REFUND'&&
     ids.has(row.data.related_id)&&!row.data.voided&&row.data.date<=asOf);
-  const value=row=>convert(ledger,row.data.amount,row.data.currency,row.data.date);
+  const value=row=>paymentValue(ledger,row);
   return difference(sumKnown([...position.obligations.map(row=>row.paid),...expenses.map(value)]),sumKnown(refunds.map(value)));
 }
 
