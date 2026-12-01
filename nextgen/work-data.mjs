@@ -2,6 +2,7 @@ import {clone,emptyLedger} from './ledger.mjs';
 import {digest,exportLedger,inspectBackup} from './repository.mjs';
 
 const workEntities=new Set(['student','lesson','lesson_series','income_entry']);
+export const isWorkRecord=row=>workEntities.has(row.entity);
 const legacyKeys=['sources','records','scheduled'];
 
 async function projectLegacy(raw,version) {
@@ -17,7 +18,7 @@ export async function exportWorkData(ledger) {
   const snapshot=emptyLedger();
   snapshot.scope='work';
   snapshot.revision=ledger.revision;
-  snapshot.records=clone(ledger.records.filter(row=>workEntities.has(row.entity)));
+  snapshot.records=clone(ledger.records.filter(isWorkRecord));
   if(ledger.legacy) {
     const source=await projectLegacy(ledger.legacy.raw,ledger.legacy.migrationVersion);
     const original=await projectLegacy(ledger.legacy.original?.raw??ledger.legacy.raw,source.version);
@@ -43,7 +44,7 @@ export async function inspectWorkData(text) {
   return requireWorkScope(await inspectBackup(text));
 }
 export function requireWorkScope(snapshot) {
-  if(snapshot.scope!=='work'||snapshot.records.some(row=>!workEntities.has(row.entity))||
+  if(snapshot.scope!=='work'||snapshot.records.some(row=>!isWorkRecord(row))||
     snapshot.batches.length||snapshot.audit.length||Object.keys(snapshot.attachments??{}).length) {
     throw Error('Choose a Work data file. Full workspace backups can be reviewed in Settings.');
   }

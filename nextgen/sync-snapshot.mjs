@@ -22,8 +22,8 @@ function sameSyncValue(a,b) {
 const sameSyncRows=(a,b)=>a.size===b.size&&[...a].every(([key,value])=>b.has(key)&&sameSyncValue(value,b.get(key)));
 const plain=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const safeKey=key=>key&&!['__proto__','constructor','prototype'].includes(key);
-const recordsExist=rows=>[...rows.keys()].some(key=>key.startsWith('record/')||key.startsWith('sunday_savings/')||
-  key.startsWith('weekly_'));
+const contentKey=key=>key.startsWith('record/')||key.startsWith('sunday_savings/')||key.startsWith('weekly_');
+const recordsExist=rows=>[...rows.keys()].some(contentKey);
 function declaration(row) {
   const {data,entity}=row??{};
   if(!data||data.voided||data.work_income_id||data.related_id||data.budget_item_id)return null;
@@ -185,6 +185,18 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         if(key.startsWith('batch/')&&other&&other.hash!==localValue.hash)effectiveChoices.delete(key);
       }
       const merged=mergeRows(candidates,cloud,mergeBase,effectiveChoices,sameSyncValue);
+      const intents=new Set((ledger.replacementDeletes??[]).filter(key=>!local.has(key)));
+      for(const key of intents) {
+        // Without a common version of this row, an existing cloud value
+        // needs a decision. With a common version, ordinary merge rules
+        // already distinguish an unchanged record from a concurrent edit.
+        if(!cloud.has(key)||mergeBase?.has(key))continue;
+        const choice=choices.get(key);
+        if(choice==='device')merged.values.delete(key);
+        else if(choice!=='cloud')conflicts.push({key,device:null,cloud:cloud.get(key)});
+      }
+      const explicit=new Set([...intents].filter(key=>!merged.values.has(key)));
+      const publishDeletes=[...explicit].some(key=>!remote.deleted.has(key));
       for(const conflict of merged.conflicts) {
         const {key,device,cloud:other}=conflict;
         conflict.keepBoth=key.startsWith('record/')&&device?.entity==='task'&&other?.entity==='task';
@@ -215,14 +227,17 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         .filter(([family,date])=>weekSettings.has(family)&&family!=='legacy_expense_classes'&&/^\d{4}-\d{2}-\d{2}$/.test(date))
         .map(([,date])=>calendarDay(weekOf(date),6)))].sort();
       const plan={revision:ledger.revision,cloudRevision:remote.revision,cloudHash:remote.checksum,conflicts,first:!saved?.rows,
-        uploads:!sameSyncRows(merged.values,cloud),localCount:ledger.records.length,cloudCount:cloudLedger?.records.length??0,
+        uploads:publishDeletes||!sameSyncRows(merged.values,cloud),localCount:ledger.records.length,cloudCount:cloudLedger?.records.length??0,
         weekly:changedWeeks,deviceLedger:ledger,cloudLedger};
-      plan.empty=!remote.revision&&!recordsExist(merged.values);
+      plan.empty=!remote.revision&&!recordsExist(merged.values)&&!explicit.size;
       if(!conflicts.length&&!plan.empty) {
         const next=await hydrate(ledger,merged.values);
         plan.next=next;
-        plan.hasChanges=!sameSyncRows(local,merged.values);
-        issued.set(plan,{next,ledger,local,remote,saved,values:merged.values});
+        plan.hasChanges=Boolean(ledger.replacementDeletes)||!sameSyncRows(local,merged.values);
+        // Acknowledge intents only after the cloud write/read succeeds. The
+        // saved pending operation continues to cover interrupted transfers.
+        if(ledger.replacementDeletes)delete next.replacementDeletes;
+        issued.set(plan,{next,ledger,local,remote,saved,values:merged.values,explicit});
       }
       return Object.freeze(plan);
     },
@@ -230,7 +245,7 @@ export function createSnapshotSync(transport,checkpoints,repository) {
       const prepared=issued.get(plan);
       if(!consent||!prepared)throw Error('Review and confirm this sync first.');
       issued.delete(plan);
-      const {next,ledger,local,remote,saved,values}=prepared;
+      const {next,ledger,local,remote,saved,values,explicit}=prepared;
       let revision=ledger.revision;
       const assertFresh=async()=>{
         if(!active())throw Error('Sync was disconnected.');
@@ -243,8 +258,10 @@ export function createSnapshotSync(transport,checkpoints,repository) {
       await assertFresh();
       await ownership(true);
       if(plan.uploads) {
-        if(recordsExist(remote.rows)&&!recordsExist(values))throw Error('Sync cannot clear the entire cloud workspace.');
-        const deleted=new Set([...remote.deleted,...remote.rows.keys()].filter(key=>!values.has(key)));
+        if(recordsExist(remote.rows)&&!recordsExist(values)&&
+          [...remote.rows.keys()].some(key=>contentKey(key)&&!explicit.has(key)))
+          throw Error('Sync cannot clear the entire cloud workspace without explicit replacement of those records.');
+        const deleted=new Set([...remote.deleted,...remote.rows.keys(),...explicit].filter(key=>!values.has(key)));
         const head=await makeHead(values,deleted,remote.revision+1);
         if(!saved?.rows){
           await assertFresh();

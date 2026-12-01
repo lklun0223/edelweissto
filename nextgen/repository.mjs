@@ -29,7 +29,14 @@ export async function readLedger() {
     });
   } finally {db.close();}
 }
-export async function commitLedger(expectedRevision,next,reason) {
+export async function commitLedger(expectedRevision,next,reason,{verifyRecovery=false}={}) {
+  let recovery;
+  if(verifyRecovery) {
+    const current=await readLedger();
+    if((current?.revision??0)!==expectedRevision)throw Error('Current records changed. Preview the backup again.');
+    recovery=await exportLedger(current??emptyLedger());
+    await inspectBackup(JSON.stringify(recovery));
+  }
   validateRelations(next);
   validateSettlementHistory(next.settings.weekly_settlements,next.settings.weekly_openings,next.settings.weekly_observations,
     next.settings.weekly_observation_history);
@@ -70,7 +77,8 @@ export async function commitLedger(expectedRevision,next,reason) {
               {settings_before:current?clone(current.settings):null,settings_after:clone(saved.settings)}:{})}];
           if(current||reason!=='Activate legacy migration') {
             const restore=tx.objectStore('restore');
-            restore.add({id:crypto.randomUUID(),at:new Date().toISOString(),reason,data:current??emptyLedger()});
+            restore.add({id:crypto.randomUUID(),at:new Date().toISOString(),reason,data:current??emptyLedger(),
+              ...(recovery?{backup:recovery}:{})});
             restore.getAll().onsuccess=event=>{
               const points=event.target.result.sort((a,b)=>b.at.localeCompare(a.at));
               for(const point of points.slice(20)) restore.delete(point.id);
@@ -223,7 +231,9 @@ export async function restoreLedger(id,expectedRevision) {
   const point=(await restorePoints()).find(row=>row.id===id);
   if(!point) throw Error('Restore point was not found.');
   const current=await readLedger();
-  const next=clone(point.data);
+  const next=point.backup?await inspectBackup(JSON.stringify(point.backup)):clone(point.data);
+  const pending=new Set([...(current.replacementDeletes??[]),...(next.replacementDeletes??[])]);
+  if(pending.size)next.replacementDeletes=[...pending];
   if(next.settings.timer?.running) {
     const timer=next.settings.timer;
     timer.elapsed+=Math.max(0,Date.parse(point.at)-timer.lastStart);
@@ -241,6 +251,7 @@ export async function restoreLedger(id,expectedRevision) {
 }
 export async function exportLedger(ledger) {
   const payload=clone(ledger);
+  delete payload.replacementDeletes;
   const exportedAt=Date.now();
   if(payload.settings.timer) {
     const timer=payload.settings.timer;
@@ -306,5 +317,7 @@ export async function inspectBackup(source) {
   validateSundaySavings(state.settings.sunday_savings);
   validateWeeklyFormulaExpenses(state.settings.weekly_formula_expenses);
   validateWeeklyFormulaIncomes(state.settings.weekly_formula_incomes);
+  // Sync intents bind to this device. Importing a backup never authorizes deletion in another profile.
+  delete state.replacementDeletes;
   return state;
 }

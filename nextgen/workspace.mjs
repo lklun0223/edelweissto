@@ -8,6 +8,7 @@ import {incomeTrend,weeklyIncome,studentAttendance,lessonOperations,linkConfirme
 import {addSpecialIncome,confirmLegacyReceipts,generalReceipt,includeReceiptInWeeklyTotal,prepareOperations,setIncludedWork,unconfirmedLegacyReceipts,workReceipt} from './work-receipts.mjs';
 import {translate} from './i18n.mjs';
 import {backupChanges,mergeBackup,withTransferHistory} from './backup-merge.mjs';
+import {previewReplacement,replacementScopes,scopeLabels} from './backup-replacement.mjs';
 import {allocationView,allocationDeltas} from './allocation-view.mjs';
 import {fundingInstrument} from './presentation.mjs';
 import {budgetBreakdown,budgetScope,difference,fundingPosition,planningModel,periodMoney,planPosition,potentialBudgetDuplicates,sumKnown,travelCapacity,tripActual} from './product-finance.mjs';
@@ -517,7 +518,7 @@ async function run(action) {
   try {await action();} catch(error) {say(error.message,true);}
 }
 async function save(next,reason,expectedRevision=next.revision,{previousWeek=null,announce=true,themeTransition=false,
-  celebrateTask=false,journeyIntent=null,tripId,motif}={}) {
+  celebrateTask=false,journeyIntent=null,tripId,motif,verifyRecovery=false}={}) {
   if(migrationRequired)throw Error('Review the existing local records before saving changes in Workie.');
   if(ledger.revision!==expectedRevision)throw Error('More recent changes exist. Review and retry.');
   const route=view,week=settlementWeek;
@@ -531,7 +532,7 @@ async function save(next,reason,expectedRevision=next.revision,{previousWeek=nul
   const events=intent?recordJourneyChange(ledger,next,{date:today(),beforeSunday:sundayHistory(ledger.settings).at(-1),
     afterSunday:sundayHistory(next.settings).at(-1),intent,tripId,motif}):[];
   if(journeyIntent&&!events.length)return false;
-  ledger=await commitLedger(expectedRevision,next,reason);
+  ledger=await commitLedger(expectedRevision,next,reason,{verifyRecovery});
   markActive();
   channel?.postMessage(ledger.revision);
   const figures=sameCurrency?visibleAmounts():new Map();
@@ -967,7 +968,7 @@ function completeBackupAction() {
 function workspaceStatus() {
   const transferred=ledger.batches.length;
   const records=ledger.records.length,sundays=sundayHistory(ledger.settings).length;
-  const restored=ledger.audit.some(row=>['Import verified backup','Merge verified backup'].includes(row.reason));
+  const restored=ledger.audit.some(row=>['Import verified backup','Merge verified backup','Replace from verified backup'].includes(row.reason));
   const sources=[ledger.legacy?tr('Gen 1 JSON'):null,restored?tr('Workie backup'):null,transferred?tr('Workie Transfer'):null].filter(Boolean);
   return h('div',{class:'ng-local-data-status','data-local-data-status':''},
     h('strong',{},tr('Your workspace is on this device')),
@@ -3022,6 +3023,7 @@ function settings() {
         completeBackupAction(),
         actionButton('Export records as CSV','Table2',()=>download(exportRecordsCsv(ledger.records),'workie-records-'+today()+'.csv','text/csv;charset=utf-8'),{display:'Export CSV'})),
       h('label',{class:'ng-field'},h('span',{},tr('Import verified backup')),file),
+      h('p',{class:'ng-caption'},tr('Replacement uses a verified backup. To prepare one from AI changes, apply them in a separate browser profile and export a backup there.')),
       importFeedback,
       ledger.legacy?button(tr('Export original legacy source'),()=>download(ledger.legacy.original?.raw??ledger.legacy.raw,'workie-original-'+today()+'.json')):null,
       h('h3',{},tr('Restore points')),h('p',{class:'ng-caption'},'The latest 20 changes are available for restore. The initial legacy source stays in complete exports.'),recoveries),
@@ -3364,23 +3366,32 @@ async function prepareFileReview(source) {
 }
 function reviewBackup(incoming,{mergeOnly=false}={}) {
   const workOnly=incoming.scope==='work';
-  const restore=!workOnly&&!mergeOnly&&!establishedWorkspace();
+  const restore=!mergeOnly&&replacementScopes(incoming).includes('all')&&!establishedWorkspace();
+  const scopes=mergeOnly||migrationRequired?[]:replacementScopes(incoming);
   const revision=ledger.revision,changes=backupChanges(ledger,incoming).filter(change=>change.op!=='DELETE'),choices=new Map();
   transferDialog(tr(workOnly?'Review Work data':'Review backup restoration'),(modal,close)=>{
     modal.classList.add('ng-restore-review');
     const error=h('p',{role:'alert',class:'ng-entry-error'});
+    const merge=h('div',{class:'ng-backup-merge'});
+    const replacement=h('div',{class:'ng-backup-replacement',hidden:true});
     const count=op=>changes.filter(change=>change.op===op).length;
-    modal.append(h('dl',{class:'ng-restore-counts'},
+    if(scopes.length)modal.append(segments('ng-backup-mode','Import mode',[
+      ['merge',restore?'Restore backup':'Merge with existing data'],['replace','Replace existing data']], 'merge',mode=>{
+      merge.hidden=mode==='replace';replacement.hidden=mode!=='replace';submit.hidden=mode==='replace';replace.hidden=mode!=='replace';
+      error.textContent='';updateReplace();
+    }));
+    modal.append(completeBackupAction(),merge,replacement,error);
+    merge.append(h('dl',{class:'ng-restore-counts'},
       h('div',{},h('dt',{},tr('New records')),h('dd',{},String(count('ADD')))),
       h('div',{},h('dt',{},tr('Conflicting records')),h('dd',{},String(count('CONFLICT'))))),
       h('p',{class:'ng-caption'},tr(restore?'A complete backup restores its records, settings and Sunday history.':
-        'Current records are kept by default. Review each conflict before choosing backup values.')),completeBackupAction(),error);
+        'Current records are kept by default. Review each conflict before choosing backup values.')));
     for(const change of changes) {
       const name=change.after.data.description??change.id;
       const chooser=h('select',{'aria-label':tr('Resolve')+' '+name},
         h('option',{value:'current'},tr('Keep current')),h('option',{value:'backup'},tr('Use backup')));
       if(change.op==='CONFLICT')choices.set(change.id,chooser);
-      modal.append(h('details',{},h('summary',{},tr(change.op==='ADD'?'New record':'Conflict')+' · '+name),
+      merge.append(h('details',{},h('summary',{},tr(change.op==='ADD'?'New record':'Conflict')+' · '+name),
         change.before?h('p',{class:'ng-caption'},tr('Current record')):null,
         change.before?h('pre',{},JSON.stringify(change.before.data,null,2)):null,
         change.classificationChanged?h('p',{class:'ng-caption'},tr('Expense classification')+' · '+
@@ -3407,8 +3418,85 @@ function reviewBackup(incoming,{mergeOnly=false}={}) {
       finally{delete modal.dataset.applying;submit.disabled=false;}
     };
     submit=button(tr(restore?'Confirm restoration':'Merge into current workspace'),apply,'primary');
-    modal.append(h('footer',{class:'ng-scoped-apply ng-restore-footer'},submit,button(tr('Cancel'),()=>void close())));
+    let plan=null,request=0,busy=false;
+    const scope=h('select',{name:'replacement_scope',onchange:()=>void preview()},
+      h('option',{value:''},tr('Choose what to replace')),
+      ...scopes.map(key=>h('option',{value:key},tr(scopeLabels[key]))));
+    const confirmation=h('input',{type:'checkbox',onchange:updateReplace});
+    const approve=h('label',{class:'ng-check'},confirmation,
+      h('span',{},tr('I confirm that records missing from this backup will be removed within the selected scope.')));
+    approve.hidden=true;
+    const comparison=h('div',{class:'ng-replacement-comparison',role:'region','aria-label':tr('Replacement preview')});
+    replacement.append(h('label',{class:'ng-field'},h('span',{},tr('Replacement scope')),scope),
+      h('p',{class:'ng-caption'},tr('A verified recovery point is saved before replacing data. Device preferences and sign-in are kept.')),
+      comparison,approve);
+    const replace=button(tr('Confirm replacement'),async()=>{
+      if(replace.disabled||!plan||busy)return;
+      const reviewed=plan;
+      busy=true;modal.dataset.applying='true';scope.disabled=true;updateReplace();
+      try{
+        if(ledger.revision!==revision)throw Error('Current records changed. Preview the backup again.');
+        await save(reviewed.next,'Replace from verified backup',revision,{verifyRecovery:true,announce:false});
+        delete modal.dataset.applying;
+        await close();
+        showUndo(revision,'Replacement saved on this device. Check Sync and handoff for cloud status.');
+      }catch(problem){error.textContent=tr(problem.message);error.scrollIntoView({block:'nearest'});}
+      finally{delete modal.dataset.applying;scope.disabled=false;busy=false;updateReplace();}
+    },'primary');
+    replace.hidden=true;replace.disabled=true;
+    function updateReplace(){replace.disabled=busy||!plan?.changed||!confirmation.checked||replacement.hidden;}
+    async function preview(){
+      const key=scope.value,ticket=++request;
+      plan=null;confirmation.checked=false;approve.hidden=true;error.textContent='';updateReplace();
+      comparison.replaceChildren();
+      if(!key)return;
+      comparison.append(h('p',{class:'ng-caption',role:'status'},tr('Checking replacement…')));
+      try{
+        if(ledger.revision!==revision)throw Error('Current records changed. Preview the backup again.');
+        const reviewed=await previewReplacement(ledger,incoming,key);
+        if(ticket!==request||!modal.isConnected)return;
+        plan=reviewed;
+        comparison.replaceChildren(replacementPreview(ledger,plan));
+        approve.hidden=!plan.changed;
+      }catch(problem){
+        if(ticket===request){comparison.replaceChildren();error.textContent=tr(problem.message);}
+      }
+      updateReplace();
+    }
+    modal.append(h('footer',{class:'ng-scoped-apply ng-restore-footer'},submit,replace,button(tr('Cancel'),()=>void close())));
   },{quick:true});
+}
+function replacementPreview(current,plan) {
+  const labels={existing:'Existing',incoming:'Incoming',retained:'Retained',added:'Added',updated:'Updated',removed:'Removed',final:'Final'};
+  const metrics=state=>{
+    const date=today(),sunday=sundayHistory(state.settings).at(-1);
+    const funding=fundingPosition(planningModel(state,sunday,date,valuationLedger(state)));
+    const week=weeklyFormula(state,latestSunday(),date);
+    return [funding.total,funding.available,week.income,week.expense,week.closing];
+  };
+  const before=metrics(current),after=metrics(plan.next);
+  const terms=keys=>h('dl',{class:'ng-replacement-counts'},...keys.map(([label,value])=>
+    h('div',{},h('dt',{},tr(label)),h('dd',{},String(value)))));
+  const changedNames=plan.changes.map(({op,before,after})=>h('li',{},
+    tr(op)+' · '+((after??before).data.description||(after??before).id)));
+  const totalRows=[['Existing',plan.existing],['Incoming',plan.incoming],['Final',plan.final]];
+  const moduleName={budget:'Budget',trips:'Trips',finance:'Finance',schedule:'Work',preparation:'Preparation'};
+  return h('section',{'data-replacement-scope':plan.scope},
+    h('h3',{},tr(scopeLabels[plan.scope])),
+    terms(totalRows),
+    h('p',{class:'ng-caption'},tr('Existing and final counts cover this device. The incoming count covers the selected scope.')),
+    plan.changed?null:h('p',{class:'ng-caption'},tr('The selected data already matches this backup.')),
+    plan.scope==='weekly'?h('p',{class:'ng-caption'},tr('This scope includes saved Sunday balances, weekly totals and standalone income and expenses. Linked Budget and Trip payments stay in place.')):null,
+    plan.scope==='all'?h('p',{class:'ng-caption'},tr('The complete scope also replaces exchange dates, financial planning data and Journey history. The device appearance and sign-in are kept.')):null,
+    ...plan.counts.map(([module,counts])=>h('section',{class:'ng-replacement-module'},
+      h('h4',{},tr(moduleName[module]??module)),terms(Object.entries(counts).map(([key,value])=>[labels[key],value])))),
+    changedNames.length?h('details',{},h('summary',{},tr('Review individual changes')+' · '+changedNames.length),h('ul',{},changedNames)):null,
+    h('h4',{},tr('Financial impact')),
+    h('div',{class:'ng-replacement-finances'},...['Total still to pay','Cash available now','Weekly Income','Weekly Total Expense','Current Sunday Balance']
+      .map((label,i)=>h('div',{},h('strong',{},tr(label)),
+        h('dl',{},h('div',{},h('dt',{},tr('Before')),h('dd',{},moneyText(before[i],'HKD'))),
+          h('div',{},h('dt',{},tr('After')),h('dd',{},moneyText(after[i],'HKD'))))))),
+    h('p',{class:'ng-caption'},tr('Relationships checked on this device. Cloud-only records and conflicting changes are handled in Sync and handoff.')));
 }
 function chooseLegacyBackup({kind='any'}={}) {
   transferDialog(tr(kind==='gen1'?'Import or review Gen 1 data':kind==='backup'?'Restore a complete Gen 2 backup':'Review an import'),(modal,close)=>{

@@ -962,3 +962,18 @@ html:has(body.ng-active) { overflow-x:clip; }
 @media(prefers-reduced-motion:no-preference) {
   @keyframes workie-moment-title { from { clip-path:inset(100% 0 0); translate:0 .45em; } to { clip-path:inset(-.16em 0); translate:none; } }
 }
+.ng-backup-replacement { display:grid; gap:.65rem; min-inline-size:0; }
+.ng-backup-replacement[hidden],.ng-backup-merge[hidden],.ng-restore-review [hidden] { display:none!important; }
+.ng-replacement-comparison { min-inline-size:0; }
+.ng-replacement-counts {
+  display:grid; grid-template-columns:repeat(auto-fit,minmax(4.2rem,1fr)); gap:.35rem .7rem;
+  margin:.45rem 0;
+}
+.ng-replacement-counts dt,.ng-replacement-finances dt { color:var(--product-muted); font-size:.78rem; }
+.ng-replacement-counts dd,.ng-replacement-finances dd { margin:0; font-weight:650; font-variant-numeric:tabular-nums; }
+.ng-replacement-module,.ng-replacement-finances>div { border-block-start:1px solid var(--product-line); padding-block:.58rem; }
+.ng-replacement-module h4,.ng-replacement-finances dl { margin:0; }
+.ng-replacement-finances dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.25rem .5rem; }
+.ng-replacement-finances dd .ng-money { white-space:nowrap; }
+.ng-replacement-comparison summary { cursor:pointer; }
+.ng-restore-review .ng-check { min-block-size:44px; }
