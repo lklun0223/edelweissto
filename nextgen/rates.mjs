@@ -4,6 +4,35 @@ export const RATE_URL='https://api.frankfurter.dev/v2/rates?base=EUR&quotes=HKD&
 const source='European Central Bank via Frankfurter';
 const dateCode=/^\d{4}-\d{2}-\d{2}$/;
 const isoDay=value=>new Date(value).toISOString().slice(0,10);
+const validDay=value=>typeof value==='string'&&dateCode.test(value)&&Number.isFinite(Date.parse(value))&&isoDay(value)===value;
+const code=value=>typeof value==='string'&&/^[A-Z]{3}$/.test(value)&&value!=='HKD';
+const validObservation=(row,currency,from,to)=>row?.base===currency&&row.quote==='HKD'&&validDay(row.date)&&
+  row.date>=from&&row.date<=to&&Number.isFinite(row.rate)&&row.rate>=0.00000001&&row.rate<=1e9;
+
+export async function fetchRateHistory(currency,days,{end=today(),fetcher=fetch,signal}={}) {
+  if(!code(currency)||![7,30,90].includes(days)||!validDay(end))throw Error('Select a valid currency and range.');
+  const from=isoDay(Date.parse(end)-(days-1)*86400000);
+  const params=new URLSearchParams({base:currency,quotes:'HKD',from,to:end});
+  if(currency==='EUR')params.set('providers','ecb');
+  const response=await fetcher('https://api.frankfurter.dev/v2/rates?'+params,{credentials:'omit',cache:'no-store',signal});
+  if(!response.ok)throw Error('The provider returned HTTP '+response.status+'.');
+  const payload=await response.json();
+  if(!Array.isArray(payload))throw Error('The provider returned an unexpected history response.');
+  const points=new Map();
+  for(const row of payload)if(validObservation(row,currency,from,end))
+    points.set(row.date,{date:row.date,rate:row.rate});
+  if(payload.length&&!points.size)throw Error('The provider returned no valid observations.');
+  return {currency,from,to:end,source:currency==='EUR'?source:'Frankfurter public reference',
+    points:[...points.values()].sort((a,b)=>a.date.localeCompare(b.date))};
+}
+
+export function convertReference(input,rate,reverse=false) {
+  if(typeof input!=='string'||!/^\d+(?:\.\d+)?$/.test(input.trim())||
+    !Number.isFinite(rate)||rate<=0)return null;
+  const value=Number(input);
+  const converted=reverse?value/rate:value*rate;
+  return Number.isFinite(converted)&&converted<=Number.MAX_SAFE_INTEGER/100?converted:null;
+}
 
 export async function fetchDatedRate(currency,requested,{fetcher=fetch,signal}={}) {
   if(!/^[A-Z]{3}$/.test(currency)||currency==='HKD'||!dateCode.test(requested)||
@@ -66,8 +95,8 @@ export function displayQuote(ledger,currency,asOf=today()) {
 export function valuationLedger(ledger,asOf=today()) {
   const estimate=planningQuote(ledger.settings,asOf);
   if(!estimate)return ledger;
-  const {currency,rate,source}=estimate;
+  const {currency,rate,source,date:observationDate}=estimate;
   // This quote lives only in the estimate model. Recorded dated conversions
   // still resolve through the original ledger and its manual quote records.
-  return {...ledger,records:[...ledger.records,{entity:'fx_quote',data:{currency,rate,source,date:asOf}}]};
+  return {...ledger,records:[...ledger.records,{entity:'fx_quote',data:{currency,rate,source,date:asOf,observationDate}}]};
 }

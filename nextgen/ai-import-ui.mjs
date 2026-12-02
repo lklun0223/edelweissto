@@ -42,12 +42,12 @@ function financialProjection(current,after,changes) {
     const first=planPosition(from,scope),last=planPosition(to,scope);
     if(!first.obligations.length&&!last.obligations.length)continue;
     const subject=scope?after.records.find(row=>row.id===scope)?.data.description:null;
-    add(scope?'Trip planned costs':'Vienna planned costs',budgetBreakdown(first.obligations,'planned'),
+    add(scope?'Trip planned costs':'Planned expenditure',budgetBreakdown(first.obligations,'planned'),
       budgetBreakdown(last.obligations,'planned'),subject);
-    add(scope?'Trip balance still to pay':'Vienna still to pay',budgetBreakdown(first.obligations,'cents'),
+    add(scope?'Trip balance still to pay':'Budget still to pay',budgetBreakdown(first.obligations,'cents'),
       budgetBreakdown(last.obligations,'cents'),subject);
   }
-  add('Selected trips outstanding',travelCapacity(from,current.records.filter(record=>record.entity==='trip')).tripsOutstanding,
+  add('Trips still to pay',travelCapacity(from,current.records.filter(record=>record.entity==='trip')).tripsOutstanding,
     travelCapacity(to,after.records.filter(record=>record.entity==='trip')).tripsOutstanding);
   if(from.available!==to.available)add('Available cash',from.available,to.available);
   if(from.expected!==to.expected)add('Expected funding',from.expected,to.expected);
@@ -219,7 +219,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const body=h('section',{},heading('Prepare for AI','Selection provides context. It does not give permission to update a record.'),
       h('label',{class:'ng-ai-intent'},tr('Requested intent'),requested),
       tripId?caption('Choose the current trip if you want its details included.'):null,
-      h('div',{class:'ng-ai-prepare-grid'},h('div',{},controls,h('div',{class:'ng-actions'},full,bulk,clear),list),summary));
+      h('div',{class:'ng-ai-prepare-grid'},h('div',{class:'ng-ai-selector-tools'},controls,
+        h('div',{class:'ng-actions'},full,bulk,clear)),summary,list));
     filter();setStage('prepare',body,[action('Back',choices),copy]);
   }
 

@@ -11,11 +11,12 @@ import {backupChanges,mergeBackup,withTransferHistory} from './backup-merge.mjs'
 import {previewReplacement,replacementScopes,scopeLabels} from './backup-replacement.mjs';
 import {allocationView,allocationDeltas} from './allocation-view.mjs';
 import {fundingInstrument} from './presentation.mjs';
-import {budgetBreakdown,budgetScope,difference,fundingPosition,planningModel,periodMoney,planPosition,potentialBudgetDuplicates,sumKnown,travelCapacity,tripActual} from './product-finance.mjs';
+import {budgetBreakdown,budgetReconciliation,budgetScope,difference,fundingPosition,planningModel,periodMoney,planPosition,potentialBudgetDuplicates,reconciliationEffects,sumKnown,travelCapacity,tripActual} from './product-finance.mjs';
 import {actionIcons,adaptiveChrome,displayedNumbers,installControlMotion,move,permitsMotion,replaceMotion,resizePanel,stopMotion,tweenNumbers} from './interaction.mjs';
 import {celebrationsEnabled,exchangeProgress,setCelebrations,journeySettings,journeyTimeline,
   journeyThresholds,milestones as journeyTitles,recordJourneyChange,setJourneyTarget,tripMotifs} from './exchange-progress.mjs';
 import {displayQuote,fetchDatedRate,fetchReferenceRate,rateIsStale,rateRequirements,valuationLedger} from './rates.mjs';
+import {currencyInstrument} from './currency-centre.mjs';
 import {exportWorkData,inspectWorkData,requireWorkScope} from './work-data.mjs';
 import {clone,today,cents,expenseClassification,prepareBatch,reconcileBalance,quote,convert,paymentValue,isBudgetPayment,weeklyBalanceEffect,billOccurrences,workIncome,generateSeries,activeBudget,accountBalances,isSnapshotSettlement,includedExpenseDetails,emptyLedger} from './ledger.mjs';
 import {readLedger,migrationPreview,activateMigration,legacyImportGroups,selectiveMigration,commitLedger,restorePoints,restoreLedger,exportLedger,inspectBackup,digest} from './repository.mjs';
@@ -807,7 +808,7 @@ function overview() {
   const breakdown=h('details',{class:'ng-home-breakdown'},
     h('summary',{},tr('Obligation breakdown')),
     h('dl',{class:'ng-metrics'},
-      position('Vienna still to pay',model.total,'vienna-remaining'),
+      position('Budget still to pay',model.total,'vienna-remaining'),
       position('Trips still to pay',tripTotal,'trip-remaining')));
   const access=h('div',{class:'ng-home-actions'},
     ledger.settings.welcome_step||localStorage.getItem(welcomePreference)==='new-finances'?
@@ -1046,7 +1047,7 @@ function setupPlanning(step) {
       const line=(name,value)=>h('div',{},h('dt',{},tr(name)),h('dd',{},value));
       modal.append(h('dl',{class:'ng-welcome-review'},
         line('Latest Sunday savings',figures.reference?moneyText(figures.reference.balance):tr('Not recorded')),
-        line('Vienna still to pay',figures.obligations.length?moneyText(figures.total):tr('No budget items yet.')),
+        line('Budget still to pay',figures.obligations.length?moneyText(figures.total):tr('No budget items yet.')),
         line('Approved outstanding',moneyText(figures.approved)),
         figures.expected===null?null:line('Expected funding',moneyText(figures.expected))),
         h('p',{class:'ng-caption'},tr('You can complete missing weeks, add funding or plan an additional trip later.')));
@@ -1751,6 +1752,56 @@ function checklistTemplates(host=content) {
       button(tr('Track university / ÖH deadline'),()=>edit('task',null,
         {description:'University / ÖH fee',group:'UNIVERSITY',due_date:null})))));
 }
+function openBudgetReconciliation(position,{original,during}) {
+  const result=budgetReconciliation(position.obligations);
+  const travel=travelCapacity(renderedModel,ledger.records.filter(row=>row.entity==='trip'));
+  const labels=Object.entries(reconciliationEffects);
+  transferDialog(tr('Calculation details'),(sheet,close)=>{
+    const metric=(label,value,{signed=false}={})=>h('div',{},h('dt',{},tr(label)),
+      h('dd',{},value===null?tr('Unavailable'):weeklyMoney(value,{signed})));
+    const effects=labels.filter(([key])=>result.effects[key]!==0);
+    const recordsById=new Map(ledger.records.map(row=>[row.id,row]));
+    const quoteText=(currency,rate)=>currency==='HKD'?'HKD':
+      rate?'1 '+currency+' = '+rate.rate+' HKD · '+(rate.observationDate??rate.date)+' · '+rate.source:tr('Unavailable');
+    sheet.append(h('div',{class:'ng-calculation-body'},
+      h('p',{class:'ng-caption'},tr('This calculation includes Budget obligations and their linked payments. Trips are shown separately.')),
+      h('dl',{class:'ng-calculation-lines'},
+        metric('Planned expenditure',result.planned),
+        metric('Less: historical payments',result.paid===null?null:-result.paid,{signed:true}),
+        ...effects.map(([key,label])=>metric(label,result.effects[key],{signed:true})),
+        metric('Budget still to pay',result.remaining)),
+      !result.complete?h('p',{class:'ng-warning'},tr('Some inputs are unavailable. Review the affected records and dated rates to complete this comparison.')):null,
+      h('p',{class:'ng-caption'},tr('Planning uses current estimates. Historical payments keep their confirmed HKD settlements or dated references.')),
+      h('dl',{class:'ng-calculation-lines'},
+        metric('Trips still to pay',travel.tripsOutstanding),metric('Total still to pay',fundingPosition(renderedModel).total)),
+      during?h('dl',{class:'ng-calculation-lines'},metric('Original budget',original),
+        metric('Savings / overspend',difference(original,sumKnown([result.paid,result.remaining])),{signed:true})):null,
+      result.entries.length?h('details',{class:'ng-secondary'},h('summary',{},tr('Records behind the difference'),icon('ChevronDown')),
+        ...result.entries.map(item=>{
+          const row=recordsById.get(item.id);
+          return h('section',{class:'ng-reconciliation-entry'},h('h3',{},row.data.description),
+            h('p',{class:'ng-caption'},h('code',{},row.id),' · ',quoteText(item.currency,item.planningQuote)),
+            h('dl',{class:'ng-calculation-lines'},
+              ...labels.filter(([key])=>item.reconciliation[key]!==0)
+                .map(([key,label])=>metric(label,item.reconciliation[key],{signed:true}))),
+            h('ul',{class:'ng-reconciliation-payments'},...[...item.paymentIds,...item.refundIds].map(id=>{
+              const payment=recordsById.get(id),{description,currency,date,amount:settled,settlement_hkd}=payment.data;
+              const rate=currency==='HKD'?'HKD':settlement_hkd!=null?tr('Confirmed HKD settlement'):quoteText(currency,quote(ledger,currency,date));
+              return h('li',{},h('strong',{},description),h('small',{},h('code',{},id),' · '+date+' · '+rate),
+                h('span',{},moneyText(cents(settled),currency),currency!=='HKD'?[' → ',moneyText(paymentValue(ledger,payment),'HKD')]:null));
+            })),
+            actionButton('Open budget item','ChevronRight',async()=>{
+              await close();
+              const expanded=budgetDisclosures.get(null)??new Set();
+              expanded.add(row.data.category);
+              budgetDisclosures.set(null,expanded);
+              budgetSelection.set(null,row.id);
+              navigate('Budget',{filterCategory:row.data.category,scroll:0});
+              content.querySelector('.ng-record-inspector .ng-detail-title')?.focus({preventScroll:true});
+            }));
+        })):null));
+  });
+}
 function budgetWorkspace(trip=null,host=content) {
   const key=trip?.id??null;
   const position=planPosition(renderedModel,key);
@@ -1762,13 +1813,14 @@ function budgetWorkspace(trip=null,host=content) {
   const entity=trip?'trip_budget_item':'budget_item';
   const defaults={priority:'MEDIUM',currency:trip?.data.currency??'HKD',
     ...(trip?{trip_id:trip.id,scenario:trip.data.scenario??'Base'}:{scenario:ledger.settings.scenario})};
-  const labels=during||trip?
-    [['Actual expenditure',actual],['Original budget',original],['Still to pay',position.total],
+  const remainingLabel=trip?'Trips still to pay':'Budget still to pay';
+  const labels=trip?
+    [['Actual expenditure',actual],['Original budget',original],[remainingLabel,position.total],
       ['Savings / overspend',difference(original,sumKnown([actual,position.total]))]]:
-    [['Planned expenditure',sumKnown(position.obligations.map(item=>item.planned))],['Paid so far',actual],['Still to pay',position.total]];
+    [['Planned expenditure',sumKnown(position.obligations.map(item=>item.planned))],['Paid so far',actual],[remainingLabel,position.total]];
   const dependencies=[
-    [labels[during||trip?1:0][0],position.obligations,during||trip?'original':'planned'],
-    ['Still to pay',position.obligations,'cents'],
+    [labels[trip?1:0][0],position.obligations,trip?'original':'planned'],
+    [remainingLabel,position.obligations,'cents'],
   ];
   const paymentReview=actual===null;
   const paymentIds=new Set(position.obligations.flatMap(item=>[...item.paymentIds,...item.refundIds]));
@@ -1779,7 +1831,7 @@ function budgetWorkspace(trip=null,host=content) {
   const referenceOutstanding=position.obligations.some(item=>item.currency!=='HKD'&&item.cents>0);
   const usesReference={
     'Actual expenditure':referencePayments,'Paid so far':referencePayments,'Original budget':referenceOriginal,
-    'Planned expenditure':referencePlanned,'Still to pay':referenceOutstanding,
+    'Planned expenditure':referencePlanned,[remainingLabel]:referenceOutstanding,
     'Savings / overspend':referenceOriginal||referencePayments||referenceOutstanding,
   };
   const add=category=>edit(entity,null,{...defaults,category});
@@ -1787,8 +1839,9 @@ function budgetWorkspace(trip=null,host=content) {
     row.data.kind!=='SECURITY_DEPOSIT'&&miscellaneousSubcategories.has(row.data.subcategory?.trim().toLowerCase()));
   const summary=h('section',{class:'ng-final-budget-summary','data-budget-scope':key??'vienna','data-budget-phase':during?'actual':'planned'},
     h('dl',{class:'ng-plan-summary'},...labels.map(([label,value])=>h('div',{},h('dt',{},tr(label)),
-      financialFigure(h('dd',{},ledgerMoney(value,'HKD',usesReference[label])),'budget:'+key+':'+label,value,
+      financialFigure(h('dd',{'data-cents':value},ledgerMoney(value,'HKD',usesReference[label])),'budget:'+key+':'+label,value,
         (node,cents)=>node.replaceChildren(ledgerMoney(cents,'HKD',usesReference[label])))))),
+    !trip?actionButton('Calculation details','Info',()=>openBudgetReconciliation(position,{original,during})):null,
     budgetDependencies(dependencies,{historical:paymentReview}),
     h('div',{class:'ng-actions ng-budget-command'},actionButton('Add budget item','budget',()=>add(trip?undefined:filterCategory||undefined),{kind:'primary',display:'Add item'}),
       aiImportAction(trip?'trips':'budget',{tripId:trip?.id,display:'AI import'}),
@@ -2017,6 +2070,7 @@ function tripDetail(trip,selectTrip) {
     ...independent.map(row=>recordRow(row))));
   return detail;
 }
+let tripLayoutObserver=null;
 function tripWorkspace() {
   const trips=ledger.records.filter(row=>row.entity==='trip').sort((a,b)=>
     (a.data.start_date??'9999').localeCompare(b.data.start_date??'9999')||a.data.description.localeCompare(b.data.description));
@@ -2033,18 +2087,18 @@ function tripWorkspace() {
     capacityValue('dd',key));
   const detailed=h('dl',{class:'ng-capacity-breakdown'},...[
       ['Cash available now','available'],[renderedModel.missing&&renderedModel.approved>0?'Approved outstanding with known rates':'Approved outstanding','approved'],
-      ['Expected funding','funding'],['Vienna still to pay','vienna'],['Cash after Vienna','cash'],
+      ['Expected funding','funding'],['Budget still to pay','vienna'],['Cash after Vienna','cash'],
     ].map(([label,key])=>capacityLine(label,key)));
   const capacityPanel=h('section',{class:'ng-travel-capacity','aria-labelledby':'ng-capacity-title'},
     h('header',{},h('h2',{id:'ng-capacity-title'},tr('Travel capacity')),
       h('p',{},tr('Remaining after trips in the funding plan')),capacityValue('strong','expectedAfter'),
       h('small',{},tr('Includes approved funding still to be received.'))),
     h('dl',{class:'ng-capacity-breakdown'},capacityLine('Funding capacity before trips','expected'),
-      capacityLine('Included trip obligations','tripsOutstanding','−'),capacityLine('Cash only after trips','cashAfter')),
+      capacityLine('Trips still to pay','tripsOutstanding','−'),capacityLine('Cash only after trips','cashAfter')),
     h('details',{class:'ng-secondary ng-trip-capacity-details',open:tripCapacityExpanded,
       ontoggle:event=>{if(event.currentTarget.isConnected)tripCapacityExpanded=event.currentTarget.open;}},
       h('summary',{},h('span',{},tr('Full funding breakdown')),icon('ChevronDown')),detailed,
-      budgetDependencies([['Vienna still to pay',vienna.obligations,'cents'],['Included trip obligations',capacity.tripObligations,'cents']])),
+      budgetDependencies([['Budget still to pay',vienna.obligations,'cents'],['Trips still to pay',capacity.tripObligations,'cents']])),
     renderedModel.missing?h('p',{class:'ng-caption'},tr('Approved funding needs review.'),' ',
       button(tr('Funding details'),grantDiagnostics)):null,
     renderedModel.cashIssue?h('p',{class:'ng-caption'},tr(renderedModel.cashIssue),' ',
@@ -2064,12 +2118,20 @@ function tripWorkspace() {
       icon('ChevronRight')??h('b',{'aria-hidden':'true'},'›')));
   }
   if(!trips.length)list.append(h('p',{class:'ng-empty'},tr('Add a trip to give it a separate budget.')));
-  const master=h('section',{class:'ng-trips-portfolio'},capacityPanel,
+  const master=h('section',{class:'ng-trips-portfolio'},
     h('div',{class:'ng-master-toolbar'},h('h2',{},tr('Trip plans')),
       h('div',{class:'ng-actions'},actionButton('Add trip','trip',()=>edit('trip',null,{status:'PLANNED'}),{kind:'primary'}),aiImportAction('trips'))),
     list);
   const inspector=h('section',{class:'ng-record-inspector','aria-label':tr('Trip details')});
   const shell=h('div',{class:'ng-master-detail ng-trip-split'},master,inspector);
+  function arrangeCapacity() {
+    const split=isSplit(shell);
+    if(split&&!currentTrip){
+      if(inspector.firstElementChild!==capacityPanel)inspector.prepend(capacityPanel);
+    }else if(split){
+      if(master.lastElementChild!==capacityPanel)master.append(capacityPanel);
+    }else if(master.firstElementChild!==capacityPanel)master.prepend(capacityPanel);
+  }
   function drawTrip() {
     const trip=trips.find(row=>row.id===currentTrip);
     shell.toggleAttribute('data-selected',Boolean(trip));
@@ -2085,6 +2147,7 @@ function tripWorkspace() {
         h('p',{class:'ng-caption'},tr(trips.length?'Open a trip from the list to review its itinerary and costs.':'Add a trip to plan its itinerary and costs.')),
         next?actionButton('Open next scheduled trip','ChevronRight',()=>selectTrip(next.id)):
           actionButton('Plan a trip','Plus',()=>edit('trip',null,{status:'PLANNED'}))));
+    arrangeCapacity();
   }
   function selectTrip(id,{keyboard=false}={}) {
     if(currentTrip===id)return;
@@ -2113,6 +2176,8 @@ function tripWorkspace() {
   });
   content.append(shell);
   drawTrip();
+  tripLayoutObserver=new ResizeObserver(arrangeCapacity);
+  tripLayoutObserver.observe(shell);
 }
 function settleBudget(row,completed_on) {
   return run(async()=>{
@@ -3010,7 +3075,32 @@ function showImportedRecord(change) {
   else navigate('Pre-departure',{prepArea:'weekly',scroll:0});
   edit(row.entity,row);
 }
+let settingsDetail=null;
+function displayCurrencySettings() {
+  return h('div',{'data-display-currency':''},h('h3',{},tr('Display currency')),
+    h('div',{class:'ng-actions ng-segmented'},...['HKD','EUR'].map(currency=>{
+      const choice=button(currency,()=>run(async()=>{
+        if(!displayQuote(ledger,currency))throw Error('Add a dated '+currency+' exchange rate before switching.');
+        const next=clone(ledger);next.settings.currency=currency;await save(next,'Change display currency');
+      }));
+      choice.setAttribute('aria-pressed',String(currency===(ledger.settings.currency??'HKD')));
+      choice.disabled=!displayQuote(ledger,currency);
+      return choice;
+    })),h('p',{class:'ng-caption'},tr('Changes the display of converted values. Original record currencies and payment rates stay saved.')),
+    displayQuote(ledger,'EUR')?null:h('p',{class:'ng-caption'},tr('Add a dated EUR rate to enable euro display.')));
+}
 function settings() {
+  if(settingsDetail==='currency'){
+    root.querySelector('#ng-page-title').textContent=tr('Currency Centre');
+    root.querySelector('.ng-compact-title').textContent=tr('Currency Centre');
+    const back=actionButton('Back to Settings','ChevronLeft',()=>{
+      settingsDetail=null;render();
+      content.querySelector('[data-open-currency]')?.focus();
+    });
+    back.dataset.currencyBack='';
+    content.append(h('div',{class:'ng-detail-toolbar'},back),exchangeRateLibrary());
+    return;
+  }
   const language=h('select',{'aria-label':tr('Language'),onchange:event=>run(async()=>{
     const next=clone(ledger);next.settings.language=event.target.value;await save(next,'Change interface language');
     content.querySelector('[data-language]')?.focus();
@@ -3052,20 +3142,6 @@ function settings() {
           catch{event.target.checked=celebrationsEnabled(localStorage);say('Could not save this device preference.',true);}
         }}),h('span',{},tr('Celebrate journey milestones'))),
       h('label',{class:'ng-field'},h('span',{},tr('Language')),language),
-      h('div',{'data-display-currency':''},h('h3',{},tr('Display currency')),
-      h('div',{class:'ng-actions ng-segmented'},...['HKD','EUR'].map(currency=>{
-        const choice=button(currency,()=>run(async()=>{
-        if(!displayQuote(ledger,currency))throw Error('Add a dated '+currency+' exchange rate before switching.');
-        const next=clone(ledger);next.settings.currency=currency;await save(next,'Change display currency');
-        }));
-        choice.setAttribute('aria-pressed',String(currency===(ledger.settings.currency??'HKD')));
-        if(!displayQuote(ledger,currency)) {
-          choice.disabled=true;
-          choice.setAttribute('aria-describedby','ng-rate-choice-hint');
-        }
-        return choice;
-      })),
-      displayQuote(ledger,'EUR')?null:h('p',{id:'ng-rate-choice-hint',class:'ng-caption'},tr('Add a dated EUR rate to enable euro display.'))),
       h('label',{class:'ng-field'},h('span',{},tr('Default expense currency')),
         h('select',{onchange:event=>run(async()=>{
           const next=clone(ledger);next.settings.expense_currency=event.target.value;
@@ -3092,7 +3168,6 @@ function settings() {
       importFeedback,
       ledger.legacy?button(tr('Export original legacy source'),()=>download(ledger.legacy.original?.raw??ledger.legacy.raw,'workie-original-'+today()+'.json')):null,
       h('h3',{},tr('Restore points')),h('p',{class:'ng-caption'},'The latest 20 changes are available for restore. The initial legacy source stays in complete exports.'),recoveries),
-    exchangeRateLibrary(),
     h('section',{class:'ng-surface'},h('h2',{},tr('Migration records')),
       h('p',{class:'ng-caption'},ledger.legacy?'Original source checksum '+ledger.legacy.sourceHash:'Started with an empty local ledger.'),
       ...(ledger.legacy?.warnings??[]).map(message=>h('p',{class:'ng-warning'},message)),
@@ -3103,8 +3178,7 @@ function settings() {
       h('summary',{},entry.at+' · '+entry.reason+' · '+(entry.changes?.length??0)+' records'),
       h('pre',{},JSON.stringify({records:entry.changes??[],...(entry.settings_before!==undefined?
         {settings_before:entry.settings_before,settings_after:entry.settings_after}:{})},null,2)))));
-  const [appearance,backup,rates,migrationRecords]=panels.children;
-  rates.append(appearance.querySelector('[data-display-currency]'));
+  const [appearance,backup,migrationRecords]=panels.children;
   const dates=h('div',{class:'ng-setting-fields'});
   const origin=appearance.querySelector('[data-settings-dates]');
   while(origin.nextSibling)dates.append(origin.nextSibling);
@@ -3132,10 +3206,15 @@ function settings() {
       group('appearance','Appearance and language',appearance,'appearance',tr(theme==='dark'?'Dark':'Light')+' · '+(language.value==='en'?'English':'繁體中文')),
       group('exchange-dates','Exchange dates',dates,'dates',[ledger.settings.departure_date,ledger.settings.return_date].filter(Boolean)
         .map(date=>compactDate(date)).join(' – ')||tr('Set dates')),
-      group('exchange-rates','Exchange rates',rates,'rates',eurRateSummary(displayQuote(ledger,'EUR'))),
+      h('button',{type:'button',class:'ng-setting-link','data-open-currency':'',onclick:()=>showSection('Settings','exchange-rates')},
+        icon('ArrowLeftRight'),h('span',{},tr('Exchange rates')),
+        h('small',{class:'ng-section-value'},(()=>{
+          const rate=displayQuote(ledger,'EUR');
+          return rate?'EUR / HKD · '+rate.rate:tr('EUR/HKD rate needed');
+        })()),icon('ChevronRight')),
       group('backups','Backup and restore',backup,'backup'),
-      sectionDisclosure('sync','Sync and handoff',host=>host.append(syncSettings()),'sync',tr('View sync status')),
-      sectionDisclosure('app-update','Build version',appUpdatePanel,'sync',document.querySelector('meta[name="workie-build"]')?.content)),
+      sectionDisclosure('sync','Sync and handoff',host=>host.append(syncSettings()),'Cloud',tr('View sync status')),
+      sectionDisclosure('app-update','Build version',appUpdatePanel,'Info',document.querySelector('meta[name="workie-build"]')?.content)),
     sectionDisclosure('settings-advanced','Advanced tools',host=>host.append(
       sectionDisclosure('cash-planning','Planning cash source',host=>host.append(planningControls()),'funds'),
       sectionDisclosure('diagnostics','Diagnostics and migration audit',host=>host.append(
@@ -3188,72 +3267,74 @@ function reportRate(message) {
   fxStatus=message;
   for(const node of document.querySelectorAll('[data-fx-status]'))node.textContent=fxStatus;
 }
+let rateLibraryStatus='',rateLibraryBusy=false;
 function exchangeRateLibrary() {
   const requirements=rateRequirements(ledger);
-  const stored=ledger.records.filter(row=>row.entity==='fx_quote').sort((a,b)=>b.data.date.localeCompare(a.data.date));
+  const stored=ledger.records.filter(row=>row.entity==='fx_quote').toSorted((a,b)=>b.data.date.localeCompare(a.data.date));
   const missing=requirements.filter(item=>!item.rate);
-  const refreshable=requirements.filter(item=>item.planning&&item.rate?.retrieved);
-  const feedback=h('p',{class:'ng-caption',role:'status'},rateLibraryStatus);
+  const currencies=[...new Set(['EUR','CNY',...requirements.map(item=>item.currency),...stored.map(row=>row.data.currency)])]
+    .filter(currency=>currency!=='HKD'&&/^[A-Z]{3}$/.test(currency));
+  const feedback=h('p',{class:'ng-caption','data-rate-library-status':'',role:'status'},rateLibraryStatus);
   const manual=(currency='EUR',date=today())=>edit('fx_quote',null,{currency,date,source:'Manual rate',
     description:currency+'/HKD dated rate'});
-  const refresh=actionButton('Resolve missing rates','RefreshCw',()=>retrieve(missing));
-  const update=actionButton('Refresh reference rates','RefreshCw',()=>retrieve(refreshable));
-  refresh.disabled=!missing.length||!navigator.onLine;
-  update.disabled=!refreshable.length||!navigator.onLine;
-  async function retrieve(items) {
+  async function retrieve({currency,date},control) {
     if(rateLibraryBusy)return;
-    rateLibraryBusy=true;refresh.disabled=true;
-    feedback.textContent=tr('Checking public reference rates…');
-    const failures=[],rates=new Map(),unique=new Map(items.map(item=>[item.currency+' '+item.date,item]));
+    rateLibraryBusy=true;
+    control.disabled=true;
+    feedback.textContent=tr('Finding a reference for this date…');
     try {
-      const pending=[...unique.values()];
-      while(pending.length)await Promise.all(pending.splice(0,4).map(async({currency,date})=>{
-        try {
-          const result=await fetchDatedRate(currency,date,{signal:AbortSignal.timeout(7000)});
-          rates.set(result.currency+'/'+result.date,result);
-        } catch(error) {failures.push(currency+'/HKD · '+date+' · '+error.message);}
-      }));
-      const existing=new Set(ledger.records.filter(row=>row.entity==='fx_quote').map(row=>row.data.currency+'/'+row.data.date));
-      const operations=[...rates].filter(([key])=>!existing.has(key)).map(([,data])=>({op:'ADD',entity:'fx_quote',data}));
-      rateLibraryStatus=tr('Reference rates retrieved')+' · '+rates.size+(failures.length?' · '+failures.join('; '):'');
-      while(operations.length){
+      const data=await fetchDatedRate(currency,date,{signal:AbortSignal.timeout(7000)});
+      const current=ledger.records.find(row=>row.entity==='fx_quote'&&row.data.currency===currency&&row.data.date===data.date);
+      rateLibraryStatus=tr('Reference found')+' · '+currency+'/HKD · '+compactDate(data.date);
+      if(!current){
         const plan=await prepareBatch(ledger,JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),
-          operations:operations.splice(0,100)}));
-        await save(plan.next,'Retrieve dated exchange rates');
+          operations:[{op:'ADD',entity:'fx_quote',data}]}));
+        await save(plan.next,'Retrieve dated exchange rate');
       }
-    } catch(error) {rateLibraryStatus=error.message;}
-    finally{
+    }catch(error){
+      rateLibraryStatus=tr('A reference could not be retrieved. Enter a rate manually or try again.')+' '+error.message;
+    }finally{
       rateLibraryBusy=false;
-      refresh.disabled=!missing.length||!navigator.onLine;
+      control.disabled=!navigator.onLine;
       feedback.textContent=rateLibraryStatus;
       const current=content.querySelector('[data-rate-library-status]');
       if(current)current.textContent=rateLibraryStatus;
     }
   }
-  feedback.dataset.rateLibraryStatus='';
-  const details=h('details',{class:'ng-secondary',open:rateRequirementsOpen??!!missing.length,
-    ontoggle:event=>{if(event.currentTarget.isConnected)rateRequirementsOpen=event.currentTarget.open;}},
-    h('summary',{},tr('Required pairs and dates'),
-    h('small',{},String(requirements.length)),icon('ChevronDown')),
-    ...requirements.map(({currency,date,planning,records,rate})=>h('div',{class:'ng-rate-entry'},
-      h('div',{},h('strong',{},currency+'/HKD'),h('small',{},(planning?tr('Planning reference'):tr('Historical reference'))+' · '+date)),
-      rate?h('span',{},'1 '+currency+' = '+rate.rate+' HKD · '+rate.date+' · '+rate.source):
-        h('span',{class:'ng-ledger-fx-issue'},tr('Exchange rate needed')),
-      h('details',{},h('summary',{},tr('Affected records')+' · '+records.length),
-        ...records.map(row=>h('div',{},button(row.data.description,()=>edit(row.entity,row)),
-          row.data.amount==null?null:h('small',{},ledgerMoney(cents(row.data.amount),row.data.currency)))),
-        actionButton('Enter manual rate','Pencil',()=>manual(currency,date))))));
-  return h('section',{class:'ng-surface'},h('h2',{},tr('Exchange rates')),
-    h('p',{class:'ng-caption'},tr('Rates show HKD per unit of original currency. Public references use the most recent observation on or within seven days before the requested date.')),
-    h('div',{class:'ng-actions'},refresh,update,actionButton('Add dated payment rate','Pencil',()=>manual())),
-    feedback,details,
-    h('details',{class:'ng-secondary'},h('summary',{},tr('Saved historical rates'),h('small',{},String(stored.length)),icon('ChevronDown')),
-      ...stored.map(row=>h('div',{class:'ng-rate-entry'},h('strong',{},'1 '+row.data.currency+' = '+row.data.rate+' HKD'),
-        h('small',{},row.data.date+' · '+tr(row.data.retrieved?'Retrieved':'Manual')+' · '+row.data.source),
-        !row.data.retrieved?actionButton('Edit rate','Pencil',()=>edit('fx_quote',row),{only:true}):null))),
-    h('details',{class:'ng-secondary'},h('summary',{},tr('EUR planning preference'),icon('ChevronDown')),automaticRateSettings()));
+  const caption=date=>compactDate(date,{day:'numeric',month:'long',year:'numeric'});
+  const reference=currency=>{
+    const retrieved=stored.find(row=>row.data.currency===currency&&row.data.retrieved)?.data??null;
+    const automatic=currency==='EUR'?ledger.settings.auto_fx?.reference:null;
+    return automatic&&(!retrieved||automatic.date>=retrieved.date)?automatic:retrieved;
+  };
+  const instruments=currencyInstrument({h,tr,button,segments,currencies,reference,effectiveRate:code=>displayQuote(ledger,code),
+    shortDate:date=>compactDate(date),longDate:caption,locale:ledger.settings.language==='zh-Hant'?'zh-HK':'en-HK'});
+  const recovery=missing.length?h('section',{class:'ng-workspace-panel ng-fx-recovery'},h('h2',{},tr('Rates needed')),
+    h('p',{class:'ng-caption'},tr('Remaining estimates or payments need a rate. Retrieved dates can be up to seven days earlier.')),
+    feedback,
+    ...missing.map(item=>{
+      const {currency,date,planning,records}=item;
+      const fetchButton=actionButton('Retrieve reference rate','RefreshCw',()=>void retrieve(item,fetchButton));
+      fetchButton.disabled=!navigator.onLine;
+      const heading=currency+' / HKD · '+caption(date);
+      return h('article',{class:'ng-fx-rate-row'},h('header',{},h('h3',{},heading),
+        h('p',{class:'ng-caption'},tr(planning?'Planning reference':'Requested payment date'))),
+        h('ul',{},...records.map(row=>h('li',{},button(row.data.description,()=>edit(row.entity,row))))),
+        h('div',{class:'ng-detail-toolbar'},fetchButton,actionButton('Enter manually','Pencil',()=>manual(currency,date))));
+    })):rateLibraryStatus?h('p',{class:'ng-caption',role:'status','data-rate-library-status':''},rateLibraryStatus):null;
+  return h('section',{id:'ng-section-exchange-rates',class:'ng-currency-centre'},
+    instruments,recovery,
+    h('details',{class:'ng-secondary ng-workspace-panel'},h('summary',{},tr('Budget planning and display'),icon('ChevronDown')),
+      h('div',{class:'ng-detail-content'},automaticRateSettings(),displayCurrencySettings())),
+    h('details',{class:'ng-secondary ng-workspace-panel'},h('summary',{},tr('Saved historical rates'),icon('ChevronDown')),
+      h('div',{class:'ng-detail-content'},
+        actionButton('Add dated payment rate','Pencil',()=>manual()),
+        stored.length?null:h('p',{class:'ng-caption'},tr('No historical payment rates saved.')),
+        ...stored.map(row=>h('div',{class:'ng-fx-library-row'},
+          h('span',{},h('strong',{},row.data.currency+' / HKD'),h('small',{},caption(row.data.date)+' · '+tr(row.data.retrieved?'Retrieved':'Manual')+' · '+row.data.source)),
+          h('strong',{},String(row.data.rate)),
+          !row.data.retrieved?actionButton('Edit rate','Pencil',()=>edit('fx_quote',row),{only:true}):null)))));
 }
-let rateLibraryStatus='',rateLibraryBusy=false,rateRequirementsOpen;
 function automaticRateSettings() {
   const config=ledger.settings.auto_fx??{enabled:false};
   const ref=config.reference;
@@ -3733,6 +3814,7 @@ function reviewImportedExpenses() {
 }
 function render() {
   if(!ledger) return;
+  tripLayoutObserver?.disconnect();tripLayoutObserver=null;
   undoAction.replaceChildren();
   if(ledger.settings.theme)applyTheme(ledger.settings.theme);
   const lang=ledger.settings.language??'en';
@@ -5209,6 +5291,11 @@ function financeDashboard() {
 }
 function showSection(route,id) {
   if(route==='Settings'){
+    if(id==='exchange-rates'){
+      navigate(route,{settingsDetail:'currency',scroll:0});
+      root.querySelector('#ng-page-title')?.focus({preventScroll:true});
+      return;
+    }
     if(['gen1','transfer','welcome-settings'].includes(id))secondarySections.add('backups');
     if(['cash-planning','diagnostics','migration','audit'].includes(id))secondarySections.add('settings-advanced');
     if(['migration','audit'].includes(id))secondarySections.add('diagnostics');
@@ -5225,7 +5312,8 @@ let navigationFrame=0;
 function navigate(name,context=viewState.get(name)) {
   if(!tabs.includes(name))return;
   const previous=view;
-  viewState.set(view,{query,filterEntity,filterCategory,trip:currentTrip,prepTool,prepArea,scroll:window.scrollY});
+  viewState.set(view,{query,filterEntity,filterCategory,trip:currentTrip,prepTool,prepArea,settingsDetail,scroll:window.scrollY});
+  settingsDetail=name==='Settings'?context?.settingsDetail??null:null;
   if(name==='Pre-departure') {
     prepTool=context?.prepTool??(!context&&name===previous?prepTool:null);
     prepArea=context?.prepArea??prepArea;

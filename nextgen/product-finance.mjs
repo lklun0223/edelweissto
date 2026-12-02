@@ -15,6 +15,21 @@ export function budgetScope(row) {
   return row.data.trip_id||null;
 }
 
+export const reconciliationEffects={
+  valuation:'Payment valuation at the planning rate',returnedDeposit:'Returned deposits',rounding:'Conversion rounding',
+  refundFloor:'Refunds beyond linked payments',overpayment:'Overpayments',closed:'Closed planned amounts',
+};
+
+export function budgetReconciliation(obligations) {
+  const fields=Object.keys(reconciliationEffects);
+  const effects=Object.fromEntries(fields.map(key=>[key,sumKnown(obligations.map(row=>row.reconciliation?.[key]??null))]));
+  const planned=sumKnown(obligations.map(row=>row.planned)),paid=sumKnown(obligations.map(row=>row.paid));
+  const remaining=sumKnown(obligations.map(row=>row.cents));
+  const explained=sumKnown([difference(planned,paid),...Object.values(effects)]);
+  return {planned,paid,remaining,effects,complete:explained!==null&&explained===remaining,
+    entries:obligations.filter(row=>fields.some(key=>row.reconciliation?.[key]!==0))};
+}
+
 export function budgetBreakdown(obligations,key) {
   const [native,currency,missingQuote]={
     planned:['required','currency','missingQuote'],

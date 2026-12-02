@@ -360,12 +360,30 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
       ...refunds.map(refund=>{const value=paymentValue(ledger,refund);return value===null?null:-value;}),
     ]);
     const currency=row.data.currency,originalCurrency=row.budgetBaseline?.currency??currency;
+    const estimate=native=>native===null?null:convert(valuationLedger,native/100,currency,asOf);
+    const planned=estimate(required);
+    const netNative=paidGross===null||refundsInItemCurrency===null?null:sum([paidGross,-refundsInItemCurrency]);
+    const netAtPlanningRate=estimate(netNative);
+    const deducted=estimate(paidAgainstPlan);
+    const afterPayments=required===null||paidAgainstPlan===null?null:estimate(required-paidAgainstPlan);
+    const afterRefundFloor=required===null||paidAgainstPlan===null?null:estimate(required-Math.max(0,paidAgainstPlan));
+    const openNative=required===null||paidAgainstPlan===null?null:Math.max(0,required-Math.max(0,paidAgainstPlan));
+    const openValue=estimate(openNative);
+    const delta=(after,before)=>after===null||before===null?null:sum([after,-before]);
+    const reconciliation={
+      valuation:delta(actualPaid,netAtPlanningRate),
+      returnedDeposit:deposit?delta(netAtPlanningRate,deducted):0,
+      rounding:delta(afterPayments,delta(planned,deducted)),
+      refundFloor:delta(afterRefundFloor,afterPayments),
+      overpayment:delta(openValue,afterRefundFloor),
+      closed:complete?delta(0,openValue):0,
+    };
     const remaining=complete?0:required===null||paidAgainstPlan===null||unlinkedPaid?null:
-      Math.max(0,required-Math.max(0,paidAgainstPlan));
+      openNative;
     return {id:row.id,category:row.data.category,currency,originalCurrency,
       required,originalNative:original,remaining,paidNative:paidAgainstPlan,unlinkedPaid,
       missingQuote:!quote(valuationLedger,currency,asOf),missingOriginalQuote:!quote(valuationLedger,originalCurrency,asOf),
-      planned:required===null?null:convert(valuationLedger,required/100,currency,asOf),
+      planned,planningQuote:quote(valuationLedger,currency,asOf),reconciliation,
       original:original===null?null:convert(valuationLedger,original/100,originalCurrency,asOf),
       linkedPayments:payments.length,paymentIds:payments.map(payment=>payment.id),refundIds:refunds.map(refund=>refund.id),
       paid:actualPaid,complete,deposit,

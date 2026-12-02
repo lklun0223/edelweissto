@@ -62,6 +62,8 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
       h('h2',{id:'v3-instrument-title'},tr('Funding waterfall'))),
       h('p',{class:'v3-instrument-target'},h('span',{},tr('Funding coverage')),h('strong',{},coverageText))),
     chart.coverage>100?h('p',{class:'ng-caption'},tr('Funding surplus')+' · '+amount(chart.expectedFunding-chart.obligationsTotal)):null,
+    known?h('details',{class:'v3-coverage-explanation'},h('summary',{},tr('How coverage is calculated')),
+      h('p',{},tr('Expected funding divided by the total still to pay across Budget and eligible Trips. Funding can exceed 100%.'))):null,
     chart.available<0?h('p',{class:'ng-caption'},tr('Coverage includes the cash deficit. The chart allocates approved funding and only positive cash.')):null,
     h('p',{class:'ng-caption'},tr('Approved outstanding funding is allocated first. It is not cash available to spend.')),
     h('div',{class:'v3-chart-legend'},...['Approved grants','Cash funded','Unfunded'].map((label,index)=>

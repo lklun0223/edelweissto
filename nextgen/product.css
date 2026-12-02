@@ -42,8 +42,8 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .ng-active:has(#nextgen-workspace) .app-shell { max-width:var(--product-max); padding-inline:clamp(1rem,4vw,2.8rem); }
 #nextgen-workspace[data-route="Budget"] { --product-reading-width:78rem; }
 #nextgen-workspace[data-route="Settings"] { --product-reading-width:67rem; }
-#nextgen-workspace:is([data-route="Budget"],[data-route="Settings"]) #ng-content {
-  max-inline-size:var(--product-reading-width); margin-inline:auto;
+#nextgen-workspace:is([data-route="Budget"],[data-route="Settings"]) > :is(#ng-content,.ng-page-header) {
+  inline-size:100%; max-inline-size:var(--product-reading-width); margin-inline:auto;
 }
 #nextgen-workspace[data-folio="true"], #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
   --folio-ink:var(--product-ink);

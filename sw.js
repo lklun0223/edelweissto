@@ -1,4 +1,4 @@
-const CACHE = 'workie-nextgen-shell-62b7c7a86e010524';
+const CACHE = 'workie-nextgen-shell-579d6a23b358edb6';
 const SHELL_PATHS = [
   "index.html",
   "manifest.json",
@@ -14,6 +14,7 @@ const SHELL_PATHS = [
   "nextgen/cormorant-garamond.ttf",
   "nextgen/coverage.mjs",
   "nextgen/csv.mjs",
+  "nextgen/currency-centre.mjs",
   "nextgen/editorial.css",
   "nextgen/exchange-progress.mjs",
   "nextgen/expense-analytics.js",

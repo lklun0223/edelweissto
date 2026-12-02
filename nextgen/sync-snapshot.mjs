@@ -20,6 +20,32 @@ function sameSyncValue(a,b) {
   return equal(a,b);
 }
 const sameSyncRows=(a,b)=>a.size===b.size&&[...a].every(([key,value])=>b.has(key)&&sameSyncValue(value,b.get(key)));
+export const pendingDeviceChanges=(ledger,checkpoint)=>checkpoint?.rows?
+  Boolean(ledger.replacementDeletes)||!sameSyncRows(projectSync(ledger),new Map(checkpoint.rows)):null;
+
+function syncImpact(before,after) {
+  const result={added:0,updated:0,removed:0,other:0,weeks:[]};
+  const weeks=new Set();
+  for(const key of new Set([...before.keys(),...after.keys()])) {
+    if(sameSyncValue(before.get(key),after.get(key)))continue;
+    if(key.startsWith('record/'))result[!before.has(key)?'added':!after.has(key)?'removed':'updated']++;
+    else {
+      result.other++;
+      const [family,date]=key.split('/');
+      if(weekSettings.has(family)&&/^\d{4}-\d{2}-\d{2}$/.test(date))weeks.add(calendarDay(weekOf(date),6));
+    }
+  }
+  result.weeks=[...weeks].sort();
+  return result;
+}
+
+export function syncDirection(plan) {
+  if(plan.conflicts.length)return 'conflict';
+  if(plan.empty)return 'empty';
+  if(!plan.uploads&&!plan.impact?.deviceChanged)return 'same';
+  if(plan.uploads&&plan.hasChanges&&plan.impact?.deviceChanged)return 'merge';
+  return plan.uploads?'upload':'download';
+}
 const plain=value=>value!==null&&typeof value==='object'&&!Array.isArray(value);
 const safeKey=key=>key&&!['__proto__','constructor','prototype'].includes(key);
 const contentKey=key=>key.startsWith('record/')||key.startsWith('sunday_savings/')||key.startsWith('weekly_');
@@ -233,7 +259,10 @@ export function createSnapshotSync(transport,checkpoints,repository) {
       if(!conflicts.length&&!plan.empty) {
         const next=await hydrate(ledger,merged.values);
         plan.next=next;
-        plan.hasChanges=Boolean(ledger.replacementDeletes)||!sameSyncRows(local,merged.values);
+        const deviceChanged=!sameSyncRows(local,merged.values);
+        plan.hasChanges=Boolean(ledger.replacementDeletes)||deviceChanged;
+        plan.impact={device:syncImpact(local,merged.values),cloud:syncImpact(cloud,merged.values),deviceChanged};
+        plan.weekly=[...new Set([...plan.weekly,...plan.impact.device.weeks,...plan.impact.cloud.weeks])].sort();
         // Acknowledge intents only after the cloud write/read succeeds. The
         // saved pending operation continues to cover interrupted transfers.
         if(ledger.replacementDeletes)delete next.replacementDeletes;
