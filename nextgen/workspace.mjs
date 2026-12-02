@@ -116,18 +116,16 @@ const reduceMotion=()=>!permitsMotion();
 const tr=text=>translate(text,ledger?.settings.language);
 const pageHeading=()=>root.querySelector('#ng-page-title');
 function legacyChanges() {
-  if(!ledger?.legacy)return {changed:false,financial:false};
+  if(!ledger?.legacy)return false;
   const raw=localStorage.getItem('tutoring_data');
-  if(raw===null)return {changed:false,financial:false};
+  if(raw===null)return false;
   if(raw===ledger.legacy.raw||raw===ledger.legacy.original?.raw||
-    Object.values(ledger.legacy.derivationSources??{}).some(source=>source.raw===raw))return {changed:false,financial:false};
+    Object.values(ledger.legacy.derivationSources??{}).some(source=>source.raw===raw))return false;
   try {
     const old=JSON.parse(ledger.legacy.raw),current=JSON.parse(raw);
-    if(!current)return {changed:true,financial:true};
-    const changed=key=>JSON.stringify(old[key])!==JSON.stringify(current[key]);
-    const financial=['expenses','finance','tripCategories','budgetPlanning','exchangeRate'].some(changed);
-    return {changed:financial||['sources','records','scheduled','smartExpenses','workTools'].some(changed),financial};
-  } catch {return {changed:true,financial:true};}
+    return !current||['expenses','finance','tripCategories','budgetPlanning','exchangeRate',
+      'sources','records','scheduled','smartExpenses','workTools'].some(key=>JSON.stringify(old[key])!==JSON.stringify(current[key]));
+  } catch {return true;}
 }
 function displayModel() {
   return planningModel(ledger,sundayHistory(ledger.settings).at(-1),today(),valuationLedger(ledger));
@@ -3192,7 +3190,7 @@ function settings() {
     sectionDisclosure('gen1','Gen 1 import and review',host=>host.append(h('div',{class:'ng-settings-actions'},
       actionButton('Restore Gen 1 data','import',chooseLegacyBackup),
       ledger.legacy?actionButton('Review imported Gen 1 data','migration',reviewImportedExpenses):null,
-      legacyChanges().changed?actionButton('Review legacy changes','migration',()=>run(async()=>{
+      legacyChanges()?actionButton('Review legacy changes','migration',()=>run(async()=>{
         renderMigrationPreview(await migrationPreview(localStorage));
       })):null)),'migration'),
     sectionDisclosure('transfer','Advanced transfer',host=>host.append(aiImportAction()),'transfer'),
@@ -3827,7 +3825,6 @@ function render() {
     item.setAttribute('aria-label',label);
   }
   renderedModel=displayModel();
-  root.querySelector('#ng-legacy-warning').hidden=!legacyChanges().changed;
   const migrationChoice=root.querySelector('#ng-migration-choice');
   const oldCloud=localStorage.getItem('firebase_config')!==null&&!ledger.revision;
   migrationChoice.hidden=!migrationRequired&&!oldCloud;
@@ -5374,9 +5371,7 @@ async function start() {
       currencyButton,themeButton)),
     h('header',{class:'ng-page-header'},h('div',{class:'folio-page-heading'},h('p',{class:'folio-label folio-section-label'}),
       h('h1',{id:'ng-page-title',tabindex:'-1'},tr('Vienna exchange')))),status,
-    undoAction,h('aside',{id:'ng-legacy-warning',class:'ng-warning',hidden:true},
-      'Legacy records changed. Review them in Settings to keep both workspaces reconciled.',
-      button(tr('Review data'),()=>navigate('Settings'))),
+    undoAction,
     h('aside',{id:'ng-migration-choice',class:'ng-warning',hidden:true},
       h('p',{},tr('Workie found records from an earlier version. Review these records or choose a Gen 1 backup. Synced records from other devices do not load automatically.')),
       actionButton('Restore Gen 1 data','import',chooseLegacyBackup)),content);
@@ -5440,8 +5435,8 @@ async function start() {
   ledger=await readLedger();
   migrationRequired=!ledger&&localStorage.getItem('tutoring_data')!==null;
   window.addEventListener('storage',event=>{
-    if(event.key==='tutoring_data'&&ledger&&!root.hidden&&!dialog.open) {
-      if(!ledger.revision) migrationRequired=event.newValue!==null;
+    if(event.key==='tutoring_data'&&ledger&&!ledger.revision&&!root.hidden&&!dialog.open) {
+      migrationRequired=event.newValue!==null;
       render();
     }
   });

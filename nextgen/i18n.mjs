@@ -692,7 +692,7 @@ export const translations={
   'Appearance':'外觀','Light':'淺色','Dark':'深色','Display currency':'顯示貨幣','Switch currency':'切換顯示貨幣','Switch light and dark appearance':'切換淺色與深色外觀','Offline storage':'離線儲存','Revisit onboarding':'重看使用導覽','Departure date':'出發日期','Language':'介面語言',
   'Backups & handoff':'備份與裝置轉移','Export complete backup':'匯出完整備份','Export records as CSV':'匯出 CSV 記錄','Import backup':'匯入備份','Import verified backup':'匯入已驗證備份','Export original legacy source':'匯出原始舊版資料','Restore points':'還原點',
   'Exchange rates':'匯率','Migration records':'遷移記錄','Review legacy changes':'核對舊版變更','Open legacy workspace':'開啟舊版工作區','Change history':'變更記錄','Personalise Overview':'自訂總覽','Move up':'向上移','Move down':'向下移',
-  'Review backup restoration':'核對備份還原','Confirm restoration':'確認還原','Confirm merge':'確認合併','Review data':'核對資料',
+  'Review backup restoration':'核對備份還原','Confirm restoration':'確認還原','Confirm merge':'確認合併',
   'Copy Chatbot Instructions':'複製聊天機械人指示','Copy selected records':'複製所選記錄','Copy selected':'複製所選資料','Paste changes':'貼上變更','Preview changes':'預覽變更','Confirm and apply':'確認並套用',
   'Your exchange workspace':'你的交換工作區','Review your migration':'核對資料遷移','Confirm migration':'確認遷移','Back to legacy workspace':'返回舊版工作區','Continue in Workie NextGen':'繼續使用 Workie NextGen','Return to NextGen':'返回 NextGen',
   'Active scenario':'使用中的方案','Subcategory to rename':'要改名的子分類','New subcategory name':'新子分類名稱','Rename subcategory':'重新命名子分類','Housing comparison':'住宿比較','Option':'選項','Lease rent':'租期租金','Refundable deposit':'可退按金','Cash required':'所需資金',

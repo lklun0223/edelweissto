@@ -1,4 +1,4 @@
-const CACHE = 'workie-nextgen-shell-579d6a23b358edb6';
+const CACHE = 'workie-nextgen-shell-dd9f93f7d835a604';
 const SHELL_PATHS = [
   "index.html",
   "manifest.json",
