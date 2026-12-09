@@ -39,11 +39,8 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   background:var(--product-paper);
   color:var(--product-ink);
 }
-.ng-active:has(#nextgen-workspace) .app-shell { max-width:var(--product-max); padding-inline:clamp(1rem,4vw,2.8rem); }
-#nextgen-workspace[data-route="Budget"] { --product-reading-width:78rem; }
-#nextgen-workspace[data-route="Settings"] { --product-reading-width:67rem; }
-#nextgen-workspace:is([data-route="Budget"],[data-route="Settings"]) > :is(#ng-content,.ng-page-header) {
-  inline-size:100%; max-inline-size:var(--product-reading-width); margin-inline:auto;
+.ng-active:has(.ng-workspace-shell) .app-shell {
+  max-width:var(--product-max); padding-inline:clamp(1rem,4vw,2.8rem);
 }
 #nextgen-workspace[data-folio="true"], #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
   --folio-ink:var(--product-ink);
@@ -73,35 +70,30 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .ng-active #ng-mobile-navigation .ng-button { color:var(--product-muted); }
 .ng-active #ng-mobile-navigation .ng-button[aria-current="page"] { color:var(--product-action); }
 #nextgen-workspace[data-folio="true"] .ng-masthead {
-  margin-bottom:clamp(1.2rem,3.4vw,2.7rem); border:0; padding-bottom:.2rem;
+  margin-block-end:clamp(var(--ng-space-3),2vw,var(--ng-space-5));
+  border:0; padding-block-end:var(--ng-space-1);
 }
 #nextgen-workspace .ng-header-tools { box-shadow:none; }
 .ng-active #nextgen-workspace .ng-masthead .folio-wordmark {
   font-size:2.28rem; color:var(--product-ink); letter-spacing:-.058em;
 }
-#nextgen-workspace[data-folio="true"] .folio-section-label { color:var(--product-action); letter-spacing:.09em; }
-#nextgen-workspace[data-folio="true"] #ng-page-title { font-size:clamp(2.7rem,4.55vw,4.55rem); letter-spacing:-.046em; }
+#nextgen-workspace[data-folio="true"] .ng-page-header {
+  display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center;
+  gap:var(--ng-space-3) var(--ng-space-5); padding:0 0 var(--ng-space-4);
+}
+.ng-page-leading,.ng-page-actions { display:flex; align-items:center; flex-wrap:wrap; gap:var(--ng-space-4); min-width:0; }
+.ng-page-actions { justify-content:flex-end; margin-inline-start:auto; }
+.ng-page-local:empty,.ng-page-actions:empty { display:none; }
+#nextgen-workspace[data-folio="true"] #ng-page-title {
+  font:720 clamp(1.9rem,4vw,3.15rem)/1.08 var(--ui-font);letter-spacing:-.048em;margin:0;
+}
 #nextgen-workspace[data-folio="true"] .ng-button { border-radius:11px; }
 #nextgen-workspace[data-folio="true"] .ng-button.primary { font-weight:700; }
 #nextgen-workspace[data-folio="true"] .ng-button:focus-visible,
 #nextgen-workspace :is(.ng-trip-row,.ng-period-point,.v3-chart-category):focus-visible {
   outline:2px solid var(--product-action); outline-offset:2px;
 }
-.v3-overview { grid-template-columns:minmax(0,.78fr) minmax(0,1.22fr); gap:clamp(1.1rem,3vw,2.4rem); padding-block:.6rem; }
-.v3-balance {
-  padding:clamp(.95rem,2.3vw,1.65rem); border-radius:19px;
-  background:linear-gradient(141deg,var(--product-glow),var(--product-surface) 83%);
-  border:1px solid var(--product-line); box-shadow:var(--product-shadow);
-}
-#nextgen-workspace .v3-balance h2 { color:var(--product-muted); font-size:.79rem; }
-.v3-balance .folio-balance-amount {
-  font-size:clamp(2.65rem,4.15vw,4.28rem); color:var(--product-ink); margin:.45rem 0 .5rem;
-}
-.v3-balance .folio-currency,.v3-balance .folio-balance-date { color:var(--product-muted); }
-.v3-overview .ng-metrics { border:0; padding:.5rem 0 0; gap:.65rem; margin:.68rem 0 0; }
-.v3-overview .ng-metrics dt,.ng-plan-summary dt { color:var(--product-muted); }
-.v3-overview .ng-metrics dd { color:var(--product-ink); }
-.ng-home-actions { gap:.48rem; margin:.95rem 0 .4rem; }
+.ng-plan-summary dt { color:var(--product-muted); }
 .v3-instrument,:root.dark .v3-instrument {
   --v3-chart-ink:var(--product-ink);
   --v3-chart-muted:var(--product-muted);
@@ -122,9 +114,11 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .v3-chart-link { border-color:var(--product-muted); opacity:.65; }
 .v3-chart-covered { background:linear-gradient(148deg,#9697da,#6268b8 70%,#535aa5); box-shadow:0 1px 0 #f6f5ff55 inset; }
 .v3-chart-expected { background:repeating-linear-gradient(135deg,#78502c 0 1px,transparent 1px 5px),#edc99d; }
+.v3-chart-paid { background:linear-gradient(145deg,#4a957c,#2d755f); }
 .v3-chart-legend i { background:#676cb8; }
 .v3-chart-legend i[data-swatch="1"] { background:repeating-linear-gradient(135deg,#78502c 0 1px,#edc99d 1px 5px); }
 .v3-chart-legend i[data-swatch="2"] { background:var(--product-glow); border-color:var(--product-line); }
+.v3-chart-legend i[data-swatch="3"] { background:#39836b; }
 .v3-chart-caption b,.v3-insight-name>span { color:var(--product-action); }
 .v3-insight { background:var(--product-well); box-shadow:none; }
 .v3-insight-name small { color:var(--product-muted); }
@@ -132,6 +126,138 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   color:var(--product-action); background:var(--product-surface); border-color:var(--product-line);
 }
 .ng-plan-summary { background:var(--product-surface); box-shadow:var(--product-shadow); padding:.95rem 1.05rem; }
+.ng-final-budget-summary,.ng-financial-panel {
+  display:grid; align-content:start; gap:var(--ng-space-3); min-inline-size:0;
+  padding:var(--ng-panel-pad); background:var(--product-surface);
+  border:1px solid var(--product-line); border-radius:var(--ng-panel-radius);
+}
+.ng-trip-costs > .ng-budget-overview,.ng-trips-overview { margin-block-end:var(--ng-panel-gap); }
+.ng-trips-overview { display:grid; align-items:start; gap:var(--ng-panel-gap); }
+#nextgen-workspace .ng-financial-panel h2 {
+  margin:0; font:680 clamp(1rem,2cqi,1.25rem)/1.22 var(--ui-font);
+}
+.ng-expenditure { display:grid; gap:var(--ng-space-3); min-width:0; }
+.ng-expenditure-metrics {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:var(--ng-space-2) var(--ng-space-4); margin:0;
+}
+.ng-expenditure-metrics>div { display:grid; grid-template-rows:subgrid; grid-row:span 2; min-width:0; }
+.ng-expenditure-metrics dt,.ng-capacity-breakdown dt { color:var(--product-muted); font-size:.79rem; line-height:1.25; }
+.ng-expenditure-metrics dd,.ng-capacity-breakdown dd {
+  margin:0; font-size:clamp(.91rem,2.1cqi,1.5rem); font-weight:690; letter-spacing:-.025em;
+  font-variant-numeric:tabular-nums; line-height:1.18;
+}
+.ng-expenditure-amount { display:inline-flex; align-items:baseline; gap:.22em; white-space:nowrap; }
+.ng-expenditure-metrics .ng-money { display:inline; }
+.ng-expenditure-metrics .ng-money-unit,.ng-expenditure-estimate {
+  display:inline; font-size:.7em; font-weight:620; color:var(--product-muted);
+}
+.ng-expenditure-metrics dd:has(.ng-money:is([data-size=long],[data-size=wide])) { font-size:clamp(.86rem,1.55cqi,1.15rem); }
+.ng-expenditure-track { height:.32rem; border-radius:999px; overflow:hidden; background:var(--product-well); }
+.ng-expenditure-track span { display:block; height:100%; border-radius:inherit; background:#39836b; }
+.ng-budget-command { margin:0; }
+.ng-terminal-layout {
+  --terminal-section-pad:clamp(.9rem,2cqi,1.55rem);
+  --terminal-heading-size:clamp(1.5rem,2.05vw,2.25rem);
+  display:grid; grid-template-columns:minmax(0,1fr); gap:var(--ng-panel-gap); align-items:start;
+}
+.ng-terminal-left { display:contents; }
+.ng-terminal-layout .ng-home-milestones { order:2; }
+.ng-terminal-board {
+  --terminal-top:color-mix(in srgb,var(--product-well) 82%,var(--product-surface));
+  --terminal-bottom:color-mix(in srgb,var(--product-glow) 88%,var(--product-paper));
+  --terminal-seam:color-mix(in srgb,var(--product-muted) 18%,var(--product-line));
+  container:terminal-board / inline-size;
+  min-width:0; border:1px solid var(--product-line); border-radius:12px;
+  background:var(--product-surface); padding:var(--terminal-section-pad);
+}
+.ng-terminal-heading {
+  display:flex; justify-content:space-between; align-items:baseline; gap:var(--ng-space-2);
+  padding-block:.06rem .76rem; border-bottom:1px solid var(--product-line);
+}
+#nextgen-workspace .ng-terminal-layout :is(.ng-terminal-heading h2,.v3-instrument-head h2) {
+  margin:0; font-family:var(--ng-display); font-size:var(--terminal-heading-size); letter-spacing:-.035em; line-height:1.04;
+}
+.ng-terminal-currency {
+  color:var(--product-muted); font:650 .83rem/1.2 var(--ui-font);
+  letter-spacing:.09em; font-variant-numeric:tabular-nums;
+}
+.ng-terminal-metric {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center;
+  column-gap:var(--ng-space-3); margin:0; padding:.47rem 0; min-height:2.65rem;
+}
+.ng-terminal-metric dt { color:var(--product-ink); font:560 clamp(.85rem,3.7cqi,1rem)/1.28 var(--ui-font); }
+.ng-terminal-metric dd {
+  margin:0; text-align:end;
+  font:670 clamp(.94rem,calc(59cqi / var(--terminal-characters)),1.62rem)/1.15 var(--ui-font);
+}
+.ng-terminal-metric:is([data-finance-metric=cash],[data-finance-metric=expected],[data-finance-metric=projected]) dt { font-weight:690; }
+.ng-terminal-metric[data-finance-metric=expected] { border-top:1px dotted var(--product-line); }
+.ng-terminal-metric [data-negative=true] { color:var(--product-danger); }
+.ng-terminal-board .ng-flip-digit {
+  inline-size:.72em; margin-inline-start:.045em; block-size:1.26em;
+  border-radius:.13em;
+  background:linear-gradient(var(--terminal-top) 50%,var(--terminal-bottom) 50%);
+  box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--product-line) 62%,transparent);
+}
+.ng-terminal-board .ng-flip-digit::after {
+  content:""; position:absolute; inset:50% 0 auto; z-index:1; pointer-events:none;
+  border-block-start:1px solid var(--terminal-seam); opacity:.78;
+}
+.ng-terminal-board .ng-flip-top { background:var(--terminal-top); }
+.ng-terminal-board .ng-flip-bottom { background:var(--terminal-bottom); }
+.ng-terminal-board .ng-flip-literal[data-flip-type=group] { margin-inline:.012em; }
+.ng-terminal-board .ng-flip-literal[data-flip-type=decimal] { margin-inline:.03em; }
+.ng-terminal-board .ng-flip-literal:is([data-flip-type=minusSign],[data-flip-type=plusSign]) { margin-inline-end:.08em; }
+.ng-terminal-support {
+  display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:0 .45rem;
+  margin-block:-.15rem .15rem; color:var(--product-muted); font-size:.79rem; min-width:0;
+}
+.ng-terminal-cash .ng-terminal-support { flex-wrap:nowrap; }
+.ng-terminal-confirmation { display:grid; min-width:0; }
+.ng-terminal-confirmation [data-sunday-pending] { color:var(--product-danger); }
+#nextgen-workspace .ng-terminal-board .ng-terminal-shortcut {
+  display:inline-flex; flex:none; margin-inline-start:auto; min-height:44px; padding:.3rem .35rem; font-size:.8rem;
+  width:auto; border:1px solid transparent; background:none; color:var(--product-action); box-shadow:none; border-radius:8px;
+}
+#nextgen-workspace .ng-terminal-board .ng-terminal-shortcut:hover {
+  border-color:var(--product-line); background:var(--product-well);
+}
+.ng-terminal-board :is(.ng-warning,.ng-budget-dependency) { margin-top:var(--ng-space-3); }
+.ng-terminal-layout .v3-instrument { padding:var(--terminal-section-pad); border-radius:12px; box-shadow:none; }
+.ng-terminal-layout .v3-instrument-target strong { color:var(--product-ink); max-width:18ch; }
+.ng-terminal-layout .v3-instrument-target .ng-flip-number { font-size:.93em; }
+@container workie-content (min-width:51rem) {
+  .ng-terminal-layout { grid-template-columns:minmax(0,44fr) minmax(0,56fr); }
+  .ng-terminal-left { display:grid; gap:var(--ng-panel-gap); min-width:0; align-content:start; }
+  .ng-terminal-board>.ng-segment-control { display:none; }
+  .ng-terminal-group+.ng-terminal-group { border-top:1px solid var(--product-line); padding-top:.35rem; }
+  .ng-terminal-group+.ng-terminal-group,
+  .ng-terminal-group[data-terminal-page="0"] { padding-bottom:.3rem; }
+}
+@container workie-content (width < 51rem) {
+  .ng-terminal-group:not([data-current]) { display:none; }
+  .ng-terminal-groups { padding-block-start:.4rem; }
+  .ng-terminal-board>.ng-segment-control { margin-block:.68rem .12rem; }
+  .ng-terminal-board .ng-segment-track { width:100%; }
+}
+.ng-financial-panel .ng-caption,.ng-expenditure .ng-caption { margin:0; }
+.ng-capacity-breakdown {
+  margin:0; display:grid; gap:var(--ng-space-2);
+}
+.ng-capacity-breakdown>div {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:baseline;
+  column-gap:var(--ng-space-3); padding-block-start:var(--ng-space-2);
+  border-block-start:1px solid var(--product-line);
+}
+.ng-capacity-breakdown dd { text-align:end; font-size:clamp(.92rem,1.7cqi,1.17rem); }
+.ng-capacity-breakdown small { grid-column:1/-1; color:var(--product-muted); font-size:.71rem; margin-block-start:.18rem; }
+.ng-capacity-breakdown [data-shortfall=true] { color:var(--product-danger); }
+@container workie-content (min-width:51rem) {
+  .ng-budget-command { justify-content:end; }
+  .ng-financial-panel .ng-expenditure-metrics { column-gap:var(--ng-space-3); }
+  .ng-financial-panel .ng-expenditure-metrics dd { font-size:clamp(.98rem,1.65cqi,1.35rem); }
+}
 .ng-final-category { background:var(--product-surface); border:0; border-radius:13px; padding-inline:.85rem; }
 .ng-final-category>summary { padding:.15rem .2rem; }
 .ng-final-category>summary b {
@@ -155,14 +281,16 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   .ng-active #ng-mobile-navigation { --v3-tab-width:clamp(3.35rem,17.7vw,5.5rem); }
   #ng-mobile-navigation .ng-nav-label { overflow:visible; white-space:normal; font-size:.63rem; line-height:1.02; }
   .ng-active #nextgen-workspace .ng-masthead .folio-wordmark { font-size:2.08rem; }
-  #nextgen-workspace[data-folio="true"] .ng-masthead { margin-bottom:.9rem; }
-  .v3-overview { grid-template-columns:1fr; gap:.77rem; padding-top:.25rem; }
-  .v3-balance { padding:.75rem .86rem; }
-  .v3-overview .ng-metrics { margin-top:.38rem; padding:0 .16rem; }
-  .ng-home-actions { margin:.68rem 0 .17rem; }
+  .ng-page-leading,.ng-page-actions { gap:var(--ng-space-2); }
+  .ng-page-actions { margin-inline-start:0; }
   .v3-instrument,:root.dark .v3-instrument { --v3-plot-height:7.7rem; padding:.8rem; }
   .ng-plan-summary { grid-template-columns:repeat(2,minmax(0,1fr)); }
   .ng-plan-summary dd { font-size:.98rem; }
   .ng-final-budget-summary .ng-actions { display:grid; grid-template-columns:1.2fr 1fr 1fr; }
   #nextgen-workspace .ng-final-budget-summary .ng-actions>.ng-button { min-width:0; padding-inline:.35rem; font-size:.76rem; }
+}
+@container workie-content (width < 31rem) {
+  .ng-expenditure-metrics { grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:var(--ng-space-3); }
+  .ng-expenditure-metrics > div:first-child { grid-column:1/-1; }
+  .ng-expenditure-metrics > div:first-child dd { font-size:1.25rem; }
 }

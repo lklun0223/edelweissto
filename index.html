@@ -3,8 +3,10 @@
 <html class="light" lang="zh-HK">
 <head>
 <meta charset="utf-8"/>
-<meta name="theme-color" content="#f7f1e7">
-<meta name="workie-build" content="2026.12.02-experience.6.2">
+<meta name="theme-color" content="#f1f3f9">
+<style>html.ng-boot :is(.view-section,#desktop-sidebar,#mobile-nav,#dynamic-island){display:none!important}html.ng-boot body{background:#f1f3f9}html.ng-boot.dark body{background:#12131c}</style>
+<meta name="workie-build" content="2026.12.09-terminal.p4-production.1">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.frankfurter.dev https://photon.komoot.io https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://workie-gen-2-8e549.firebaseapp.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://workie-gen-2-8e549.firebaseapp.com;">
 <script>
 (function(){
  const root=document.documentElement;
@@ -12,8 +14,8 @@
  try{const saved=JSON.parse(localStorage.getItem('tutoring_data')||'null');if(typeof saved?.isDarkMode==='boolean')dark=saved.isDarkMode;}catch(_){}
  try{const theme=localStorage.getItem('workie_nextgen_theme');if(theme)dark=theme==='dark';}catch(_){}
  try{if(localStorage.getItem('workie_nextgen_active')==='true'||localStorage.getItem('workie_nextgen_theme'))root.classList.add('ng-boot');}catch(_){}
- root.classList.toggle('dark',dark);root.classList.toggle('light',!dark);root.classList.add('workie-loading');root.style.colorScheme=dark?'dark':'light';window.workieBootDark=dark;
- document.querySelector('meta[name="theme-color"]').content=dark?'#1b171e':'#f7f1e7';
+ root.classList.toggle('dark',dark);root.classList.toggle('light',!dark);root.classList.add('workie-loading','ng-boot');root.style.colorScheme=dark?'dark':'light';window.workieBootDark=dark;
+ document.querySelector('meta[name="theme-color"]').content=dark?'#12131c':'#f1f3f9';
  window.finishWorkieBoot=function(failed=false){
   if(root.dataset.workieReady)return;
   root.dataset.workieReady=failed?'limited':'true';root.classList.remove('workie-loading');
@@ -26,8 +28,8 @@
 })();
 </script>
 <style id="workie-startup">
-html{background:#f7f1e7;color:#30242b;color-scheme:light}
-html.dark{background:#1b171e;color:#f7edf1;color-scheme:dark}
+html{background:#f1f3f9;color:#20263b;color-scheme:light}
+html.dark{background:#12131c;color:#f2f3f8;color-scheme:dark}
 html:not(.workie-interactive) *,html:not(.workie-interactive) *::before,html:not(.workie-interactive) *::after{transition:none;animation:none}
 html.workie-loading .view-section{display:none}
 html.workie-loading .brand-row button{visibility:hidden}
@@ -41,7 +43,7 @@ html.workie-loading .brand-row button{visibility:hidden}
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
 <link rel="apple-touch-icon" href="icon-192.png">
 <meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
-<title>Workie · Vienna Exchange</title>
+<title>Workie</title>
 <!-- Local runtime dependencies. See nextgen/THIRD-PARTY.md. -->
 <script src="./nextgen/tailwind-3.4.17.js"></script>
 <script src="./nextgen/chart-4.4.9.js"></script>
@@ -1652,9 +1654,12 @@ details[open]>summary>.ui-chevron-down{rotate:-90deg}
 <link rel="stylesheet" href="./nextgen/folio.css">
 <link rel="stylesheet" href="./nextgen/presentation.css">
 <link rel="stylesheet" href="./nextgen/product.css">
+<link rel="stylesheet" href="./nextgen/p4-preview.css">
+<link rel="stylesheet" href="./nextgen/terminal-editors.css">
 <link rel="stylesheet" href="./nextgen/refinement.css">
 <link rel="stylesheet" href="./nextgen/interaction.css">
 <link rel="stylesheet" href="./nextgen/weekly-settlement.css">
+<link rel="stylesheet" href="./nextgen/identity.css">
 <script type="module" src="./nextgen/workspace.mjs"></script>
 <script type="module" src="./nextgen/legacy-vault.mjs"></script>
 </head>

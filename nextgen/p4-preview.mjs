@@ -1,0 +1,830 @@
+import {persistedItinerary,mappedStages} from './itinerary.mjs';
+import {missingLocations,locationKey,locationResult,resolveLocation,chooseLocation} from './locations.mjs';
+import {displayMoney,displayPayment,displayMode} from './currency-display.mjs';
+import {itineraryForm,readItineraryForm} from './itinerary-editor.mjs';
+import {prepareBatch} from './ledger.mjs';
+import {morphSurface} from './live-motion.mjs';
+import {CATEGORIES} from './coverage.mjs';
+import {difference, expenditureSummary, planPosition, sumKnown, travelFunding, tripSpending} from './product-finance.mjs';
+import {paymentValue, weeklyBalanceEffect, today} from './ledger.mjs';
+import {mountMap} from './p4-map/map.js';
+import {duration,localTime,modeLabels,places,schedule,stageName} from './p4-map/model.js';
+import {flipNumber} from './flip-number.mjs';
+import {move,permitsMotion,slideMotion,stopMotion} from './interaction.mjs';
+
+const glyphs={
+  Food:'M5 3v7m3-7v7M3 3v7c0 3 7 3 7 0M6.5 12v9M17 3v18m0-18c5 3 5 9 0 9',Leisure:'M3 6h18v4a2 2 0 0 0 0 4v4H3v-4a2 2 0 0 0 0-4zM15 6v12',Plus:'M12 5v14m-7-7h14',Pencil:'m4 16-1 5 5-1L20 8l-4-4zM13 7l4 4',
+  ArrowLeft:'m12 5-7 7 7 7M5 12h14',ChevronRight:'m9 6 6 6-6 6',
+  Filter:'M3 5h18M6 12h12M9 19h6',
+  Chevrons:'m9 9 3-3 3 3m-6 6 3 3 3-3',List:'M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01',
+  Payment:'M3 6h18v12H3zM3 10h18M6 15h4',Note:'M5 3h14v14l-4 4H5zM8 8h8m-8 4h8',
+  Play:'m8 5 12 7-12 7z',Flight:'m2 16 8-4V4l2-2 2 2v8l8 4v2l-8-2v4l2 1v1l-4-1-4 1v-1l2-1v-4l-8 2z',
+  Train:'M5 5c0-2 2-3 7-3s7 1 7 3v11c0 2-2 3-7 3s-7-1-7-3zM5 11h14M9 19l-2 3m8-3 2 3',
+  Coach:'M4 7c0-3 2-4 8-4s8 1 8 4v12H4zM4 12h16M6 19v2m12-2v2',
+  Stay:'M3 11h18 M3 17V7m18 10V9m-14 2V8h4v3m2 0V8h4v3',
+  Map:'m3 6 6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15m6-12v15',
+};
+const icon=name=>'<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="true"><path d="'+glyphs[name]+
+  '" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+const modeIcon=stage=>icon(({flight:'Flight',train:'Train',bus:'Coach',stay:'Stay'})[stage.mode]??'Map');
+const categories=Object.fromEntries(CATEGORIES.map(({id,name})=>[id,name]));
+const statusNames={DRAFT:'Draft',PLANNED:'Planned',CONFIRMED:'Reserved',CANCELLED:'Cancelled',COMPLETED:'Completed'};
+const state={
+  Budget:{selection:'flight',filter:'all',sort:'category',opened:false,payments:false,notes:false},
+  Trips:{selection:'poland',filter:'all',sort:'date-asc',opened:false,payments:false,notes:false},
+};
+const pendingLists=new Map();
+export function retainStageZeroDetail(view){if(state[view])state[view].opened=true;}
+export function selectStageZeroStage(trip,id){selectStageZeroTrip(trip);stageSelection[trip]=id.startsWith('sample-itinerary:')?id.split(':').at(-1):id;}
+export function selectStageZeroTrip(id) {
+  state.Trips.selection=id;
+  state.Trips.opened=true;
+}
+const stageSelection={poland:'gdn',danube:'brz',brno:'city'};
+const filtersBudget={all:'All categories',...categories};
+const filtersTrips={all:'All trips',PLANNED:'Planned',CONFIRMED:'Reserved',CANCELLED:'Cancelled'};
+const sortsBudget={category:'By category','cost-desc':'Highest planned cost','name-asc':'Name A–Z'};
+const sortsTrips={'date-asc':'Date · earliest','date-desc':'Date · latest','cost-asc':'Cost · lowest','cost-desc':'Cost · highest'};
+const numberFormat=new Intl.NumberFormat('en-HK',{minimumFractionDigits:2,maximumFractionDigits:2});
+const currencyCodes=new Set(Intl.supportedValuesOf('currency'));
+const fmt=(value,currency='HKD')=>value==null?'—':currency+' '+numberFormat.format(value/100).replace(/^-/,'−');
+const moneyText=(ledger,value,currency,hkd,approx=true)=>{const v=displayMoney(ledger,value,currency,{hkd,approx});return (v.approx?'≈ ':'')+fmt(v.cents,v.currency)+(v.missing?' · Rate needed':'');};
+const paymentText=(ledger,row)=>{const v=displayPayment(ledger,row);return (v.approx?'≈ ':'')+fmt(v.cents,v.currency)+(v.missing?' · Dated rate needed':'');};
+const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const dateValue=value=>value&&new Date(value+'T12:00:00Z');
+const prettyDate=value=>dateValue(value)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+  .format(dateValue(value)):'Date pending';
+const dateRange=(start,end)=>{
+  if(!start)return 'Dates pending';
+  if(!end||start===end)return prettyDate(start);
+  if(start.slice(0,7)===end.slice(0,7))return Number(start.slice(-2))+'–'+prettyDate(end);
+  return prettyDate(start).replace(' '+end.slice(0,4),'')+' – '+prettyDate(end);
+};
+const button=(label,action,symbol='',kind='',attributes='')=>'<button type="button" class="p4-btn '+kind+'" data-act="'+action+'" '+attributes+'>'+
+  (symbol?icon(symbol):'')+label+'</button>';
+const options=(choices,selected)=>Object.entries(choices).map(([value,label])=>'<option value="'+value+'"'+
+  (selected===value?' selected':'')+'>'+label+'</option>').join('');
+const narrow=()=>matchMedia('(max-width: 880px)').matches;
+const prefersReduced=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+const negative=value=>value<0?' data-negative':'';
+const approxText=approx=>approx?'≈ ':'';
+let mountedMap=null;
+let working=null,rebasePresentationLedger=null;
+export function rebaseStageZeroPresentation(next){rebasePresentationLedger?.(next);}
+export function leaveStageZero(){
+ const form=document.querySelector('.p4-record-form,.p4-edit-stage,.p4-itinerary-form');
+ if(form?.querySelector('[type=submit]:disabled'))return false;
+ if(form?.dataset.dirty==='true'&&!confirm('Discard unsaved changes?'))return false;
+ working=null;return true;
+}
+let boardNumbers=new Map();
+export function clearStageZero(){
+  mountedMap?.destroy();
+  mountedMap=null;
+}
+
+function payState(value){
+  if(!value||value.paidNative===null||value.unlinkedPaid)return 'Needs review';
+  if(value.complete&&value.paidNative<value.required)return 'Partly paid';
+  if(value.paidNative===0)return 'Unpaid';
+  return value.paidNative>=value.required?'Paid':'Partly paid';
+}
+function pill(text,display=text){
+  const theme=['Paid','Reserved','Booked','Completed'].includes(text)?'positive':
+    ['Partly paid','Estimated','Needs review'].includes(text)?'warning':'neutral';
+  return '<span class="p4-pill" data-tone="'+theme+'">'+esc(display)+'</span>';
+}
+function board(model,ledger,isTrip,empty){
+  const trips=ledger.records.filter(row=>row.entity==='trip');
+  const plan=planPosition(model);
+  const capacity=travelFunding(model,trips);
+  const obligations=isTrip?capacity.tripObligations:plan.obligations;
+  const paid=isTrip?tripSpending(ledger,obligations,new Set(trips.filter(t=>t.data.status!=='CANCELLED').map(t=>t.id)),today()):
+    {paid:sumKnown(obligations.map(value=>value.paid)),reference:obligations.some(value=>value.paymentIds.some(id=>
+      ledger.records.some(row=>row.id===id&&row.data.currency!=='HKD'&&row.data.settlement_hkd==null)))};
+  const outstandingReference=obligations.some(row=>row.currency!=='HKD'&&row.cents>0);
+  const totals=expenditureSummary(paid.paid,isTrip?capacity.tripsOutstanding:plan.total);
+  const available=isTrip?capacity.expected:model.expected;
+  const balance=isTrip?capacity.expectedAfter:plan.expectedPosition;
+  const valuePanel=(list,name,summary)=>'<section class="p4-board-side"><header><h2>'+name+'</h2>'+summary+'</header><dl>'+
+    list.map(([key,label,value,reference])=>'<div><dt>'+label+'</dt><dd'+negative(value)+'>'+
+      (empty||value==null?'<span class="workie-amount-placeholder" aria-label="'+(empty?'No saved amount':'Amount unavailable')+'"></span>':
+        '<span class="p4-money" data-board-number="'+key+'" data-cents="'+value+'">'+approxText(reference)+
+        esc(fmt(value).replace(/^HKD /,''))+'</span>')+'</dd></div>').join('')+'</dl></section>';
+  const income=valuePanel([
+    ['total','Estimated total cost',totals.total,paid.reference||outstandingReference],
+    ['paid','Paid so far',totals.paid,paid.reference],
+    ['outstanding','Still to pay',totals.outstanding,outstandingReference],
+  ],'Expenditure','<span>HKD</span>');
+  const allocation=valuePanel([
+    ['before',isTrip?'After Budget':'Before Budget',available,false],
+    ['deduct',isTrip?'Trips still to pay':'Budget still to pay',totals.outstanding===null?null:-totals.outstanding,outstandingReference],
+    ['after',isTrip?'After Budget & Trips':'After Budget',balance,outstandingReference],
+  ],'Funding position','<span>HKD</span>');
+  const ratio=totals.total>0&&totals.paid!==null?Math.min(1,Math.max(0,totals.paid/totals.total)):null;
+  const boardState=empty?'empty':totals.total===null||balance===null||available===null?'partial':'complete';
+  return '<section class="p4-board" data-state="'+boardState+'" aria-label="Financial board">'+income+allocation+
+    (empty||ratio===null?'':'<div class="p4-board-meter" role="img" aria-label="Paid portion of estimated total cost"><i style="--paid:'+ratio*100+'%"></i></div>')+'</section>';
+}
+function attachBoardMotion(root,route){
+  for(const node of root.querySelectorAll('[data-board-number]')){
+    if(node.dataset.cents==='')continue;
+    const key=route+':'+node.dataset.boardNumber;
+    const value=Number(node.dataset.cents);
+    const prior=boardNumbers.get(key);
+    boardNumbers.set(key,value);
+    if(prior===undefined||prior===value||prefersReduced())continue;
+    const format=new Intl.NumberFormat('en-HK',{style:'currency',currency:'HKD',currencyDisplay:'code'});
+    const component=flipNumber(format.formatToParts(prior/100),{currencyContext:true,live:true});
+    node.replaceChildren(node.textContent.startsWith('≈')?'≈ ':'',component.element);
+    component.set(format.formatToParts(value/100));
+  }
+}
+function lineItem(record,amount,subtitle,status,second){
+  return '<button type="button" class="p4-row" data-record="'+esc(record.id)+'"><span class="p4-row-meta">'+
+    '<strong>'+esc(record.data.description)+'</strong>'+(subtitle?'<span>'+esc(subtitle)+'</span>':'')+pill(status)+
+    '</span><span class="p4-row-values"><b>'+esc(amount)+'</b>'+(second?'<span>'+esc(second)+'</span>':'')+'</span>'+
+    '<span class="p4-row-arrow">'+icon('ChevronRight')+'</span></button>';
+}
+const expenseExpansion=new Map();
+const categorySymbols={TRANSPORT:'Train',HOUSING:'Stay',FOOD:'Food',LEISURE:'Leisure',OTHERS:'Note'};
+function groupSubtotal(rows,indexed,ledger){
+  const native=new Map();
+  for(const row of rows){const item=indexed.get(row.id);if(!item)continue;
+    const values=native.get(item.currency)??[];values.push(item.required);native.set(item.currency,values);}
+  const parts=[...native].map(([currency,values])=>esc(fmt(sumKnown(values),currency)));
+  const converted=sumKnown(rows.map(row=>indexed.get(row.id)?.planned??null));
+  if(displayMode(ledger)==='HKD'){if(converted!==null)return (native.size===1&&native.has('HKD')?'':'≈ ')+esc(fmt(converted));parts.push('<span aria-label="Conversion needs a rate">Rate needed</span>');}
+  return parts.join('<span class="p4-subtotal-separator"> · </span>');
+}
+function expenseGroups(records,indexed,{ledger,scope,renderRow,sort='category'}){
+  if(!records.length)return '';
+  const groups=[...CATEGORIES,{id:'UNCLASSIFIED',name:'Unclassified'}].map(category=>({...category,
+    rows:records.filter(row=>(categories[row.data.category]?row.data.category:'UNCLASSIFIED')===category.id)})).filter(group=>group.rows.length);
+  if(sort==='cost-desc')groups.sort((a,b)=>{
+    const av=sumKnown(a.rows.map(row=>indexed.get(row.id)?.planned??null)),bv=sumKnown(b.rows.map(row=>indexed.get(row.id)?.planned??null));
+    return av===null?bv===null?0:1:bv===null?-1:bv-av;
+  });
+  return (scope==='Budget'?'':'<div class="p4-group-actions">'+button('Expand all','expand-groups','','','data-group-scope="'+esc(scope)+'"')+
+    button('Collapse all','collapse-groups','','','data-group-scope="'+esc(scope)+'"')+'</div>')+groups.map(group=>{
+    const key=scope+':'+group.id,open=expenseExpansion.get(key)!==false;
+    return '<details class="p4-expense-group" data-expense-group="'+esc(key)+'" data-group-scope="'+esc(scope)+'"'+(open?' open':'')+'><summary>'+
+      '<span class="p4-category-icon">'+icon(categorySymbols[group.id]??'Note')+'</span><span class="p4-category-name">'+esc(group.name)+
+      ' <small>'+group.rows.length+'</small></span><span class="p4-category-subtotal" aria-label="Planned subtotal">'+groupSubtotal(group.rows,indexed,ledger)+
+      '</span><span class="p4-category-chevron" aria-hidden="true">⌄</span></summary><div class="p4-category-records">'+group.rows.map(renderRow).join('')+'</div></details>';
+  }).join('');
+}
+function budgetList(records,model,current,ledger){
+  const indexed=new Map(model.obligations.map(value=>[value.id,value]));
+  const filtered=records.filter(row=>current.filter==='all'||row.data.category===current.filter);
+  if(current.sort==='cost-desc')filtered.sort((a,b)=>(indexed.get(b.id)?.planned??-1)-(indexed.get(a.id)?.planned??-1));
+  if(current.sort==='name-asc')filtered.sort((a,b)=>a.data.description.localeCompare(b.data.description));
+  const itemHTML=row=>{
+    const entry=indexed.get(row.id);
+    return lineItem(row,moneyText(ledger,entry.required,entry.currency,entry.planned),current.sort==='category'?'':categories[row.data.category]??'Unclassified',payState(entry),
+      entry.complete?'Closed in plan':entry.remaining>0&&entry.remaining!==entry.required?moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left':'');
+  };
+  if(!filtered.length)return '<p class="p4-empty">No items in this category.</p>';
+  return expenseGroups(filtered,indexed,{ledger,scope:'Budget',renderRow:itemHTML,sort:current.sort});
+}
+function tripValues(ledger,model,trip){
+  const plan=planPosition(model,trip.id);
+  const paid=tripSpending(ledger,plan.obligations,new Set([trip.id]),today());
+  return {...expenditureSummary(paid.paid,plan.total),plan,reference:paid.reference};
+}
+function tripDateLabel(record,tripPlanningExamples={}){
+  const {start_date,end_date}=record.data;
+  const qualifier=tripPlanningExamples[record.id]?.tentativeDate&&start_date?'Possible date · ':'';
+  return qualifier+dateRange(start_date,end_date);
+}
+function tripList(records,model,ledger,current,tripPlanningExamples){
+  const filtered=records.filter(row=>current.filter==='all'||row.data.status===current.filter)
+    .map(row=>[row,tripValues(ledger,model,row)]);
+  const cost=current.sort.startsWith('cost'),sign=current.sort.endsWith('asc')?1:-1;
+  const compare=(left,right)=>left==null?right==null?0:1:right==null?-1:
+    typeof left==='number'?(left-right)*sign:left.localeCompare(right)*sign;
+  filtered.sort(([a,x],[b,y])=>cost?compare(x.total,y.total):compare(a.data.start_date,b.data.start_date));
+  if(!filtered.length)return '<p class="p4-empty">No trips match this filter.</p>';
+  return filtered.map(([row,value])=>{
+    const saved=persistedItinerary(ledger,row),measure=saved&&schedule(saved);
+    return lineItem(row,fmt(value.total),row.data.destination+' · '+tripDateLabel(row,tripPlanningExamples),
+      statusNames[row.data.status]??row.data.status,row.data.status==='CANCELLED'?'Excluded from funding':
+        fmt(value.outstanding)+' left'+(measure&&!measure.untimed?' · '+duration(measure.total):''));
+  }).join('');
+}
+
+function paymentHistory(ledger,entries){
+  const lookup=new Map(ledger.records.map(row=>[row.id,row]));
+  const ids=[...new Set(entries.flatMap(value=>[...value.paymentIds,...value.refundIds]))];
+  const records=ids.map(id=>lookup.get(id)).filter(Boolean).sort((a,b)=>b.data.date.localeCompare(a.data.date));
+  if(!records.length)return '<div class="p4-empty p4-empty-payment">No payments</div>';
+  return '<div class="p4-ledger">'+records.map(record=>{
+    const data=record.data, native=Math.round(data.amount*100)*(data.kind==='REFUND'?-1:1);
+    const value=paymentValue(ledger,record);
+    const foreign=data.currency!=='HKD';
+    const effect=weeklyBalanceEffect(record,lookup)==='BUDGET_ONLY'?'Budget only':data.kind==='REFUND'?'Adds to balance':'Deducts from balance';
+    return '<div class="p4-payment" data-record-id="'+esc(record.id)+'"><div><strong>'+esc(data.description)+'</strong><small>'+prettyDate(data.date)+' · '+effect+'</small>'+
+      (foreign?'<small>'+(data.settlement_hkd==null?(value==null?'No dated valuation':'≈ '+fmt(value)+' historical reference')+
+        ' · Settlement unconfirmed':'Confirmed '+fmt(value))+'</small>':'')+'</div><b>'+paymentText(ledger,record)+'</b>'+button('Edit payment','edit-payment','Pencil','p4-icon-button','aria-label="Edit '+esc(data.description)+'" data-payment="'+esc(record.id)+'"')+'</div>';
+  }).join('')+'</div>';
+}
+function disclosures(ledger,entries,note,current){
+  const count=new Set(entries.flatMap(value=>[...value.paymentIds,...value.refundIds])).size;
+  return '<div class="p4-disclosures"><details data-disclose="payments"'+(current.payments&&count?' open':'')+'><summary>'+icon('Payment')+
+    'Payment history <span>'+count+'</span></summary>'+paymentHistory(ledger,entries)+'</details>'+
+    '<details data-disclose="notes"'+(current.notes?' open':'')+'><summary>'+icon('Note')+
+    'Notes'+(note?'<span class="p4-note-preview">'+esc(note.slice(0,100))+'</span>':button('Add note','note-edit','Plus','p4-note-add'))+
+    '</summary>'+(note?'<p class="p4-note">'+esc(note)+'</p>'+button('Edit note','note-edit','Pencil'):'')+'</details></div>';
+}
+function layoutTitle(record,isTrip,summary,tripPlanningExamples){
+  const data=record.data;
+  const context=isTrip?esc(tripDateLabel(record,tripPlanningExamples)):esc(categories[data.category]??'Budget item');
+  const desc=isTrip?'<div class="p4-record-route"><span>'+icon('Map')+' '+esc(data.destination)+'</span>'+summary+'</div>':
+    '<div class="p4-record-states">'+summary+'</div>';
+  return '<header class="p4-detail-head"><div>'+button(isTrip?'All trips':'All items','back','ArrowLeft','p4-back')+
+    '<p class="p4-eyebrow">'+context+'</p><h2 data-motion-anchor="title" tabindex="-1">'+esc(data.description)+'</h2>'+desc+'</div>'+
+    '<div class="p4-detail-actions">'+button(isTrip?'Edit trip':'Edit item','edit','Pencil')+
+    (!isTrip?button('Record payment','payment','Payment','p4-emphasis'):
+      button('AI import','planning-ai','Note','p4-detail-ai','aria-label="Import from AI"'))+'</div></header>';
+}
+function paidText(ledger,entry){
+ const ids=new Set([...entry.paymentIds,...entry.refundIds]);
+ const rows=ledger.records.filter(row=>ids.has(row.id));
+ if(displayMode(ledger)==='HKD'){
+  if(entry.paid!==null)return (rows.some(row=>row.data.currency!=='HKD'&&row.data.settlement_hkd==null)?'≈ ':'')+fmt(entry.paid);
+ }
+ const buckets=new Map();for(const row of rows){const d=row.data; buckets.set(d.currency,(buckets.get(d.currency)??0)+Math.round(d.amount*100)*(d.kind==='REFUND'?-1:1));}
+ return buckets.size?[...buckets].map(([code,value])=>fmt(value,code)).join(' · ')+(displayMode(ledger)==='HKD'?' · Dated rate needed':''):fmt(0,entry.currency);
+}
+function financialFlow(entry,ledger){
+  const numbers=[entry.original,entry.planned,entry.paid];
+  const comparable=numbers.every(value=>value!==null&&value>=0);
+  const top=comparable?Math.max(...numbers):0;
+  const scaleRows=[
+    ['original','Original plan',entry.originalNative,entry.originalCurrency,entry.original],
+    ['planned','Current estimate',entry.required,entry.currency,entry.planned],
+    ['paid','Recorded payment',entry.paidNative,entry.currency,entry.paid],
+  ];
+  return '<section class="p4-flow" aria-labelledby="p4-flow-title"><header><div><h3 id="p4-flow-title">Financial flow</h3>'+
+    '<p>'+(top?'Shared HKD scale':'Currency valuation needed for comparison')+'</p></div>'+
+    '</header>'+
+    '<div class="p4-flow-rows">'+scaleRows.map(([kind,label,native,currency,converted])=>
+      '<div class="p4-flow-row" data-flow="'+kind+'"><span><i aria-hidden="true"></i>'+label+'</span><div class="p4-flow-track" aria-hidden="true">'+
+      (top?'<i style="--bar:'+100*converted/top+'%"></i>':'')+'</div><div class="p4-flow-value"><b'+(kind==='planned'?' data-motion-anchor="money"':'')+'>'+(kind==='paid'?paidText(ledger,entry):moneyText(ledger,native,currency,converted))+'</b>'+'</div></div>').join('')+'</div>'+
+    '<div class="p4-flow-result"><div><span>Outstanding obligation</span><strong>'+moneyText(ledger,entry.remaining,entry.currency,entry.cents)+'</strong>'+
+    (entry.complete?'<small>The plan is closed. The unpaid portion is no longer an obligation.</small>':'')+'</div>'+
+    (entry.complete&&entry.original!==null&&entry.paid!==null?'<div><span>Difference from original estimate</span><strong>≈ '+
+      fmt(difference(entry.original,entry.paid))+'</strong><small>Reference comparison · settlement may differ</small></div>':'')+'</div></section>';
+}
+function timelineMarkup(sc,selected){
+  const ticks=[];
+  const tickStep=Math.max(60,Math.ceil(sc.total/60/7/6)*360);
+  for(let t=0;t<sc.total;t+=tickStep)if(t===0||sc.total-t>=tickStep*.5)ticks.push(t);
+  ticks.push(sc.total);
+  const estimated=sc.stages.some(row=>!row.cancelled&&row.minutes!==null&&row.timeState!=='Confirmed');
+  const partial=sc.untimed||sc.hasGap||sc.stages.some(row=>!row.cancelled&&(row.start===null||row.end===null));
+  return '<section class="p4-timeline" aria-label="Time Strip"><header><div><h3>Time Strip</h3><p>'+
+    (partial?'Partial schedule · ':'')+(estimated?'Includes estimated hours':'Confirmed elapsed hours')+
+    '</p></div><dl><div><dt>'+(partial?'Timed stages':'Total')+'</dt><dd>'+
+    duration(sc.total)+'</dd></div><div><dt>At destinations</dt><dd>'+duration(sc.stayed)+'</dd></div><div><dt>In transit</dt><dd>'+
+    duration(sc.transit)+'</dd></div></dl></header>'+
+    (sc.total?'<div class="p4-tick" aria-hidden="true">'+ticks.map((t,i)=>'<span style="--tick:'+t/sc.total*100+'%" data-edge="'+
+      (i===0?'start':i===ticks.length-1?'end':'middle')+'">'+duration(t).replace(/^0m$/,'0h')+'</span>').join('')+
+      '</div><div class="p4-strip">'+sc.stages.filter(row=>row.minutes!==null&&!row.cancelled).map(row=>'<button type="button" data-stage="'+row.id+
+      '" aria-label="'+esc(stageName(row)+' · '+duration(row.minutes))+'" data-mode="'+row.mode+'" aria-pressed="'+
+      String(row.id===selected)+'" style="--fraction:'+row.minutes/sc.total+'">'+
+      (row.minutes/sc.total>.14?'<span>'+esc(places[row.to].name)+'</span><b>'+duration(row.minutes)+'</b>':'')+'</button>').join('')+
+      '</div>':'<p class="p4-empty">'+(sc.untimed?'Times pending':'No elapsed hours')+'</p>')+
+    '<div class="p4-time-key"><span><i></i>Stay</span><span><i></i>Transport</span>'+
+    (sc.untimed?'<span>'+sc.untimed+' untimed leg · see itinerary</span>':'')+
+    (sc.hasGap?'<span>Unallocated time excluded</span>':'')+'</div></section>';
+}
+function stageDetails(row,editing=false){
+  if(!row)return '';
+  const stay=row.mode==='stay';
+  const timing=row.minutes===null?'Times pending':row.timeState+' times';
+  return '<div class="p4-stage-title"'+(editing?'':' data-stage-summary')+'><div><p>'+modeIcon(row)+' '+modeLabels[row.mode]+' '+pill(row.status)+'</p><h3>'+esc(stageName(row))+
+    '</h3></div><strong>'+duration(row.minutes)+'</strong></div><p class="p4-timing-state">'+timing+'</p>'+
+    '<dl class="p4-local-times"'+(editing?'':' data-stage-summary')+'><div><dt>'+(stay?'Arrive':'Depart')+'</dt><dd>'+localTime(row.start,row.from,true)+'</dd></div>'+
+    '<div><dt>'+(stay?'Depart':'Arrive')+'</dt><dd>'+localTime(row.end,row.to,true)+'</dd></div></dl>'+
+    (editing?'':'<p class="p4-stage-status-mobile">'+pill(row.status)+' · '+timing+'</p>')+
+    (row.data?'<p class="p4-stage-operational">'+esc([row.data.operator,row.data.service_number].filter(Boolean).join(' · '))+'</p>'+
+      '<p class="p4-stage-decision">'+(row.planningStatus==='APPROVED'?'Approved plan':'Proposed plan')+' · '+esc(row.status)+'</p>'+
+      [row.data.departure_date&&!row.start?'Departure · '+row.data.departure_date:null,row.data.arrival_date&&!row.end?'Arrival · '+row.data.arrival_date:null,row.data.accommodation,row.data.transfer,row.data.source].filter(Boolean).map(text=>'<p class="p4-stage-note">'+esc(text)+'</p>').join(''):'')+
+    (row.note?'<p class="p4-stage-note">'+esc(row.note)+'</p>':'')+
+    (!editing?button('Edit stage','edit-stage','Pencil','p4-stage-edit'):'')+
+    (editing?'<form class="p4-edit-stage"><h4>'+(stay?'Estimated stay':'Estimated travel time')+'</h4><label>Hours<input name="hours" inputmode="numeric" type="number" min="0" max="744" step="1" required value="'+
+      (row.minutes===null?'':Math.floor(row.minutes/60))+'"></label><label>Minutes<input name="minutes" inputmode="numeric" type="number" min="0" max="59" step="1" required value="'+
+      (row.minutes===null?'':row.minutes%60)+'"></label><output class="p4-end-preview">Other stages keep their existing times.</output><div>'+
+      button('Cancel','cancel-duration')+'<button class="p4-btn p4-emphasis" type="submit">Apply duration</button></div><p role="alert"></p></form>':
+      row.timeState==='Confirmed'?'':button('Edit duration','duration','Pencil','p4-stage-edit'));
+}
+function itineraryRows(sc,active){
+  return '<header class="p4-itinerary-header"><h3>Itinerary</h3>'+button('Add stage','add-stage','Plus')+'</header><ol>'+sc.stages.map(row=>'<li><button type="button" data-stage="'+row.id+
+    '" aria-pressed="'+String(row.id===active)+'"><span>'+modeIcon(row)+'</span><span><strong>'+esc(stageName(row))+'</strong><small>'+
+    (row.cancelled?'Cancelled · ':'')+esc(modeLabels[row.mode])+' · '+(row.minutes===null?'Times pending':localTime(row.start,row.from)+' → '+
+      localTime(row.end,row.to)+' · '+row.timeState.toLowerCase())+'</small></span><b>'+
+    duration(row.minutes)+'</b></button></li>').join('')+'</ol>';
+}
+function tripFinances(ledger,model,record,current){
+  const value=tripValues(ledger,model,record);
+  const obligations=value.plan.obligations;
+  const linked=expenseGroups(obligations.map(entry=>ledger.records.find(row=>row.id===entry.id)),new Map(obligations.map(entry=>[entry.id,entry])),{ledger,scope:'Trip:'+record.id,renderRow:item=>{
+    const entry=obligations.find(row=>row.id===item.id);
+    return '<div class="p4-cost-row"><div><strong>'+esc(item.data.description)+'</strong><small>'+
+      esc(categories[item.data.category])+'</small></div><div><b>'+moneyText(ledger,entry.required,entry.currency,entry.planned)+'</b><small>'+
+      moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left</small><small>Paid · '+paidText(ledger,entry)+'</small>'+
+      ''+'</div>'+
+      button('Payment','trip-payment','Payment','','aria-label="Record payment for '+esc(item.data.description)+'" data-cost="'+esc(item.id)+'"')+'</div>';
+  }});
+  return '<section class="p4-trip-costs"><header><h3>Trip finances</h3><dl><div><dt>Estimated total</dt><dd>'+fmt(value.total)+
+    '</dd></div><div><dt>Paid so far</dt><dd>'+fmt(value.paid)+'</dd></div><div><dt>Still to pay</dt><dd>'+fmt(value.outstanding)+
+    '</dd></div></dl></header>'+(linked?'<div class="p4-cost-list"><h4>Linked costs</h4>'+linked+'</div>':'')+
+    disclosures(ledger,obligations,record.data.note,current)+'</section>';
+}
+function planningOverview(value,example,maturity){
+  const candidates=example.candidates??[];
+  const label=maturity==='Preliminary'?'Candidate destinations':'Trip idea';
+  const budget=null; // The authoritative trip finances immediately below already show the estimate.
+  return '<section class="p4-trip-planning p4-empty-route" aria-label="Trip planning"><div class="p4-planning-title">'+icon('Map')+
+    '<div><h3>'+label+'</h3><p>'+(maturity==='Preliminary'?'Visit order and travel times are open.':
+    'Itinerary pending. Keep the destination and initial budget here while you research.')+'</p></div></div>'+
+    (candidates.length?'<ul class="p4-planning-candidates">'+candidates.map(city=>'<li>'+esc(city)+'</li>').join('')+'</ul>':'')+
+    (example.approximate||budget?'<dl class="p4-planning-facts">'+
+      (example.approximate?'<div><dt>Estimated duration</dt><dd>'+esc(example.approximate)+'</dd></div>':'')+
+      (budget?'<div><dt>Preliminary budget</dt><dd>'+esc(budget)+'</dd></div>':'')+'</dl>':'')+
+    (example.purpose?'<p class="p4-planning-purpose">'+esc(example.purpose)+'</p>':'')+
+    '<div class="p4-planning-next">'+(example.next?'<p>'+esc(example.next)+'</p>':'')+
+    button('Plan with AI','planning-ai','Note')+'</div></section>';
+}
+function field(label,name,value,attributes=''){
+  return '<label>'+label+'<input name="'+name+'" value="'+esc(value)+'" '+attributes+'></label>';
+}
+function property(label,name,value,choices){
+  const summary=choices?choices[value]:value?prettyDate(value):'Add date';
+  const editor=choices?'<select name="'+name+'" aria-label="'+label+'">'+options(choices,value)+'</select>':
+    '<input name="'+name+'" aria-label="'+label+'" type="date" value="'+esc(value)+'">';
+  return '<div class="p4-property"><button type="button" data-act="property" aria-expanded="false" aria-controls="p4-property-'+name+'">'+
+    '<span>'+label+'</span><strong>'+esc(summary)+'</strong>'+icon('ChevronRight')+'</button>'+
+    '<div id="p4-property-'+name+'" class="p4-property-control" hidden>'+editor+button('Done','done-property')+'</div></div>';
+}
+function editForm(record,isTrip){
+  const data=record?.data??{};
+  const defaultCategory=Object.hasOwn(categories,state.Budget.filter)?state.Budget.filter:'TRANSPORT';
+  const notes='<details class="p4-composer-notes"><summary>Notes'+(data.note?'<span>Added</span>':'')+'</summary>'+
+    '<div class="p4-note-editor"><textarea aria-label="Notes" placeholder="Add a note" name="note" rows="3">'+esc(data.note)+
+    '</textarea></div></details>';
+  const identity='<label class="p4-item-identity"><span class="ng-screen-reader">'+(isTrip?'Trip name':'Item name')+'</span>'+
+    '<textarea data-motion-anchor="title" name="description" rows="1" placeholder="'+(isTrip?'Name this trip':'Name this item')+'" maxlength="240" required>'+
+    esc(data.description)+'</textarea>'+icon('Pencil')+'</label>';
+  const fields=isTrip?'<div class="p4-form-grid">'+field('Destination','destination',data.destination,'required class="p4-input-destination"')+
+    field('Departure','start_date',data.start_date,'type="date"')+field('Return','end_date',data.end_date,'type="date"')+
+    '<label>Status<select name="status">'+options(statusNames,data.status??'PLANNED')+'</select></label></div>'+notes:
+    '<div class="workie-money-entry p4-composer-amount"><label class="workie-money-number"><span>Planned amount</span>'+
+    '<input data-motion-anchor="money" name="amount" type="number" inputmode="decimal" min="0" step=".01" required placeholder="Enter amount" value="'+esc(data.amount)+'"></label>'+
+    '<label class="workie-money-currency"><span class="ng-screen-reader">Currency</span>'+
+    '<input name="currency" value="'+esc(data.currency??'HKD')+'" pattern="[A-Za-z]{3}" maxlength="3" autocapitalize="characters" spellcheck="false" required></label></div>'+
+    '<div class="p4-property-list">'+property('Category','category',data.category??defaultCategory,categories)+
+    property('Due date','due_date',data.due_date)+property('Priority','priority',data.priority??'MEDIUM',{HIGH:'High',MEDIUM:'Normal',LOW:'Low'})+
+    property('Closed on','completed_on',data.completed_on)+notes+'</div>';
+  return '<form class="p4-record-form p4-composer">'+identity+fields+
+    '<p class="p4-form-error" role="alert"></p><div class="p4-form-actions">'+button('Cancel','cancel')+
+    '<button type="submit" class="p4-btn p4-emphasis">'+(record?'Save changes':isTrip?'Create record':'Add item')+'</button></div></form>';
+}
+
+const morph=morphSurface;
+export function renderStageZero({view,content,header,ledger,model,tripPlanningExamples={},save,deleteRecord,openPayment,editPayment,aiAction,openScopedAI,tripAction,prerequisite,prerequisiteFor=()=>null,beforeRecordChange=()=>true}){
+  rebasePresentationLedger=next=>{ledger=next;};
+  const locationWatches=new WeakSet();
+  const isTrip=view==='Trips', current=state[view];
+  const records=ledger.records.filter(record=>record.entity===(isTrip?'trip':'budget_item'));
+  if(!records.some(record=>record.id===current.selection))current.selection=records[0]?.id??null;
+  const outer=document.createElement('div');outer.className='p4-workspace';
+  outer.dataset.workspace=view.toLowerCase();
+  outer.dataset.state=records.length?'complete':'empty';
+  if(current.opened)outer.dataset.open='true';
+  const tools=document.createElement('div');tools.className='p4-commands';tools.setAttribute('role','group');tools.setAttribute('aria-label',isTrip?'Trip actions':'Budget actions');
+  tools.innerHTML=button(isTrip?'Add trip':'Add item','add','Plus','p4-emphasis');
+  tools.append(aiAction());
+  header.append(tools);
+  const create=()=>changeEdit('create');
+  tools.querySelector('[data-act=add]').onclick=create;
+  outer.innerHTML=board(model,ledger,isTrip,!records.length)+'<div class="p4-split"><aside class="p4-list" aria-label="'+(isTrip?'Trips':'Budget items')+
+    '"><header><div><h2>'+(isTrip?'Trip plans':'Budget items')+'</h2><span>'+records.length+'</span></div>'+
+    '<div class="p4-list-toolbar"><details class="p4-list-tools"><summary aria-label="Sort & filter" title="Sort & filter">'+icon('Filter')+'<span>Sort & filter</span></summary><div class="p4-list-controls"><label><span>Filter</span><select data-filter aria-label="'+(isTrip?'Filter trips':'Filter categories')+'">'+
+    options(isTrip?filtersTrips:filtersBudget,current.filter)+'</select></label><label><span>Sort</span><select data-sort aria-label="Sort records">'+
+    options(isTrip?sortsTrips:sortsBudget,current.sort)+'</select></label>'+(!isTrip?'<div class="p4-menu-group-actions">'+button('Expand all','expand-groups','','','data-group-scope="Budget"')+button('Collapse all','collapse-groups','','','data-group-scope="Budget"')+'</div>':'')+'</div></details></div></header><div class="p4-rows"></div></aside>'+
+    '<article class="p4-detail" aria-label="'+(isTrip?'Trip details':'Budget item details')+'"></article></div>';
+  content.append(outer);
+  if(prerequisite)outer.querySelector('.p4-board').append(prerequisite);
+  attachBoardMotion(outer,view);
+  const detail=outer.querySelector('.p4-detail');
+  const list=outer.querySelector('.p4-rows');
+  let stageEditing=false;
+  const get=()=>records.find(row=>row.id===current.selection);
+  const measureList=()=>new Map([...list.querySelectorAll('[data-record]')].filter(row=>row.getClientRects().length)
+    .map(row=>[row.dataset.record,row.getBoundingClientRect().top+window.scrollY]));
+  function animateRows(before,added){
+    if(!before||!permitsMotion())return;
+    for(const row of list.querySelectorAll('[data-record]')){
+      if(!row.getClientRects().length)continue;
+      const old=before.get(row.dataset.record);
+      const shift=old===undefined?0:old-row.getBoundingClientRect().top-window.scrollY;
+      if(Math.abs(shift)>1)move(row,'reflow',[{translate:'0 '+shift+'px'},{translate:'none'}]);
+      else if(row.dataset.record===added)move(row,'reflow',[{translate:'0 -6px',opacity:.55},{translate:'none',opacity:1}]);
+    }
+  }
+  function resumeListMotion(){
+    const pending=pendingLists.get(view);
+    if(!pending||!list.getClientRects().length)return;
+    pendingLists.delete(view);
+    animateRows(pending.bounds,pending.added);
+  }
+  function drawList(reflow=false){
+    if(!records.length){
+      list.innerHTML='<div class="p4-empty workie-empty-records"><strong>'+(isTrip?'Plan a trip':'Plan your costs')+'</strong>'+
+        '<p>'+(isTrip?'Start with a destination. Add the itinerary later.':'Add a planned cost to build your budget.')+'</p></div>';
+      return;
+    }
+    const previous=reflow&&permitsMotion()?measureList():null;
+    list.innerHTML=isTrip?tripList(records,model,ledger,current,tripPlanningExamples):budgetList(records,model,current,ledger);
+    for(const row of list.querySelectorAll('[data-record]')){
+      row.setAttribute('aria-pressed',String(row.dataset.record===current.selection));
+    }
+    animateRows(previous);
+    resumeListMotion();
+  }
+  const decide=()=>beforeRecordChange()&&(!detail.querySelector('.p4-record-form[data-dirty=true],.p4-edit-stage[data-dirty=true],.p4-itinerary-form[data-dirty=true]')||confirm('Discard unsaved changes?'));
+  function changeEdit(mode){
+    if(!decide())return;
+    outer.querySelector('.p4-list-tools').open=false;
+    stageEditing=false;
+    const previous=working;
+    working=mode?{view,mode,fromList:!current.opened}:null;
+    if(mode&&narrow()&&!current.opened)current.listScroll=window.scrollY;
+    if(!mode&&previous?.mode==='create'&&previous.fromList&&narrow())return returnToList();
+    if(mode){current.opened=true;outer.dataset.open='true';}
+    morph(detail,drawDetail,()=>detail.querySelector(mode?(narrow()?'h2':'[name=description]'):'[data-act=edit]'));
+    if(mode==='create'&&narrow()&&working.fromList)slideMotion(detail,1);
+    if(narrow()&&mode)window.scrollTo({top:0,behavior:'instant'});
+  }
+  function drawDetail(){
+    clearStageZero();
+    const record=get();
+    outer.toggleAttribute('data-editing',working?.view===view);
+    if(working?.view===view) {
+      const source=working.mode==='edit'?record:null;
+      detail.innerHTML='<header class="p4-detail-head p4-edit-heading"><h2 tabindex="-1">'+
+        (source?(isTrip?'Edit trip':'Edit item'):(isTrip?'New trip':'New item'))+
+        '</h2></header>'+editForm(source,isTrip);
+    }else if(!record){
+      detail.dataset.state='empty';
+      detail.innerHTML='<header class="p4-detail-head"><h2>'+(isTrip?'Trip dossier':'Item details')+'</h2></header>'+
+        '<div class="p4-detail-template"><p>'+(isTrip?'A trip’s route, itinerary and costs appear here.':'An item’s estimate and payment history appear here.')+'</p>'+
+        '<dl><div><dt>'+(isTrip?'Travel dates':'Planned amount')+'</dt><dd class="workie-amount-placeholder" aria-hidden="true"></dd></div>'+
+        '<div><dt>'+(isTrip?'Trip costs':'Payments')+'</dt><dd class="workie-amount-placeholder" aria-hidden="true"></dd></div></dl>'+
+        '<div class="workie-chart-skeleton" aria-hidden="true"></div>'+
+        button(isTrip?'Add trip':'Add item','create-detail','Plus')+'</div>';
+    }
+    else if(isTrip)drawTrip(record);
+    else {
+      const entry=model.obligations.find(value=>value.id===record.id);
+      detail.dataset.state=entry.paid===null||entry.remaining===null?'partial':'complete';
+      detail.innerHTML=layoutTitle(record,false,pill(payState(entry))+(entry.complete?'<span>Closed in plan</span>':''))
+        +financialFlow(entry,ledger)+disclosures(ledger,[entry],record.data.note,current);
+      const needed=prerequisiteFor([entry]);
+      if(needed)detail.querySelector('.p4-flow').append(needed);
+    }
+    if(record&&working?.view!==view)detail.insertAdjacentHTML('beforeend','<details class="p4-record-options"><summary>Record options</summary>'+
+      button(isTrip?'Delete trip':'Delete item','delete','','p4-danger')+'<p role="alert"></p></details>');
+  }
+  function drawTrip(record){
+    const locationDrafts=new Map([...detail.querySelectorAll('[data-location-key]')].filter(node=>node.tagName==='DETAILS').map(node=>[node.dataset.locationKey,{open:node.open,query:node.querySelector('input')?.value,focused:node.contains(document.activeElement)}]));
+    mountedMap?.destroy();mountedMap=null;
+    const itinerary=persistedItinerary(ledger,record);
+    const mapped=mappedStages(itinerary?.stages??[]);
+    const example=tripPlanningExamples[record.id]??{};
+    const maturity=example.approved?'Confirmed plan':itinerary?'Detailed plan':example.candidates?'Preliminary':'Not planned';
+    detail.dataset.maturity=maturity;
+    detail.dataset.state=itinerary?'complete':'partial';
+    const status=statusNames[record.data.status]??record.data.status;
+    detail.innerHTML=layoutTitle(record,true,pill(status,'Trip · '+status)+
+      '<span class="p4-plan-state">Itinerary · '+maturity+'</span>',tripPlanningExamples)+
+      (itinerary?'<section class="p4-geography" aria-label="Geographical timeline"><div class="p4-map" aria-label="Travel route">'+
+        '<span class="p4-map-label">'+esc(record.data.destination||record.data.description)+'</span>'+
+        (mapped.some(row=>row.mode!=='stay')?'<div class="p4-route-controls">'+button('Replay route','replay','Play')+
+        button('Skip','skip','','','disabled')+'</div>':'')+'</div><p class="p4-map-caption"><span>Schematic connections · supplied route geometry only where verified</span>'+
+        '<a aria-label="Natural Earth mapping sources" href="./nextgen/p4-map/sources.html" target="_blank" rel="noopener">Natural Earth</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · Photon</a></p><div class="p4-location-resolution"></div>'+
+        '<div class="p4-timeline-slot"></div></section><div class="p4-trip-stages"><section class="p4-stage" aria-label="Selected stage"></section>'+
+        '<section class="p4-itinerary" aria-label="Stage-by-stage itinerary"></section></div>':
+        planningOverview(tripValues(ledger,model,record),example,maturity)+'<div class="p4-trip-stages"><section class="p4-stage"></section><section class="p4-itinerary"><header class="p4-itinerary-header"><h3>Itinerary</h3>'+button('Add stage','add-stage','Plus')+'</header></section></div>')+
+      tripFinances(ledger,model,record,current);
+    const start=tripAction?.(record);
+    if(start)detail.querySelector('.p4-detail-actions').append(start);
+    if(!itinerary)return;
+    if(!itinerary.stages.some(row=>row.id===stageSelection[record.id]))stageSelection[record.id]=(itinerary.stages.find(row=>!row.cancelled)??itinerary.stages[0])?.id;
+    if(!mapped.length)detail.querySelector('.p4-map').append(Object.assign(document.createElement('p'),{className:'p4-map-pending',textContent:'Choose the locations below to show this map'}));
+    if(mapped.length)mountedMap=mountMap(detail.querySelector('.p4-map'),mapped,{view:'b',select:id=>selectStage(record,id),
+      finish:()=>{const skip=detail.querySelector('[data-act=skip]');if(skip)skip.disabled=true;}});
+    drawStages(record);
+    const missing=missingLocations(itinerary.stages);
+    const resolution=detail.querySelector('.p4-location-resolution');
+    resolution.innerHTML=missing.map((item,index)=>{
+      const result=locationResult(item.name,item.country),key=locationKey(item.name,item.country),draft=locationDrafts.get(key);
+      return '<details data-location-key="'+esc(key)+'"'+(draft?.open?' open':'')+'><summary>'+esc(item.name)+' · '+(result?.failed?'Retry location search':result?'Choose location':'Finding location…')+'</summary><label>Place and country<input aria-label="Place and country" value="'+esc(draft?.query??[item.name,item.country].filter(Boolean).join(', '))+'"></label>'+button('Search locations','find-location','','','data-location-key="'+esc(key)+'"')+
+       (result?.candidates??[]).map((p,i)=>button(esc(p.label),'choose-location','','','data-location-key="'+esc(key)+'" data-candidate="'+i+'"')).join('')+'</details>';
+    }).join('');
+    // Only a genuinely new verified result redraws; failures/ambiguity stay actionable.
+    for(const node of resolution.querySelectorAll('details'))if(locationDrafts.get(node.dataset.locationKey)?.focused)node.querySelector('input')?.focus({preventScroll:true});
+    for(const item of missing)if(!locationResult(item.name,item.country)){
+      const task=resolveLocation(item.name,item.country);if(locationWatches.has(task))continue;locationWatches.add(task);
+      void task.then(()=>{
+        if(outer.isConnected&&get()?.id===record.id&&!working&&!stageEditing&&!detail.querySelector('form'))drawTrip(record);
+      });
+    }
+  }
+  function drawStages(record){
+    const sc=schedule(persistedItinerary(ledger,record)), active=stageSelection[record.id];
+    detail.querySelector('.p4-timeline-slot').innerHTML=sc.stages.some(row=>!row.cancelled&&row.minutes!==null)?timelineMarkup(sc,active):'<section class="p4-timeline" aria-label="Time Strip"><h3>Time Strip</h3><p>Times pending</p></section>';
+    detail.querySelector('.p4-itinerary').innerHTML=itineraryRows(sc,active);
+    detail.querySelector('.p4-stage').innerHTML=stageDetails(sc.stages.find(row=>row.id===active),stageEditing);
+    mountedMap?.update(mappedStages(sc.stages),active);
+  }
+  function selectStage(record,id){
+    if(id===stageSelection[record.id]||!decide())return;
+    const focused=document.activeElement;
+    const focusGroup=focused.closest('.p4-itinerary,.p4-strip');
+    const groupSelector=focusGroup?.className;
+    const before=detail.querySelector('.p4-strip [aria-pressed=true]')?.getBoundingClientRect();
+    stageSelection[record.id]=id;
+    stageEditing=false;outer.removeAttribute('data-stage-editing');
+    morph(detail.querySelector('.p4-stage'),()=>drawStages(record));
+    const target=detail.querySelector('.p4-strip [aria-pressed=true]');
+    if(before&&target){
+      const after=target.getBoundingClientRect();
+      if(before.width&&after.width)move(target,'indicator',[
+        {boxShadow:'inset '+Math.max(-after.width,Math.min(after.width,before.left-after.left))+'px 0 0 var(--p4-accent)',opacity:.72},
+        {boxShadow:'inset 0 0 0 1px var(--p4-accent)',opacity:1}]);
+    }
+    if(groupSelector)detail.querySelector('.'+groupSelector+' [data-stage="'+id+'"]')?.focus({preventScroll:true});
+  }
+  function showDuration(on){
+    const record=get(),section=detail.querySelector('.p4-stage');
+    stageEditing=on;outer.toggleAttribute('data-stage-editing',on);
+    if(on){current.opened=true;outer.dataset.open='true';}
+    const active=schedule(persistedItinerary(ledger,record)).stages.find(row=>row.id===stageSelection[record.id]);
+    morph(section,()=>{section.innerHTML=stageDetails(active,on);},()=>section.querySelector(on?'[name=hours]':'[data-act=duration]'));
+    if(on)section.querySelector('form').addEventListener('input',event=>{
+      const fields=event.currentTarget.elements;
+      const minutes=fields.hours.valueAsNumber*60+fields.minutes.valueAsNumber;
+      const finish=Number.isFinite(minutes)&&minutes>0&&active.start!==null?
+        localTime(active.start+minutes*60_000,active.to,true):null;
+      section.querySelector('output').textContent=finish?'Estimated '+(active.mode==='stay'?'departure':'arrival')+' · '+finish:
+        'Other stages keep their existing times.';
+    });
+  }
+  let stageDraft=null;
+  function editStage(adding=false){
+    if(!decide())return;
+    const trip=get(),itinerary=persistedItinerary(ledger,trip);
+    const selected=itinerary?.stages.find(row=>row.id===stageSelection[trip.id]);
+    const source=adding?null:ledger.records.find(row=>row.id===selected?.recordId);
+    const data=source?.data??{trip_id:trip.id,sequence:Math.max(-1,...(itinerary?.stages.map(row=>row.data.sequence)??[]))+1,mode:'unknown',timing:'UNKNOWN',booking_status:'UNVERIFIED',planning_status:'PROPOSED'};
+    stageDraft=source;stageEditing=true;current.opened=true;outer.dataset.open='true';outer.setAttribute('data-stage-editing','');
+    const target=detail.querySelector('.p4-stage');
+    morph(target,()=>{target.innerHTML=itineraryForm(data,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===trip.id),!source);},()=>target.querySelector('[name=description]'));
+  }
+  function selectRecord(id){
+    if(!decide())return;
+    stageEditing=false;
+    working=null;
+    const changed=current.selection!==id;
+    if(narrow()&&!current.opened){
+      current.listScroll=window.scrollY;
+      current.listBounds=measureList();
+    }
+    current.selection=id;
+    current.opened=true;
+    outer.dataset.open='true';
+    const oldSelection=list.querySelector('[aria-pressed=true]')?.getBoundingClientRect();
+    morph(detail,drawDetail);
+    for(const control of list.querySelectorAll('[data-record]'))control.setAttribute('aria-pressed',String(control.dataset.record===id));
+    if(narrow()){
+      window.scrollTo({top:0,behavior:'instant'});
+      slideMotion(detail,1);
+      detail.querySelector('h2')?.focus({preventScroll:true});
+    }else if(changed){
+      move(list.querySelector('[aria-pressed=true]'),'indicator',[
+        {background:'var(--p4-raised)'},{background:'var(--p4-select)'}]);
+    }
+    const chosen=list.querySelector('[aria-pressed=true]');
+    if(chosen&&oldSelection){const target=chosen.getBoundingClientRect(),rail=document.createElement('span');rail.className='workie-record-rail';rail.setAttribute('aria-hidden','true');list.querySelector('.workie-record-rail')?.remove();rail.style.height=target.height+'px';rail.style.top=target.top-list.getBoundingClientRect().top+'px';list.append(rail);move(rail,'indicator',[{translate:'0 '+(oldSelection.top-target.top)+'px'},{translate:'none'}]);}
+    resumeListMotion();
+  }
+  function returnToList(){
+    current.opened=false;
+    delete outer.dataset.open;
+    working=null;
+    drawDetail();
+    if(narrow()){
+      slideMotion(outer.querySelector('.p4-list'),-1);
+      window.scrollTo({top:current.listScroll??0,behavior:'instant'});
+    }
+    (list.querySelector('[aria-pressed=true]')??tools.querySelector('[data-act=add]'))?.focus({preventScroll:true});
+  }
+  outer.addEventListener('pointerdown',event=>{const menu=outer.querySelector('.p4-list-tools[open]');if(menu&&!menu.contains(event.target))menu.open=false;});
+  outer.addEventListener('change',event=>{
+    const property=event.target.closest('.p4-property');
+    if(property){
+      const input=event.target;
+      property.querySelector('strong').textContent=input.selectedOptions?.[0]?.textContent||
+        (input.value?prettyDate(input.value):'Add date');
+      return;
+    }
+    if(event.target.matches('[data-filter]'))current.filter=event.target.value;
+    else if(event.target.matches('[data-sort]'))current.sort=event.target.value;
+    else return;
+    drawList(true);
+    outer.querySelector('.p4-list-tools').open=false;
+  });
+  outer.addEventListener('toggle',event=>{
+    if(event.target.dataset.expenseGroup){
+      expenseExpansion.set(event.target.dataset.expenseGroup,event.target.open);
+      const body=event.target.querySelector('.p4-category-records');
+      if(event.target.open&&body)move(body,'expand',[{opacity:.6,translate:'0 -4px'},{opacity:1,translate:'none'}]);
+      return;
+    }
+    if(event.target.dataset.disclose)current[event.target.dataset.disclose]=event.target.open;
+    const panel=event.target.querySelector(':scope > .p4-note-editor');
+    if(!panel)return;
+    if(!event.target.open){stopMotion(panel,'expand');return;}
+    const height=panel.getBoundingClientRect().height;
+    if(height>0)move(panel,'expand',[{blockSize:'0px',overflow:'clip'},{blockSize:height+'px',overflow:'clip'}]);
+  },true);
+  outer.addEventListener('input',event=>{const form=event.target.closest('form');if(form)form.dataset.dirty='true';});
+  outer.addEventListener('click',async event=>{
+    const control=event.target.closest('button');
+    if(!control||control.namespaceURI!=='http://www.w3.org/1999/xhtml')return;
+    if(control.dataset.record)return selectRecord(control.dataset.record);
+    if(control.dataset.stage)return selectStage(get(),control.dataset.stage);
+    const action=control.dataset.act;
+    if(action==='find-location'||action==='choose-location'){
+      const record=get(),missing=missingLocations(persistedItinerary(ledger,record)?.stages),item=missing.find(item=>locationKey(item.name,item.country)===control.dataset.locationKey);
+      if(!item||working||stageEditing)return;
+      if(action==='choose-location')chooseLocation(item.name,item.country,locationResult(item.name,item.country)?.candidates[Number(control.dataset.candidate)]);
+      else {control.disabled=true;await resolveLocation(item.name,item.country,{retry:true,query:control.closest('details').querySelector('input').value});}
+      if(outer.isConnected&&get()?.id===record.id&&!working&&!stageEditing)drawTrip(record);
+      return;
+    }
+    if(action==='expand-groups'||action==='collapse-groups'){
+      const scope=control.dataset.groupScope;
+      for(const group of outer.querySelectorAll('details[data-expense-group]'))if(group.dataset.groupScope===scope){group.open=action==='expand-groups';expenseExpansion.set(group.dataset.expenseGroup,group.open);}
+      return;
+    }
+    if(action==='back'&&decide())returnToList();
+    if(action==='property'||action==='done-property'){
+      const row=control.closest('.p4-property');
+      const toggle=row.querySelector('[aria-expanded]');
+      const property=toggle.nextElementSibling;
+      const open=property.hidden;
+      const form=row.closest('form');
+      stopMotion(form,'reflow');
+      const before=form.getBoundingClientRect().height;
+      for(const expanded of form.querySelectorAll('.p4-property [aria-expanded=true]')){
+        expanded.setAttribute('aria-expanded','false');
+        expanded.nextElementSibling.hidden=true;
+      }
+      if(open){
+        property.hidden=false;
+        toggle.setAttribute('aria-expanded','true');
+        property.querySelector('select,input').focus({preventScroll:true});
+      }else toggle.focus({preventScroll:true});
+      const after=form.getBoundingClientRect().height;
+      if(before!==after)move(form,'reflow',[{height:before+'px',overflow:'clip'},{height:after+'px',overflow:'clip'}]);
+    }
+    if(action==='edit')changeEdit('edit');
+    if(action==='create-detail')changeEdit('create');
+    if(action==='delete'){
+      const record=get();
+      if(!record||!confirm('Delete '+record.data.description+'? A restore point will be saved.'))return;
+      const backup={selection:current.selection,opened:current.opened};
+      const fallback=records[records.findIndex(row=>row.id===record.id)+1]??records.find(row=>row.id!==record.id);
+      pendingLists.set(view,{bounds:narrow()?current.listBounds:measureList()});
+      current.selection=fallback?.id??null;
+      current.opened=false;
+      control.disabled=true;
+      try{await deleteRecord(record);content.querySelector('.p4-row[aria-pressed=true]')?.focus({preventScroll:true});}
+      catch(problem){
+        Object.assign(current,backup);pendingLists.delete(view);
+        control.disabled=false;
+        control.parentElement.querySelector('[role=alert]').textContent=problem.message;
+      }
+    }
+    if(action==='cancel'){
+      delete detail.querySelector('form')?.dataset.dirty;
+      changeEdit(null);
+    }
+    if(action==='payment'){current.payments=true;openPayment(get());}
+    if(action==='edit-payment')editPayment?.(ledger.records.find(row=>row.id===control.dataset.payment));
+    if(action==='note-edit'){event.preventDefault();changeEdit('edit');const notes=detail.querySelector('.p4-composer-notes');if(notes)notes.open=true;detail.querySelector('[name=note]')?.focus();}
+    if(action==='planning-ai')openScopedAI(get()?.id);
+    if(action==='trip-payment'){
+      current.payments=true;
+      const cost=ledger.records.find(row=>row.id===control.dataset.cost);
+      if(cost)openPayment(cost);
+    }
+    if(action==='add-stage')editStage(true);
+    if(action==='edit-stage')editStage();
+    if(action==='cancel-stage'&&decide()){stageEditing=false;outer.removeAttribute('data-stage-editing');drawTrip(get());}
+    if(action==='duration')showDuration(true);
+    if(action==='cancel-duration')showDuration(false);
+    if(action==='replay'){mountedMap.replay();if(detail.querySelector('.p4-map').dataset.drawing==='true')detail.querySelector('[data-act=skip]').disabled=false;}
+    if(action==='skip'){mountedMap.skip();detail.querySelector('[data-act=replay]').focus();}
+  });
+  outer.addEventListener('keydown',event=>{
+    if(event.key==='Escape'){
+      const property=event.target.closest('.p4-property');
+      if(property?.querySelector('[aria-expanded=true]'))property.querySelector('[data-act=done-property]').click();
+      else if(stageEditing){
+        if(!decide())return;
+        if(detail.querySelector('.p4-itinerary-form')){stageEditing=false;outer.removeAttribute('data-stage-editing');drawTrip(get());}
+        else showDuration(false);
+      }
+      else if(working)detail.querySelector('[data-act=cancel]')?.click();
+      else if(narrow()&&current.opened&&decide())returnToList();
+    }
+  });
+  outer.addEventListener('submit',async event=>{
+    if(!event.target.matches('.p4-record-form,.p4-edit-stage,.p4-itinerary-form'))return;
+    event.preventDefault();
+    const form=event.target, fields=Object.fromEntries(new FormData(form));
+    if(form.classList.contains('p4-itinerary-form')){
+      const error=form.querySelector('[role=alert]'),submit=form.querySelector('[type=submit]');
+      try{
+        const data=readItineraryForm(form,stageDraft?.data??{trip_id:get().id});
+        const operation=stageDraft?{op:'UPDATE',entity:'itinerary_stage',record_id:stageDraft.id,expected_revision:stageDraft.revision,changes:data}:{op:'ADD',entity:'itinerary_stage',data};
+        const prepared=await prepareBatch(ledger,JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations:[operation]}));
+        const saved=prepared.next.records.find(row=>row.entity==='itinerary_stage'&&row.id===(stageDraft?.id??prepared.next.records.at(-1).id));
+        stageSelection[get().id]=saved.id.startsWith('sample-itinerary:')?saved.id.split(':').at(-1):saved.id;
+        submit.disabled=true;await save(prepared.next);
+      }catch(problem){error.textContent=problem.message;submit.disabled=false;}
+      return;
+    }
+
+    if(form.classList.contains('p4-edit-stage')){
+      const record=get(),minutes=Number(fields.hours)*60+Number(fields.minutes);
+      if(!Number.isInteger(minutes)||minutes<1||minutes>44640){form.querySelector('[role=alert]').textContent='Enter 1 minute to 744 hours.';return;}
+      const itinerary=persistedItinerary(ledger,record),index=itinerary.stages.findIndex(row=>row.id===stageSelection[record.id]);
+      const row=itinerary.stages[index],source=ledger.records.find(item=>item.id===row.recordId);
+      const next=itinerary.stages.slice(index+1).find(stage=>stage.sampleStart!==null);
+      if(row.timeState==='Confirmed')return;
+      if(next&&row.sampleStart!==null&&row.sampleStart+minutes*60000>next.sampleStart){
+        form.querySelector('[role=alert]').textContent='This would overlap the next stage. Its saved time is unchanged.';return;
+      }
+      const changes={duration_minutes:minutes,timing:'ESTIMATE'};
+      if(source.data.departure_at&&source.data.arrival_at)changes.arrival_at=new Date(Date.parse(source.data.departure_at)+minutes*60000).toISOString();
+      try{
+        const prepared=await prepareBatch(ledger,JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations:[{op:'UPDATE',entity:'itinerary_stage',record_id:source.id,expected_revision:source.revision,changes}]}));
+        await save(prepared.next);
+      }catch(problem){form.querySelector('[role=alert]').textContent=problem.message;}
+      return;
+    }
+    const source=working?.mode==='edit'?get():null;
+    const error=form.querySelector('[role=alert]');
+    fields.description=fields.description.trim().replace(/[\r\n]+/g,' ');
+    if(!fields.description){error.textContent='Enter a record name.';return;}
+    if(isTrip&&fields.start_date&&fields.end_date&&fields.end_date<fields.start_date){
+      error.textContent='Return date must follow departure.';return;
+    }
+    for(const key of ['start_date','end_date','due_date','completed_on'])if(fields[key]==='')fields[key]=null;
+    if(!isTrip){
+      fields.amount=Number(fields.amount);
+      fields.currency=fields.currency.toUpperCase();
+      if(!currencyCodes.has(fields.currency)){error.textContent='Enter a valid currency code.';return;}
+      if(!Number.isSafeInteger(Math.round(fields.amount*100))){error.textContent='Enter a smaller amount.';return;}
+    }
+    const next=structuredClone(ledger);
+    const target=source?next.records.find(row=>row.id===source.id):{
+      id:crypto.randomUUID(),entity:isTrip?'trip':'budget_item',revision:0,data:isTrip?{currency:'HKD'}:{currency:'HKD',priority:'MEDIUM'},
+    };
+    if(!isTrip&&!target.budgetBaseline&&source)target.budgetBaseline={amount:target.data.amount,currency:target.data.currency};
+    Object.assign(target.data,fields);
+    target.revision++;
+    if(!source)next.records.push(target);
+    const previousSelection=current.selection, op=working;
+    current.selection=target.id;
+    working=null;
+    if(!source)pendingLists.set(view,{bounds:measureList(),added:target.id});
+    form.querySelector('button[type=submit]').disabled=true;
+    try {await save(next);content.querySelector('.p4-detail h2')?.focus({preventScroll:true});}
+    catch(issue){
+      pendingLists.delete(view);
+      current.selection=previousSelection;
+      working=op;
+      error.textContent=issue.message;
+      form.querySelector('button[type=submit]').disabled=false;
+    }
+  });
+  drawList();
+  drawDetail();
+}

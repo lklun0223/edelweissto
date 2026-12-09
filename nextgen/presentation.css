@@ -80,7 +80,7 @@
   background:var(--v3-selected);
   box-shadow:0 1px 0 var(--v3-edge) inset;
   transform:translateX(calc(var(--v3-tab-index,0) * 100%));
-  transition:transform var(--workie-time-reorder) var(--workie-curve-move);
+  transition:transform var(--workie-time-indicator) var(--workie-curve-move);
 }
 .ng-active #ng-mobile-navigation .ng-button {
   display:flex;
@@ -105,10 +105,6 @@
 #ng-mobile-navigation .ng-button:active, .v3-tool:active { transform:scale(.95); }
 .ng-active #nextgen-workspace .ng-masthead .folio-wordmark { visibility:visible; }
 #nextgen-workspace .ng-masthead { min-height:55px; }
-#nextgen-workspace[data-route="Home"] .ng-masthead {
-  border:0; padding:0; margin:0 0 clamp(1.8rem,4vw,3.7rem);
-}
-#nextgen-workspace[data-route="Home"] .ng-masthead .folio-wordmark { color:var(--v3-ink); }
 #nextgen-workspace .ng-header-tools {
   display:flex;
   flex-wrap:nowrap;
@@ -128,62 +124,14 @@
 #nextgen-workspace .ng-header-tools .ng-button:hover { background:var(--v3-selected); }
 #nextgen-workspace .ng-header-tools svg { width:17px;height:17px; }
 .v3-tool[data-ng-label="Search"] .ng-nav-label { display:none; }
-#nextgen-workspace[data-route="Home"] .ng-page-header { padding-bottom:.35rem; }
-#nextgen-workspace[data-route="Home"] .folio-section-label {
-  font-size:.68rem; letter-spacing:.135em; color:var(--v3-accent);
-}
-#nextgen-workspace[data-route="Home"] #ng-page-title {
-  font-size:clamp(3.1rem,6vw,6.35rem); letter-spacing:-.056em; line-height:.9;
-  text-wrap:initial;
-}
 #nextgen-workspace[data-route="Home"] .ng-status {
   margin:.17rem 0;
   color:var(--v3-muted);
 }
 #nextgen-workspace[data-route="Home"] .ng-status[role="alert"] { color:var(--ui-danger); }
 
-/* Each column rises from the prior threshold, using a common vertical scale. */
-.v3-overview {
-  display:grid;
-  grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);
-  gap:var(--v3-gap);
-  align-items:start;
-  padding:.55rem 0 0;
-}
-.v3-overview-summary { min-width:0; }
-.v3-balance { padding:clamp(1.6rem,4.4vw,4.5rem) 0 .6rem; }
-#nextgen-workspace .v3-balance h2 { margin:0; font:630 .86rem/1.25 var(--ui-font); color:var(--v3-muted); }
-.v3-balance .folio-balance-amount {
-  margin:.48rem 0 .53rem; gap:.8rem; color:var(--v3-ink);
-  align-items:baseline; font:650 clamp(2.55rem,4.65vw,5.15rem)/1 var(--ui-font);
-  letter-spacing:-.066em; font-variant-numeric:tabular-nums lining-nums;
-}
-.v3-balance .folio-currency {
-  order:2; color:var(--v3-muted); font:650 .23em/1 var(--ui-font); letter-spacing:.045em;
-}
-.v3-balance .folio-balance-date { color:var(--v3-muted); font-size:.77rem; }
-.v3-fund-actions { margin-top:1.13rem; gap:.5rem; }
-#nextgen-workspace .v3-fund-actions .ng-button.primary {
-  border-radius:999px; min-height:46px; padding:.63rem 1rem;
-}
-.v3-fund-actions .primary[data-editor-anchor="deposit"]::before { content:"+"; font-size:1.16rem; line-height:.8; margin-inline-end:.44rem; }
-.v3-fund-actions .folio-context>summary {
-  min-width:46px; min-height:46px; justify-content:center; padding:0; font-size:1.29rem; line-height:1;
-  border:1px solid var(--v3-rim); border-radius:50%; background:var(--v3-panel); color:var(--v3-ink);
-}
-.v3-fund-actions .folio-context>summary::after { content:none; }
-.v3-fund-actions .folio-context-panel { background:var(--v3-panel); box-shadow:var(--v3-shadow); border-radius:16px; }
-.v3-overview .ng-metrics {
-  margin:1.25rem 0 0; padding:1rem 0 0;
-  grid-template-columns:repeat(3,minmax(0,1fr)); gap:.56rem;
-  border-top:1px solid var(--v3-rim);
-}
-.v3-overview .ng-metrics>div { display:grid; grid-template-rows:1fr auto; gap:.16rem; min-width:0; }
-.v3-overview .ng-metrics dt { color:var(--v3-muted); font-size:.74rem; margin:0; }
-.v3-overview .ng-metrics dd { color:var(--v3-ink); font-size:clamp(.75rem,1.1vw,1.07rem); font-weight:650; }
-.v3-overview .ng-metrics dd[data-shortfall="true"] { color:var(--ui-danger); }
-.ng-home-actions,.ng-finance-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:1rem 0; }
-#nextgen-workspace :is(.ng-home-actions,.ng-finance-actions) .ng-button { border-radius:999px; min-height:44px; }
+.ng-finance-actions { display:flex; flex-wrap:wrap; align-items:center; gap:.5rem; margin:1rem 0; }
+#nextgen-workspace .ng-finance-actions .ng-button { border-radius:999px; min-height:44px; }
 .ng-secondary>summary {
   cursor:pointer; min-height:48px; display:flex; align-items:center; justify-content:space-between;
   padding:.7rem .25rem; color:var(--ui-ink); border-bottom:1px solid var(--folio-rule); font-weight:650;
@@ -258,7 +206,7 @@
   margin:0; color:var(--v3-chart-ink); font:600 clamp(2rem,3.35vw,3.45rem)/.94 var(--ng-display); letter-spacing:-.037em;
 }
 .v3-instrument-target { display:grid; gap:.2rem; text-align:end; }
-.v3-instrument-target span { color:var(--v3-chart-muted); font-size:.68rem; }
+.v3-instrument-target > span { color:var(--v3-chart-muted); font-size:.68rem; }
 .v3-instrument-target strong { font:650 clamp(.81rem,1.55vw,1.22rem)/1.12 var(--ui-font); font-variant-numeric:tabular-nums; }
 .v3-chart-legend { display:flex; flex-wrap:wrap; gap:.28rem .85rem; color:var(--v3-chart-muted); font-size:.7rem; margin:.8rem 0 .6rem; }
 .v3-chart-legend>span { display:inline-flex; gap:.32rem; align-items:center; }
@@ -314,17 +262,14 @@
   min-width:0; margin-top:.55rem; padding:.7rem .75rem .61rem;
   border-radius:14px; background:#142a369e; box-shadow:0 1px 0 #a8d4d322 inset;
 }
-.v3-insight-values { flex:1 1 auto; min-width:0; }
+.v3-insight-values { flex:1 1 100%; min-width:0; }
 .v3-insight-name { display:flex; gap:.42rem; align-items:center; font-weight:650; font-size:.84rem; }
 .v3-insight-name>span { color:#ade9cc; }
 .v3-insight-name small { font:600 .65rem/1 var(--ui-font); color:#f9d297; }
-.v3-insight-name .v3-insight-target {
-  margin-inline-start:auto; text-align:end; color:var(--v3-chart-muted);
-  font:550 .68rem/1.25 var(--ui-font); font-variant-numeric:tabular-nums;
-}
-.v3-insight dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.2rem .7rem; margin:.43rem 0 0; }
+.v3-insight dl { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:.5rem .45rem; margin:.43rem 0 0; }
+.v3-insight dl > div { display:grid; grid-template-rows:subgrid; grid-row:span 2; row-gap:.13rem; min-inline-size:0; }
 .v3-insight dt { color:var(--v3-chart-muted); font-size:.65rem; }
-.v3-insight dd { font:650 .76rem/1.3 var(--ui-font); font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
+.v3-insight dd { margin:0; font:650 .76rem/1.3 var(--ui-font); font-variant-numeric:tabular-nums; white-space:nowrap; }
 #nextgen-workspace .v3-instrument .ng-button {
   background:#dbf5eb19; color:var(--v3-chart-ink); border:1px solid #d5efe958; border-radius:999px;
   min-height:44px; font-size:.73rem;
@@ -336,7 +281,6 @@
 .v3-chart-table { max-width:100%; overflow:auto; }
 .v3-chart-table .ng-table { width:100%; color:var(--v3-chart-ink); font-size:.76rem; }
 .v3-chart-table .ng-table :is(caption,th,td) { color:inherit; border-color:#b4d4d44f; }
-.v3-overview+.folio-appendix { padding-top:1.55rem; }
 .v3-reveal .v3-instrument { animation:folio-enter var(--workie-time-enter) var(--workie-curve-arrive) backwards; }
 
 /* Editors use the existing dialog lifecycle and keyboard focus. On desktop
@@ -403,22 +347,14 @@
 @media(max-width:690px) {
   .ng-active:has(#nextgen-workspace) .app-shell { padding:.43rem .87rem 0; }
   #nextgen-workspace .ng-masthead { min-height:51px; }
-  #nextgen-workspace[data-route="Home"] .ng-masthead { margin-bottom:.95rem; }
   #nextgen-workspace .ng-header-tools .v3-tool .ng-nav-label { display:none; }
   #nextgen-workspace .ng-header-tools { gap:0; padding:.09rem; }
   #nextgen-workspace .ng-masthead .folio-wordmark { font-size:2.37rem; }
-  #nextgen-workspace[data-route="Home"] #ng-page-title { font-size:clamp(2.47rem,10.8vw,4.15rem); }
   .ng-active #ng-mobile-navigation { --v3-dock-padding:.2rem; --v3-tab-width:clamp(3.4rem,16.1vw,4.6rem); }
   .ng-active #ng-mobile-navigation .ng-button {
     flex-direction:column; gap:.2rem; min-height:50px; min-width:0; padding:.29rem .25rem;
     font-size:.67rem;
   }
-  .v3-overview { grid-template-columns:minmax(0,1fr); gap:.86rem; padding-top:.25rem; }
-  .v3-balance { padding:.29rem 0 .03rem; }
-  .v3-balance .folio-balance-amount { margin:.29rem 0 .31rem; font-size:clamp(2.82rem,11vw,4.5rem); }
-  .v3-fund-actions { margin-top:.57rem; }
-  .v3-overview .ng-metrics { margin:.69rem 0 0; padding:.63rem 0 0; }
-  .v3-overview .ng-metrics dt { font-size:.67rem; line-height:1.2; }
   .v3-instrument { --v3-plot-height:8.45rem; }
   .v3-chart-legend { margin:.54rem 0 .44rem; font-size:.63rem; }
   .v3-chart-caption { font-size:.67rem; }
@@ -435,7 +371,7 @@
   #ng-editor[data-v3="true"] .ng-form-actions [type="submit"] { flex:1; }
 }
 @media(prefers-reduced-motion:reduce) {
-  #ng-editor[data-v3="true"][open], .v3-destinations[open], .v3-reveal :is(.v3-balance,.v3-instrument) { animation:none; }
+  #ng-editor[data-v3="true"][open], .v3-destinations[open], .v3-reveal .v3-instrument { animation:none; }
   #ng-mobile-navigation .ng-button, .ng-active #ng-mobile-navigation::before, .v3-chart-category { transition:none; }
 }
 @media(prefers-reduced-transparency:reduce) {

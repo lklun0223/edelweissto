@@ -1,3 +1,4 @@
+import {storeReferences} from './reference-cache.mjs';
 import {convertReference,fetchRateHistory,rateIsStale} from './rates.mjs';
 
 const svgNS='http://www.w3.org/2000/svg';
@@ -75,7 +76,7 @@ function drawChart(h,host,history,{tr,shortDate,longDate,formatRate,formatAxis,f
   select(points.length-1);
 }
 
-export function currencyInstrument({h,tr,button,segments,currencies,reference,effectiveRate,shortDate,longDate,locale}) {
+export function currencyInstrument({h,tr,button,segments,currencies,reference,effectiveRate,shortDate,longDate,locale,manualControls,retry,status=()=>''}) {
   if(!currencies.includes(selectedCurrency))selectedCurrency=currencies[0];
   let pair=selectedCurrency,days=selectedRange,history=null,reversed=false,request=null;
   const rateFmt=new Intl.NumberFormat(locale,{minimumFractionDigits:2,maximumFractionDigits:8});
@@ -84,13 +85,17 @@ export function currencyInstrument({h,tr,button,segments,currencies,reference,ef
   const formatRate=value=>rateFmt.format(value);
   const observations=h('div',{class:'ng-fx-observations'});
   const ratePanel=h('div',{class:'ng-fx-rate'});
+  const manualHost=h('div',{class:'ng-fx-manual-host'},manualControls?.(pair));
+  const automatic=h('p',{class:'ng-caption','data-fx-status':'',role:'status'},status());
   const feedback=h('p',{class:'ng-fx-feedback',role:'status'});
   const amount=h('input',{name:'fx_amount',type:'text',inputmode:'decimal',value:'100',oninput:renderCalculator});
   const sourceLabel=h('span',{});
   const result=h('output',{'for':'ng-fx-amount','aria-live':'polite'});
   amount.id='ng-fx-amount';
   const pairChoice=h('select',{'aria-label':tr('Currency pair'),onchange:event=>{
+    if(manualHost.querySelector('form[data-dirty=true]')&&!confirm('Discard unsaved changes?')){event.currentTarget.value=pair;return;}
     selectedCurrency=pair=event.currentTarget.value;
+    manualHost.replaceChildren(...(manualControls?[manualControls(pair)]:[]));
     void load();
   }},...currencies.map(currency=>h('option',{value:currency,selected:pair===currency},currency+' / HKD')));
   const refresh=button(tr('Refresh history'),()=>void load({manual:true}));
@@ -115,13 +120,15 @@ export function currencyInstrument({h,tr,button,segments,currencies,reference,ef
   }
   function present(){
     const current=currentReference(),planning=effectiveRate(pair);
-    ratePanel.replaceChildren(h('p',{class:'ng-fx-pair'},tr('Public reference rate')),
-      h('div',{class:'ng-fx-reading'},h('strong',{class:'ng-fx-value'},current?formatRate(current.rate):'—'),
-        h('small',{},current?'HKD / '+pair:tr('Reference rate unavailable'))),
-      current?h('small',{},longDate(current.date)+' · '+tr(current.source)+(rateIsStale(current)?' · '+tr('Stale'):'')):null,
-      h('div',{class:'ng-fx-planning'},h('small',{},tr('Budget planning rate')),
-        h('strong',{},planning?'1 '+pair+' = '+formatRate(planning.rate)+' HKD':tr('Planning rate unavailable')),
-        planning?h('small',{},tr(planning.source)+' · '+longDate(planning.date)):null));
+    const lead=current??planning;
+    ratePanel.dataset.state=current&&planning?'complete':lead?'partial':'empty';
+    ratePanel.replaceChildren(h('p',{class:'ng-fx-pair'},tr(current?'Public reference':lead?'Planning rate':'Exchange rate')),
+      h('div',{class:'ng-fx-reading'},h('strong',{class:'ng-fx-value'},lead?formatRate(lead.rate):'—'),
+        h('small',{},lead?'HKD / '+pair:tr('No rate saved'))),
+      ...(lead?[h('small',{},longDate(lead.date)+' · '+tr(lead.source)+(current&&rateIsStale(current)?' · '+tr('Stale'):''))]:[]),
+      ...(current&&planning&&current.rate!==planning.rate?[h('div',{class:'ng-fx-planning'},h('small',{},tr('Planning override')),
+        h('strong',{},planning?'1 '+pair+' = '+formatRate(planning.rate)+' HKD':tr('No planning rate')),
+        planning?h('small',{},longDate(planning.date)+' · '+tr(planning.source)):null)]:[]));
     renderCalculator();
     if(history)drawChart(h,observations,history,{tr,shortDate,longDate,formatRate,
       formatAxis:value=>axisFmt.format(value),formatPercent:value=>percentFmt.format(value)+'%'});
@@ -146,19 +153,28 @@ export function currencyInstrument({h,tr,button,segments,currencies,reference,ef
     const controller=new AbortController();
     request=controller;refresh.disabled=true;
     feedback.textContent=tr('Loading published exchange rates…');
+    if(!history){
+      observations.dataset.state='loading';
+      observations.append(h('div',{class:'workie-chart-skeleton','aria-hidden':'true'}));
+    }
     const timer=setTimeout(()=>controller.abort(),9500);
     try{
       const data=await fetchRateHistory(pair,days,{signal:controller.signal});
       if(request!==controller)return;
+      if(!data.points.length&&previous?.points.length)throw Error('The provider returned no observations. Keeping the saved series.');
       history={...data,at:Date.now()};
+      storeReferences(data.points.map(point=>({...point,currency:pair,source:data.source,updated_at:new Date().toISOString()})));
       if(!instrument.isConnected)return;
       try{localStorage.setItem(cachePrefix+pair+':'+days,JSON.stringify(history));}catch{}
       present();
+      observations.dataset.state=history.points.length?'complete':'empty';
       feedback.textContent=tr(!history.points.length?'No published observations in this range.':
         manual&&previous?.points.at(-1)?.date===history.points.at(-1)?.date?
           'No newer observation available.':'');
     }catch{
       if(request!==controller)return;
+      if(!history)observations.replaceChildren();
+      observations.dataset.state='error';
       feedback.textContent=tr(history?'Refresh failed · showing saved observations.':'Exchange-rate history is unavailable. Try refreshing.');
     }finally{
       clearTimeout(timer);
@@ -170,9 +186,13 @@ export function currencyInstrument({h,tr,button,segments,currencies,reference,ef
       segments('ng-fx-range','Chart time range',[[7,'7 days'],[30,'30 days'],[90,'90 days']],days,key=>{
         selectedRange=days=key;void load();
       }),feedback,observations),
-    calculator);
-  queueMicrotask(()=>{
-    if(!instrument.isConnected)return;
+    calculator,h('div',{class:'ng-fx-status-row'},automatic,retry?button(tr('Retry reference rates'),async event=>{
+      const control=event.currentTarget;control.disabled=true;try{await retry();}finally{control.disabled=false;}
+    }):null),manualHost);
+  let started=false;
+  function activate(){
+    if(!instrument.isConnected||started)return;
+    started=true;
     activeConnectionHandler?.abort();
     activeConnectionHandler=new AbortController();
     for(const event of ['online','offline'])addEventListener(event,()=>{
@@ -180,6 +200,8 @@ export function currencyInstrument({h,tr,button,segments,currencies,reference,ef
       else activeConnectionHandler.abort();
     },{signal:activeConnectionHandler.signal});
     void load();
-  });
+  }
+  instrument.addEventListener('workie-visible',activate);
+  queueMicrotask(activate);
   return instrument;
 }

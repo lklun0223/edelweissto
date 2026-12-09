@@ -9,6 +9,7 @@ import {valuationLedger} from './rates.mjs';
 import {equal} from './sync-shared.mjs';
 
 const preference='workie-sync-auto';
+const sessionPreference='workie-sync-session';
 const storage=indexedDBCheckpoints();
 const repository={read:async()=>await readLedger()??emptyLedger(),commit:commitLedger};
 const statusNames={
@@ -30,8 +31,9 @@ const directions={
 };
 
 export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldName,formatField,currencyAmount}) {
-  let sdk,loading,user,transport,engine,checkpoint,unsubscribe,unobserve,busy,review,resuming;
-  let generation=0,timer,host,status='local',message='',dirty=false,auto=false,remoteDirty=false,reconnectedAt=0;
+  let sdk,loading,user,transport,engine,checkpoint,unsubscribe,unobserve,busy,review,initializing;
+  const hosts=new Set();
+  let generation=0,timer,status='local',message='',dirty=false,auto=false,remoteDirty=false,reconnectedAt=0;
   let comparisonAt=null,comparedState=null,remoteChanged=false,localPending=null,localRead=0;
   const t=(en,zh)=>lang()==='zh-Hant'?zh:en;
   const comparisonKey=()=>preference+'-compared:'+transport.owner;
@@ -77,7 +79,8 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
   };
   async function account(current) {
     stop();user=current;
-    if(!current){auto=false;set('local');return;}
+    if(!current){localStorage.removeItem(sessionPreference);auto=false;set('local');return;}
+    localStorage.setItem(sessionPreference,'true');
     transport=sdk.transport(current.uid);
     engine=createSnapshotSync(transport,storage,repository);
     const token=generation;
@@ -91,20 +94,28 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
       void checkLocal();listen();schedule();
     } catch(error) {if(token===generation)set('error',friendly(error));}
   }
+  function initialize() {
+    if(sdk)return Promise.resolve(sdk);
+    return initializing??=loadFirebase().then(value=>{
+      sdk=value;
+      unobserve??=sdk.observe(current=>void account(current));
+      return sdk;
+    }).finally(()=>{initializing=null;});
+  }
   async function connect() {
     if(loading)return;
     if(blocked())return set('error',t('Review local migration before connecting.','請先檢視本機遷移。'));
     if(!navigator.onLine)return set('offline');
     loading=true;draw();
     try {
-      sdk??=await loadFirebase();
-      unobserve??=sdk.observe(current=>void account(current));
-      await sdk.signIn();
+      const client=await initialize();
+      await client.signIn();
     } catch(error) {set('error',friendly(error));}
     finally {loading=false;draw();}
   }
   async function disconnect() {
     localStorage.removeItem(preference);
+    localStorage.removeItem(sessionPreference);
     auto=false;
     stop();user=null;set('local');
     try {await sdk.signOut();}catch(error){set('error',friendly(error));}
@@ -145,6 +156,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
   }
   async function applied(plan,active) {
     if(!writesEnabled)throw Error('Security Rules verification is required before cloud sync can be applied.');
+    if(draftOpen()||blocked())throw Error('This device changed. Review sync again.');
     set('busy',t('Applying the approved changes…','正在套用已確認的變更…'));
     const result=await engine.apply(plan,{consent:true,active});
     if(!active())return;
@@ -156,12 +168,12 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
     set('synced');
   }
   async function sync(manual) {
-    if(!engine||blocked())return;
+    if(!engine||blocked()||draftOpen())return;
     if(!navigator.onLine)return set('offline');
     await locked(async active=>{
       set('checking');
       const plan=await engine.preview();
-      if(!active())return;
+      if(!active()||draftOpen()||blocked())return;
       rememberComparison(plan);
       review=plan;
       if(plan.conflicts.length||plan.first||manual||plan.empty) {
@@ -316,11 +328,18 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
         if(!footer.isConnected&&!sheet.contains(footer))sheet.append(footer);
         if(continuation)body.querySelector('.ng-sync-direction').focus();
       };
+      sheet.dataset.workieSyncReview='';
       sheet.append(body);showPlan();
     },{quick:true});
   }
   function draw() {
-    if(!host?.isConnected)return;
+    for(const host of hosts){
+      if(host.isConnected)drawHost(host);
+      else hosts.delete(host);
+    }
+  }
+  function drawHost(host) {
+    const surface=host.dataset.syncSurface;
     const current=!navigator.onLine?'offline':status==='conflict'||status==='error'?status:
       busy?(status==='checking'?'checking':'busy'):reconnectedAt?(user&&auto&&engine?'reconnecting':'online'):dirty&&user?'pending':status;
     const badge=host.closest('details')?.querySelector('.ng-section-value');
@@ -337,7 +356,8 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
     const syncNow=button(t('Review sync','檢視同步'),()=>void sync(true));
     syncNow.disabled=busy||!user||!navigator.onLine||blocked();
     syncNow.dataset.syncControl='now';
-    const signIn=button(t('Sign in with Google','使用 Google 登入'),()=>void connect());
+    const signIn=button(surface==='landing'?t('Continue with Google','使用 Google 繼續'):
+      t('Sign in with Google','使用 Google 登入'),()=>void connect(),surface==='landing'?'primary':undefined);
     signIn.disabled=loading||!navigator.onLine||blocked();
     signIn.dataset.syncControl='sign-in';
     const disconnectButton=button(t('Disconnect','中斷連線'),()=>void disconnect());
@@ -348,6 +368,14 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
     const text=statusLabel(current)+(message&&current===status?' · '+message:'');
     if(statusNode.textContent!==text)statusNode.textContent=text;
     statusNode.dataset.syncState=current;
+    if(surface==='landing'||surface==='account'){
+      showContent(host,user?h('p',{class:'ng-caption'},user.email??t('Google account','Google 帳戶')):signIn,
+        user?h('div',{class:'ng-actions'},syncNow,review?.conflicts.length?conflicts:null,disconnectButton):null,
+        user||current==='error'||current==='offline'||loading?statusNode:null);
+      if(previousFocus)(host.querySelector('[data-sync-control="'+previousFocus+'"]:not(:disabled)')??statusNode)
+        .focus({preventScroll:true});
+      return;
+    }
     const time=value=>value&&Number.isFinite(Date.parse(value))?
       h('time',{datetime:value},new Date(value).toLocaleString(lang()==='zh-Hant'?'zh-HK':'en-HK')):'—';
     showContent(host,statusNode,
@@ -374,9 +402,9 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
   }
   addEventListener('workie-ledger-change',()=>{if(user){dirty=true;comparedState=null;void checkLocal();draw();schedule();}});
   function resume() {
-    if(!writesEnabled||sdk||loading||resuming||!localStorage.getItem(preference)||!navigator.onLine)return;
-    resuming=loadFirebase().then(value=>{sdk=value;unobserve=sdk.observe(current=>void account(current));})
-      .catch(error=>set('error',friendly(error))).finally(()=>{resuming=null;});
+    if(sdk||loading||initializing||blocked()||!navigator.onLine)return;
+    if(!localStorage.getItem(preference)&&!localStorage.getItem(sessionPreference))return;
+    void initialize().catch(error=>set('error',friendly(error)));
   }
   addEventListener('online',()=>{
     if(status==='offline')status='local';
@@ -387,5 +415,5 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,fieldNam
   addEventListener('offline',draw);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){resume();schedule();}});
   resume();
-  return {attach(node){host=node;draw();}};
+  return {attach(node){hosts.add(node);draw();}};
 }

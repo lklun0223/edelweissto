@@ -7,8 +7,9 @@ export const actionIcons=Object.freeze({
 });
 
 export const permitsMotion=()=>!matchMedia('(prefers-reduced-motion: reduce)').matches;
-const curveByRole={press:'move',hover:'move',enter:'arrive',exit:'leave',reorder:'move',expand:'arrive',
-  navigate:'arrive',number:'arrive',progress:'arrive',replace:'arrive'};
+const curveByRole={flip:'move',slide:'arrive',morph:'move',reflow:'move',expand:'arrive',
+  indicator:'move',press:'move',theme:'arrive',cascade:'arrive',
+  hover:'move',enter:'arrive',exit:'leave',reorder:'move',navigate:'arrive',number:'arrive',progress:'arrive',replace:'arrive',landing:'arrive',waterfall:'arrive'};
 const motions=new WeakMap();
 function timing(role) {
   const style=getComputedStyle(document.documentElement);
@@ -18,18 +19,23 @@ function timing(role) {
 export function stopMotion(node,role) {
   motions.get(node)?.get(role)?.cancel();
 }
-export function move(node,role,frames) {
+export function move(node,role,frames,{delay=0,duration,easing}={}) {
   if(!node)return;
   stopMotion(node,role);
   if(!permitsMotion()||!node.isConnected)return;
   let active=motions.get(node);
   if(!active){active=new Map();motions.set(node,active);}
-  const animation=node.animate(frames,timing(role));
+  const defaults=timing(role);
+  const animation=node.animate(frames,{...defaults,duration:duration??defaults.duration,easing:easing??defaults.easing,delay,fill:delay?'backwards':'none'});
+  animation.id='workie-'+role;
   active.set(role,animation);
   animation.finished.catch(()=>{}).finally(()=>{if(active.get(role)===animation)active.delete(role);});
   return animation;
 }
 export const replaceMotion=node=>move(node,'replace',[{opacity:.72,translate:'0 3px'},{opacity:1,translate:'none'}]);
+export const slideMotion=(node,direction)=>move(node,'slide',[
+  {translate:direction*40+'px 0',clipPath:'inset(0 0 0 3%)'},{translate:'none',clipPath:'inset(0)'},
+]);
 
 export function installControlMotion(doc) {
   const selector=':is(#nextgen-workspace,#ng-editor,.ng-workie-surface,#ng-mobile-navigation) button:not(:disabled)';

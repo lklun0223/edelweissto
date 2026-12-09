@@ -256,7 +256,7 @@ body.ng-active:has(#nextgen-workspace[data-folio="true"]) {
 
 /* Budget reads as an ordered ledger. Categories act directly on its rows.
    The secondary column reconciles the plan without burying the main list. */
-#ng-content[data-route="Budget"] { display:block; }
+#ng-content[data-route="Budget"] { display:grid; grid-template-columns:minmax(0,1fr); gap:var(--ng-panel-gap); }
 .folio-budget-command {
   display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.35rem 1rem;
   border-block:1px solid var(--folio-rule);

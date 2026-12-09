@@ -1,3 +1,4 @@
+import {referenceSnapshot,validReference} from './reference-cache.mjs';
 import {clone,emptyLedger,isSnapshotSettlement,migrateLegacy,validateRelations} from './ledger.mjs';
 import {validateSettlementHistory,validateSundaySavings,validateWeeklyFormulaExpenses,validateWeeklyFormulaIncomes} from './weekly-settlement.mjs';
 import {inspectLedger,stageLegacy,verifySnapshot} from './legacy-vault.mjs';
@@ -7,9 +8,16 @@ export async function digest(value) {
   const hash=await crypto.subtle.digest('SHA-256',bytes);
   return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');
 }
+export function workspacePreview() {
+  if(typeof location==='undefined'||!['localhost','127.0.0.1','[::1]'].includes(location.hostname))return null;
+  const mode=new URLSearchParams(location.search).get('workspace');
+  return ['empty','sample'].includes(mode)?mode:null;
+}
+
 function open() {
   return new Promise((resolve,reject)=>{
-    const request=indexedDB.open('workie-nextgen-ledger',1);
+    const preview=workspacePreview();
+    const request=indexedDB.open(preview?'workie-terminal-'+preview+'-preview':'workie-nextgen-ledger',1);
     request.onupgradeneeded=()=>{
       request.result.createObjectStore('state');
       request.result.createObjectStore('restore',{keyPath:'id'});
@@ -252,6 +260,13 @@ export async function restoreLedger(id,expectedRevision) {
 export async function exportLedger(ledger) {
   const payload=clone(ledger);
   delete payload.replacementDeletes;
+  const currencies=new Set(ledger.records.flatMap(row=>[row.data.currency,row.budgetBaseline?.currency]).concat(ledger.settings.currency));
+  const references=new Map();
+  for(const row of [...(ledger.reference_rates??[]),...referenceSnapshot()])if(validReference(row)&&currencies.has(row.currency)){
+    const key=row.currency+' '+row.date,previous=references.get(key);
+    if(!previous||Date.parse(row.updated_at)>=Date.parse(previous.updated_at))references.set(key,row);
+  }
+  if(references.size)payload.reference_rates=[...references.values()];
   const exportedAt=Date.now();
   if(payload.settings.timer) {
     const timer=payload.settings.timer;

@@ -60,6 +60,25 @@ export const schema = {
   trip:{description:text,destination:note,currency:{...currency,optional:true},start_date:optionalDate,end_date:optionalDate,
     status:{...enumerated(['PLANNED','CONFIRMED','CANCELLED']),optional:true},scenario:{...text,optional:true},note},
   trip_budget_item:{...budgetFields,trip_id:{type:'string',maxLength:180}},
+  itinerary_stage:{description:text,trip_id:{type:'string',maxLength:180},
+    sequence:{type:'number',integer:true,minimum:0,maximum:1000},
+    mode:enumerated(['stay','flight','train','bus','walk','car','ferry','unknown']),
+    departure_location:{...text,nullable:true,optional:true},arrival_location:{...text,nullable:true,optional:true},
+    departure_country:{...text,nullable:true,optional:true},arrival_country:{...text,nullable:true,optional:true},
+    departure_date:optionalDate,arrival_date:optionalDate,
+    departure_zone:{type:'timezone',nullable:true,optional:true},arrival_zone:{type:'timezone',nullable:true,optional:true},
+    departure_at:{type:'instant',nullable:true,optional:true},arrival_at:{type:'instant',nullable:true,optional:true},
+    duration_minutes:{type:'number',integer:true,minimum:0,maximum:525600,nullable:true,optional:true},
+    timing:{...enumerated(['UNKNOWN','ESTIMATE','CONFIRMED']),optional:true},
+    planning_status:{...enumerated(['PROPOSED','APPROVED']),optional:true},
+    booking_status:{...enumerated(['UNVERIFIED','PLANNED','CONFIRMED','CANCELLED','COMPLETED']),optional:true},
+    departure_lat:{type:'number',minimum:-90,maximum:90,nullable:true,optional:true},
+    departure_lon:{type:'number',minimum:-180,maximum:180,nullable:true,optional:true},
+    arrival_lat:{type:'number',minimum:-90,maximum:90,nullable:true,optional:true},
+    arrival_lon:{type:'number',minimum:-180,maximum:180,nullable:true,optional:true},
+    route_geometry:{type:'coordinates',nullable:true,optional:true},operator:{...text,nullable:true,optional:true},service_number:{...text,nullable:true,optional:true},
+    accommodation:note,transfer:note,source:note,source_date:optionalDate,budget_item_id:reference,note},
+
   fixed_bill_rule:{description:text,amount,currency,due_date:date,
     frequency:enumerated(['MONTHLY','WEEKLY','ONCE']),bill:enumerated(['rent','water','electricity','internet','phone','other']),
     end_date:optionalDate,active:{type:'boolean',optional:true},note},
@@ -94,7 +113,7 @@ export const schema = {
     source:{...note},source_date:optionalDate,address:{...note},note},
 };
 export const importModules=Object.freeze({
-  budget:['budget_item'],trips:['trip','trip_budget_item'],
+  budget:['budget_item'],trips:['trip','trip_budget_item','itinerary_stage'],
   finance:['income_entry','expense','cash_event','grant','loan','savings_deposit','balance','account','account_transfer','fixed_bill_rule','bill_payment','fx_quote'],
   schedule:['student','lesson','lesson_series'],preparation:['task','course','housing_option','document'],
 });
@@ -103,6 +122,20 @@ const relationships=new Set(['trip_id','student_id','budget_item_id','rule_id','
 export const importRegistry=Object.freeze(Object.fromEntries(Object.entries(importModules).flatMap(([module,entities])=>
   entities.map(entity=>[entity,Object.freeze({module,fields:schema[entity],
     references:Object.keys(schema[entity]).filter(field=>relationships.has(field))})]))));
+// Ordinary transfers, backup and sync retain the full record registry.
+export const aiImportModules=Object.freeze({
+  budget:importModules.budget,trips:importModules.trips,finance:importModules.finance,
+});
+const tutoringFields={
+  income_entry:new Set(['source_id']),
+  cash_event:new Set(['student_id','work_income_id','included_work_ids','lesson_date','start_time','end_time','duration']),
+};
+export const aiImportRegistry=Object.freeze(Object.fromEntries(Object.values(aiImportModules).flat().map(entity=>{
+  const {module,fields,references}=importRegistry[entity];
+  const allowed=Object.fromEntries(Object.entries(fields).filter(([key])=>!tutoringFields[entity]?.has(key)));
+  return [entity,Object.freeze({module,fields:Object.freeze(allowed),
+    references:Object.freeze(references.filter(key=>Object.hasOwn(allowed,key)))})];
+})));
 const localReference=/^[a-z][a-z0-9_-]{0,39}$/;
 export const importActions=Object.freeze({
   ADD:['entity','data'],UPDATE:['entity','record_id','expected_revision','changes'],
@@ -182,7 +215,10 @@ function validateFields(fields, entity, path, patch, asOf) {
       catch {problem(where,'expected a valid IANA time zone');}
     } else if (rule.type==='instant') {
       if(typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(value) ||
-        !Number.isFinite(Date.parse(value))) problem(where,'expected a verified UTC instant');
+        (!Number.isFinite(Date.parse(value))||new Date(value).toISOString().replace('.000Z','Z')!==value.replace('.000Z','Z'))) problem(where,'expected a verified UTC instant');
+    } else if (rule.type==='coordinates') {
+      if(!Array.isArray(value)||value.length<2||value.length>500||value.some(point=>!Array.isArray(point)||point.length!==2||
+        !Number.isFinite(point[0])||point[0]<-180||point[0]>180||!Number.isFinite(point[1])||point[1]<-90||point[1]>90))problem(where,'expected 2–500 real [longitude, latitude] points');
     } else if (rule.type==='references') {
       if(!Array.isArray(value)||value.length>100||new Set(value).size!==value.length||
         value.some(id=>typeof id!=='string'||!id.trim()||id.length>180))problem(where,'expected up to 100 distinct record IDs');
@@ -278,7 +314,7 @@ export class BatchIdentifierError extends Error {
   }
 }
 
-export function parseWtp(source, {asOf=null}={}) {
+export function parseWtp(source, {asOf=null,ai=false}={}) {
   if (typeof source!=='string' || source.length>maxBytes || new TextEncoder().encode(source).length>maxBytes) {
     problem('$',`expected JSON text of no more than ${maxBytes} bytes`);
   }
@@ -302,6 +338,14 @@ export function parseWtp(source, {asOf=null}={}) {
     if(!Object.hasOwn(operation,'op'))problem(`${path}.op`,'required property missing. Use ADD for new records, UPDATE for edits or DELETE for removals.');
     if(!['ADD','UPDATE','DELETE'].includes(operation.op))problem(`${path}.op`,'expected ADD, UPDATE or DELETE');
     if (!Object.hasOwn(schema,operation.entity)) problem(`${path}.entity`,'unsupported entity');
+    if(ai){
+      if(!Object.hasOwn(importActions,operation.op))problem(path+'.op','AI Import supports ADD and UPDATE. Remove records manually in Workie.');
+      const rules=aiImportRegistry[operation.entity];
+      if(!rules)problem(path+'.entity','This record type is outside AI Import scope.');
+      const part=operation.op==='ADD'?'data':'changes';
+      if(object(operation[part]))for(const key of Object.keys(operation[part]))
+        if(!Object.hasOwn(rules.fields,key))problem(path+'.'+part+'.'+key,'This field is outside AI Import scope.');
+    }
     const base=['op','entity'];
     if(operation.op==='ADD') {
       keys(operation,path,[...base,'data',...(Object.hasOwn(operation,'local_ref')?['local_ref']:[])]);
@@ -349,7 +393,10 @@ export function previewWtp(batch, lookup) {
   });
 }
 
-export const schemaForPrompt = (entities=Object.keys(schema),{ai=false}={}) => JSON.stringify({protocol,version,maxOperations,
+export const schemaForPrompt = (entities=null,{ai=false}={}) => {
+  const supported=(entities??Object.keys(ai?aiImportRegistry:schema))
+    .filter(key=>Object.hasOwn(ai?aiImportRegistry:schema,key));
+  return JSON.stringify({protocol,version,maxOperations,
   value_rules:{
     currency:'ISO 4217 uppercase currency code. Amounts preserve their original currency.',
     currencies:[...validCurrency],
@@ -357,10 +404,12 @@ export const schemaForPrompt = (entities=Object.keys(schema),{ai=false}={}) => J
     date:'Valid YYYY-MM-DD calendar date. Null is permitted only for fields marked nullable.',
     references:'Copy existing immutable IDs from selected record context. Do not invent a reference.',
     income_entry:'Reporting income summary. Actual exchange cash is reconciled separately through balances, savings deposits and cash events.',
+    itinerary_stage:'One ordered transport stage or destination stay linked to a Trip. UTC instants require the exact local location and IANA zone. Omit unknown times; duration_minutes may be a labelled estimate. departure_date/arrival_date can retain dates with unknown times. booking_status and planning_status are separate. budget_item_id links an existing Trip cost without creating payments. Use exact departure_location/arrival_location names and departure_country/arrival_country. Verified departure_lat/departure_lon and arrival_lat/arrival_lon are decimal degrees, supplied as pairs. route_geometry contains only verified actual route [longitude, latitude] points, never a guessed line. Missing coordinates are geocoded from place names and countries; ambiguous results require selection.',
     fx_quote:'rate is HKD per one unit of currency, with a recorded date and source.',
     weekly_balance_effect:'For linked Budget payments and their refunds only. BUDGET_ONLY excludes the movement from weekly funds; TRACKED includes it once. New payments default to BUDGET_ONLY. Omit on UPDATE to preserve the existing treatment.',
     shares:'participants is an array of {name, share, self}. share ranges from 0 to 1, totals 1, and exactly one participant has self:true.',
   },
   operations:ai?{...importActions,optional_ADD:['local_ref']}:{...importActions,DELETE:['entity','record_id','expected_revision']},
-  fields:Object.fromEntries(entities.map(key=>[key,ai?importRegistry[key].fields:schema[key]])),
-  ...(ai?{reference_fields:Object.fromEntries(entities.map(key=>[key,importRegistry[key].references]))}:{})},null,2);
+  fields:Object.fromEntries(supported.map(key=>[key,ai?aiImportRegistry[key].fields:schema[key]])),
+  ...(ai?{reference_fields:Object.fromEntries(supported.map(key=>[key,aiImportRegistry[key].references]))}:{})},null,2);
+};

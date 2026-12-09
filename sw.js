@@ -1,10 +1,12 @@
-const CACHE = 'workie-nextgen-shell-dd9f93f7d835a604';
+const CACHE = 'workie-p4-production-v26';
+const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
   "manifest.json",
   "icon-192.png",
   "icon-512.png",
   "nextgen/ai-import-ui.mjs",
+  "nextgen/ai-preparation.mjs",
   "nextgen/allocation-view.mjs",
   "nextgen/backup-merge.mjs",
   "nextgen/backup-replacement.mjs",
@@ -18,6 +20,9 @@ const SHELL_PATHS = [
   "nextgen/editorial.css",
   "nextgen/exchange-progress.mjs",
   "nextgen/expense-analytics.js",
+  "nextgen/flip-number.mjs",
+  "nextgen/live-motion.mjs",
+  "nextgen/identity.css",
   "nextgen/folio.css",
   "nextgen/i18n.mjs",
   "nextgen/inter-variable.woff2",
@@ -25,15 +30,24 @@ const SHELL_PATHS = [
   "nextgen/interaction.mjs",
   "nextgen/journey-options.mjs",
   "nextgen/ledger.mjs",
+  "nextgen/locations.mjs",
+  "nextgen/currency-display.mjs",
+  "nextgen/itinerary.mjs",
+  "nextgen/itinerary-editor.mjs",
   "nextgen/legacy-vault.mjs",
   "nextgen/legacy-work.mjs",
   "nextgen/lesson-time.mjs",
   "nextgen/lucide-1.8.0.js",
+  "nextgen/p4-preview.css",
+  "nextgen/terminal-editors.css",
+  "nextgen/p4-preview.mjs",
   "nextgen/presentation.css",
   "nextgen/presentation.mjs",
   "nextgen/product-finance.mjs",
   "nextgen/product.css",
   "nextgen/rates.mjs",
+  "nextgen/reference-cache.mjs",
+  "nextgen/automatic-fx.mjs",
   "nextgen/refinement.css",
   "nextgen/repository.mjs",
   "nextgen/sync-firebase.mjs",
@@ -49,7 +63,12 @@ const SHELL_PATHS = [
   "nextgen/workspace.css",
   "nextgen/workspace.mjs",
   "nextgen/wtp-prompt.mjs",
-  "nextgen/wtp.mjs"
+  "nextgen/wtp.mjs",
+  "nextgen/p4-map/map.js",
+  "nextgen/p4-map/model.js",
+  "nextgen/p4-map/assets/geography.js",
+  "nextgen/p4-map/sources.html",
+  ...(loopback?['nextgen/p4-fixture.mjs','nextgen/p4-itinerary-review.mjs']:[])
 ];
 const url = path => new URL(path, self.registration.scope).href;
 const shell = new Set(SHELL_PATHS.map(url));
@@ -58,8 +77,8 @@ const cacheName = cachePrefix + CACHE;
 
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(SHELL_PATHS.map(path => new Request(url(path), {cache: 'reload'})))));
-  // Wait for older tabs unless the only Workie tab explicitly requests the update.
+    cache.addAll(SHELL_PATHS.map(path => new Request(url(path), {cache: 'reload'})))).then(()=>{if(loopback)return self.skipWaiting();}));
+  // Production waits for open clients or the single-tab update confirmation.
 });
 self.addEventListener('message', event => {
   if(event.data!=='workie-install-update'||!event.ports[0]||event.source?.type!=='window')return;
@@ -92,6 +111,13 @@ self.addEventListener('fetch', event => {
   if (!appEntry && !shell.has(href)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
-    return await cache.match(appEntry ? url('index.html') : href) ?? fetch(event.request);
+    const key=appEntry?url('index.html'):href;
+    if(['127.0.0.1','localhost','[::1]'].includes(root.hostname)) {
+      try {
+        const response=await fetch(event.request,{cache:'no-store'});
+        if(response.ok){try{await cache.put(key,response.clone());}catch{}return response;}
+      }catch{}
+    }
+    return await cache.match(key) ?? fetch(event.request);
   })());
 });

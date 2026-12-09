@@ -1,5 +1,7 @@
+import {validateItinerary} from './itinerary.mjs';
+import {cachedReference,validReference} from './reference-cache.mjs';
 import {allocateWaterfall,expectedCoverage} from './coverage.mjs';
-import {schema,parseWtp,validateRecord,batchHash,previewWtp,importActions,importRegistry} from './wtp.mjs';
+import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,importRegistry} from './wtp.mjs';
 import {calendarDay,lessonInterval,weekOf} from './lesson-time.mjs';
 import {migrateWorkDetails} from './legacy-work.mjs';
 import {validateJourney} from './exchange-progress.mjs';
@@ -203,10 +205,12 @@ function cashDirection(row) {
 }
 export function quote(ledger,currency,asOf=today()) {
   if(currency==='HKD') return {rate:1,date:asOf,source:'Base currency'};
-  return ledger.records.filter(row=>row.entity==='fx_quote'&&row.data.currency===currency&&row.data.date<=asOf&&
+  const recorded=ledger.records.filter(row=>row.entity==='fx_quote'&&row.data.currency===currency&&row.data.date<=asOf&&
     Number.isFinite(row.data.rate)&&row.data.rate>0&&
     (!row.data.retrieved||Date.parse(asOf)-Date.parse(row.data.date)<=7*86400000)).reverse()
     .sort((a,b)=>b.data.date.localeCompare(a.data.date)||Number(!!a.data.retrieved)-Number(!!b.data.retrieved))[0]?.data??null;
+  const reference=cachedReference(currency,asOf,{additional:ledger.reference_rates??[]});
+  return !recorded||reference&&reference.date>recorded.date?reference:recorded;
 }
 export function convert(ledger,amount,currency,asOf=today()) {
   const rate=quote(ledger,currency,asOf)?.rate;
@@ -217,6 +221,7 @@ export function convert(ledger,amount,currency,asOf=today()) {
   return Number.isSafeInteger(result)?result:null;
 }
 export function convertUnits(ledger,amount,from,to,asOf=today()) {
+  if(cents(amount)===0)return 0;
   if(from===to)return cents(amount);
   const source=convert(ledger,amount,from,asOf),targetRate=quote(ledger,to,asOf)?.rate;
   if(source===null || !targetRate)return null;
@@ -246,13 +251,13 @@ export function reconcileBalance(ledger,id) {
   const balance=ledger.records.find(row=>row.id===id && row.entity==='balance');
   if(!balance) throw Error('Balance record was not found.');
   const included=balance.data.scope==='ACCOUNT'?accountMovements(ledger,balance.data.account_id,balance.data.as_of):
-    trackedActuals(ledger,actuals(ledger,balance.data.as_of));
+    trackedActuals(ledger,actualCashRecords(ledger,balance.data.as_of));
   balance.reconciliation=included
     .map(row=>({id:row.id,fingerprint:fingerprint(row)}));
   balance.requiresReconciliation=false;
   return balance;
 }
-function actuals(ledger,asOf,includeLegacyWeeklyEstimate=true) {
+export function actualCashRecords(ledger,asOf,includeLegacyWeeklyEstimate=true) {
   const week=weekOf(asOf);
   const details=includedExpenseDetails(ledger,asOf);
   return ledger.records.filter(row=>cashDirection(row)!==0 && expenseClassification(ledger,row)!=='ARCHIVE' && (row.data.date<=asOf||
@@ -266,7 +271,7 @@ export function includedExpenseDetails(ledger,asOf=today()) {
     .map(row=>[row.id,aggregates.get(row.data.included_in_general_id)]));
 }
 export function recordedMovements(ledger,asOf=today(),{includeLegacyWeeklyEstimate=true}={}) {
-  return trackedActuals(ledger,actuals(ledger,asOf,includeLegacyWeeklyEstimate)).map(row=>{
+  return trackedActuals(ledger,actualCashRecords(ledger,asOf,includeLegacyWeeklyEstimate)).map(row=>{
     const direction=cashDirection(row);
     const value=paymentValue(ledger,row);
     const kind=row.entity==='savings_deposit'?'savings':
@@ -285,7 +290,7 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
     (!exchangeOverrideOnly||row.data.scope==='EXCHANGE') && row.data.as_of<=asOf).reverse()
     .sort((a,b)=>b.data.as_of.localeCompare(a.data.as_of));
   const base=balances[0]??null, issues=[], historyReview=[],changes=[],applied=[];
-  const cashRecords=actuals(ledger,asOf);
+  const cashRecords=actualCashRecords(ledger,asOf);
   if(base?.requiresReconciliation) issues.push('Confirm the imported balance and its included payments.');
   const included=new Map((base?.reconciliation??[]).map(entry=>[entry.id,entry]));
   const details=includedExpenseDetails(ledger,asOf);
@@ -360,7 +365,9 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
       ...refunds.map(refund=>{const value=paymentValue(ledger,refund);return value===null?null:-value;}),
     ]);
     const currency=row.data.currency,originalCurrency=row.budgetBaseline?.currency??currency;
-    const estimate=native=>native===null?null:convert(valuationLedger,native/100,currency,asOf);
+    // Closed plans retain their completion-date valuation, not today's planning rate.
+    const valuationDate=complete?row.data.completed_on:asOf;
+    const estimate=native=>native===null?null:convert(complete?ledger:valuationLedger,native/100,currency,valuationDate);
     const planned=estimate(required);
     const netNative=paidGross===null||refundsInItemCurrency===null?null:sum([paidGross,-refundsInItemCurrency]);
     const netAtPlanningRate=estimate(netNative);
@@ -382,9 +389,9 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
       openNative;
     return {id:row.id,category:row.data.category,currency,originalCurrency,
       required,originalNative:original,remaining,paidNative:paidAgainstPlan,unlinkedPaid,
-      missingQuote:!quote(valuationLedger,currency,asOf),missingOriginalQuote:!quote(valuationLedger,originalCurrency,asOf),
-      planned,planningQuote:quote(valuationLedger,currency,asOf),reconciliation,
-      original:original===null?null:convert(valuationLedger,original/100,originalCurrency,asOf),
+      missingQuote:!quote(complete?ledger:valuationLedger,currency,valuationDate),missingOriginalQuote:!quote(complete?ledger:valuationLedger,originalCurrency,valuationDate),
+      planned,planningQuote:quote(complete?ledger:valuationLedger,currency,valuationDate),reconciliation,
+      original:original===null?null:convert(complete?ledger:valuationLedger,original/100,originalCurrency,valuationDate),
       linkedPayments:payments.length,paymentIds:payments.map(payment=>payment.id),refundIds:refunds.map(refund=>refund.id),
       paid:actualPaid,complete,deposit,
       cents:remaining===null?null:convert(valuationLedger,remaining/100,currency,asOf)};
@@ -507,6 +514,11 @@ export function validateRelations(ledger, operations=new Map()) {
   const settings=ledger.settings;
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Workspace settings need recovery.');
   validateJourney(settings);
+  if(ledger.reference_rates!==undefined&&(!Array.isArray(ledger.reference_rates)||ledger.reference_rates.some(row=>!validReference(row))))throw Error('Saved reference metadata is invalid.');
+  if(settings.fx_overrides!==undefined){
+    if(!settings.fx_overrides||typeof settings.fx_overrides!=='object'||Array.isArray(settings.fx_overrides))throw Error('Planning overrides are invalid.');
+    for(const [currency,row] of Object.entries(settings.fx_overrides))if(!/^[A-Z]{3}$/.test(currency)||currency==='HKD'||!Number.isFinite(row?.rate)||row.rate<=0||row.rate>1e9||!/^\d{4}-\d{2}-\d{2}$/.test(row.date)||new Date(row.date).toISOString().slice(0,10)!==row.date)throw Error('Planning override is invalid.');
+  }
   if(settings.widgets!==undefined&&(!Array.isArray(settings.widgets)||new Set(settings.widgets).size!==settings.widgets.length||
     settings.widgets.some(id=>!['payments','milestones','work'].includes(id))))throw Error('Overview widget settings are invalid.');
   if(settings.scenarios!==undefined&&(!Array.isArray(settings.scenarios)||settings.scenarios.some(row=>
@@ -544,6 +556,7 @@ export function validateRelations(ledger, operations=new Map()) {
     try {new Intl.DateTimeFormat('en',{timeZone:timer.time_zone});}
     catch {throw Error('The saved timer time zone is invalid.');}
   }
+  validateItinerary(ledger.records,reject);
   const records=new Map(ledger.records.map(row=>[row.id,row]));
   const linkedExpenseCents=new Map();
   if(timer && !records.has(timer.student_id)) reject('The active timer still uses this student.','student_id',timer.student_id);
@@ -763,12 +776,9 @@ export async function prepareAIImport(ledger,source) {
 }
 
 export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPlan=null,aiImport=false}={}) {
-  const batch=parseWtp(source,{asOf:today()}),hash=await batchHash(batch);
+  const batch=parseWtp(source,{asOf:today(),ai:aiImport}),hash=await batchHash(batch);
   const previous=ledger.batches.find(entry=>entry.id===batch.batch_id);
   if(previous) throw Error(previous.hash===hash?'This batch was already applied.':'This batch ID was used with different content.');
-  for(const [index,{op}] of batch.operations.entries()) {
-    if(aiImport&&!Object.hasOwn(importActions,op))throw Error('$.operations['+index+'].op: AI Import supports ADD and UPDATE. Remove records manually in Workie.');
-  }
   const diff=previewWtp(batch,(entity,id)=>{
     const row=ledger.records.find(record=>record.id===id && record.entity===entity);
     return row?{revision:row.revision,data:row.data}:null;
@@ -863,19 +873,43 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   if(aiImport) {
     const byId=new Map(next.records.map(row=>[row.id,row]));
     for(const [index,change] of diff.entries()) {
-      const {trip_id,budget_item_id,source_id}=change.after;
+      const {trip_id,budget_item_id}=change.after;
+      const fields=batch.operations[index].data??batch.operations[index].changes;
+      for(const field of aiImportRegistry[change.entity].references.filter(key=>Object.hasOwn(fields,key))) {
+        const values=Array.isArray(change.after[field])?change.after[field]:[change.after[field]];
+        if(values.some(value=>byId.has(value)&&!Object.hasOwn(aiImportRegistry,byId.get(value).entity)))
+          throw Error('$.operations['+index+'].'+(change.op==='ADD'?'data.':'changes.')+field+': Linked record is outside AI Import scope.');
+      }
       if(change.entity==='task'&&trip_id&&budget_item_id&&byId.get(budget_item_id)?.data.trip_id!==trip_id)
         throw Error('$.operations['+index+'].budget_item_id: Choose a planned cost from the same trip.');
-      if(change.entity==='income_entry'&&source_id&&!['student','lesson'].includes(byId.get(source_id)?.entity))
-        throw Error('$.operations['+index+'].source_id: Choose an existing student or lesson.');
     }
   }
   const warnings=[];
+  if(aiImport){
+    const seen=ledger.records.filter(row=>row.entity==='fx_quote');
+    for(let index=0;index<diff.length;index++){
+      const change=diff[index];
+      if(change.entity!=='fx_quote'||change.op!=='ADD')continue;
+      const same=seen.find(row=>row.data.currency===change.after.currency&&row.data.date===change.after.date&&
+        row.data.rate===change.after.rate&&row.data.source===change.after.source);
+      if(same){
+        next.records=next.records.filter(row=>row.id!==change.record_id);diff.splice(index--,1);
+        warnings.push('Identical reference already saved · '+change.after.currency+' · '+change.after.date);
+      }else{
+        if(seen.some(row=>row.data.currency===change.after.currency&&row.data.date===change.after.date&&row.data.rate!==change.after.rate))
+          warnings.push('Conflicting reference · '+change.after.currency+' · '+change.after.date+' · existing '+seen.filter(row=>row.data.currency===change.after.currency&&row.data.date===change.after.date).map(row=>row.data.rate+' ('+row.data.source+')').join(', ')+' · proposed '+change.after.rate+' ('+change.after.source+')');
+        seen.push({data:change.after});
+      }
+    }
+  }
+  const duplicateCandidates=[...ledger.records];
+  const normalized=value=>String(value??'').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g,' ');
   for(const change of diff.filter(change=>change.op==='ADD')) {
     if(change.entity==='document') warnings.push('Attach the local file for '+change.after.description+' after importing its metadata.');
-    if(ledger.records.some(row=>row.entity===change.entity && row.data.description===change.after.description &&
-      row.data.amount===change.after.amount && row.data.currency===change.after.currency &&
-      row.data.date===change.after.date)) warnings.push('Possible duplicate '+change.after.description);
+    if(duplicateCandidates.some(row=>row.entity===change.entity&&(
+      normalized(row.data.description)===normalized(change.after.description)&&row.data.amount===change.after.amount&&row.data.currency===change.after.currency&&row.data.date===change.after.date||
+      change.entity==='trip'&&normalized(row.data.destination)&&normalized(row.data.destination)===normalized(change.after.destination)&&row.data.start_date===change.after.start_date&&row.data.end_date===change.after.end_date))) warnings.push('Possible duplicate '+change.after.description);
+    duplicateCandidates.push({entity:change.entity,data:change.after});
   }
   return {batch,hash,diff,next,warnings,before:financialModel(ledger),after:financialModel(next)};
 }

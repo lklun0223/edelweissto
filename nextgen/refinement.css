@@ -29,19 +29,6 @@ body.ng-active, #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
 }
 .ng-money[data-size="wide"] { font-size: .76em; }
 .ng-money[data-size="long"] { font-size: .85em; }
-.v3-balance .folio-balance-amount {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: baseline;
-  gap: .42em;
-  font-family: var(--workie-figures);
-  font-variant-numeric: lining-nums tabular-nums;
-  font-optical-sizing: none;
-}
-.v3-balance .folio-balance-amount strong { font-weight: 620; white-space: nowrap; }
-.v3-balance .folio-balance-amount[data-size="long"] { font-size: clamp(1.85rem,4vw,3.5rem); }
-.v3-balance .folio-balance-amount[data-size="wide"] { font-size: clamp(1.1rem,3.05vw,2.62rem); }
-.v3-balance .folio-currency { flex: none; font-family: var(--ui-font); font-weight: 620; }
 .ng-action-control, .ng-action-close {
   display: inline-flex; align-items: center; justify-content: center; gap: .44rem;
   min-block-size: 44px; touch-action: manipulation;
@@ -63,13 +50,13 @@ body.ng-active, #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
   align-items: start; gap: clamp(1rem,3vw,2rem); margin: .4rem 0 1.4rem;
 }
 .ng-pre-insights { min-width: 0; }
-.ng-expense-composer,.ng-recent-expenses,.ng-travel-capacity {
+.ng-expense-composer,.ng-recent-expenses {
   min-width: 0; padding: clamp(.9rem,2vw,1.35rem);
   background: var(--product-surface); border: 1px solid var(--product-line); border-radius: 19px;
   box-shadow: var(--product-shadow);
 }
 .ng-expense-composer { display: grid; gap: .64rem; }
-#nextgen-workspace :is(.ng-expense-composer,.ng-recent-expenses,.ng-travel-capacity) h2 {
+#nextgen-workspace :is(.ng-expense-composer,.ng-recent-expenses) h2 {
   margin: 0; font-family: var(--ng-display); font-size: clamp(1.65rem,2.8vw,2.2rem);
 }
 .ng-expense-composer .ng-field { margin: 0; min-width: 0; }
@@ -227,5 +214,4 @@ body.ng-active, #ng-editor[data-folio="true"], .ng-budget-transfer-dialog {
 :is(.ng-action-control,.ng-action-close):disabled { opacity: .48; box-shadow: none; cursor: not-allowed; }
 @media (max-width: 440px) {
   #nextgen-workspace :is(.ng-plan-summary dd,.ng-metrics dd,.v3-insight dd) { font-size: clamp(.78rem,3.25vw,.91rem); }
-  .v3-balance .folio-balance-amount { font-size: clamp(2.05rem,9.4vw,2.65rem); }
 }

@@ -1,5 +1,5 @@
-import {allocateFunding,allocateWaterfall} from './coverage.mjs';
-import {financialModel,isSnapshotSettlement,paymentValue,recordedMovements,today} from './ledger.mjs';
+import {allocateFunding,allocateWaterfall,FUNDING_GROUPS} from './coverage.mjs';
+import {actualCashRecords,financialModel,isSnapshotSettlement,paymentValue,recordedMovements,today} from './ledger.mjs';
 
 export function sumKnown(values) {
   if(values.some(value=>!Number.isSafeInteger(value)))return null;
@@ -9,6 +9,10 @@ export function sumKnown(values) {
 
 export function difference(left,right) {
   return sumKnown([left,right===null?null:-right]);
+}
+
+export function expenditureSummary(paid,outstanding) {
+  return {paid,outstanding,total:sumKnown([paid,outstanding])};
 }
 
 export function budgetScope(row) {
@@ -60,15 +64,23 @@ export function planPosition(model,scope=null) {
     expectedPosition:difference(model.expected,total)};
 }
 
-export function fundingPosition(model) {
+export function fundingPosition(model,ledger=null,asOf=today()) {
   // One entry per active obligation. Trip-linked budget records move groups,
   // while linked payments are already reconciled into the remaining amount.
   const scopes=new Map(model.budgetRows.map(row=>[row.id,budgetScope(row)]));
   const obligations=model.obligations.map(item=>scopes.get(item.id)?{...item,category:'TRIPS'}:item);
   const total=sumKnown(obligations.map(item=>item.cents));
-  return {obligations,funding:allocateFunding(model.available,model.missing?null:model.approved,obligations),
+  const position={obligations,funding:allocateFunding(model.available,model.missing?null:model.approved,obligations),
     total,expected:model.expected,available:model.available,
     coverage:total!==null&&total>0&&model.expected!==null?model.expected*100/total:null};
+  if(ledger) {
+    const trips=new Set(ledger.records.filter(row=>row.entity==='trip'&&row.data.status!=='CANCELLED').map(row=>row.id));
+    position.paidByGroup=new Map(FUNDING_GROUPS.map(({id})=>{
+      const group=obligations.filter(row=>row.category===id);
+      return [id,id==='TRIPS'?tripSpending(ledger,group,trips,asOf).paid:sumKnown(group.map(row=>row.paid))];
+    }));
+  }
+  return position;
 }
 
 export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledger) {
@@ -107,15 +119,36 @@ export function travelCapacity(model,trips) {
     cashAfter:difference(vienna.cashPosition,tripsOutstanding),expectedAfter:difference(vienna.expectedPosition,tripsOutstanding)};
 }
 
-export function tripActual(ledger,position,tripId,asOf=today()) {
-  const costs=new Set(position.obligations.map(item=>item.id));
-  const expenses=ledger.records.filter(row=>row.entity==='expense'&&row.data.trip_id===tripId&&
-    !costs.has(row.data.budget_item_id)&&!row.data.voided&&row.data.date<=asOf&&!isSnapshotSettlement(row));
-  const ids=new Set(expenses.map(row=>row.id));
-  const refunds=ledger.records.filter(row=>row.entity==='cash_event'&&row.data.kind==='REFUND'&&
-    ids.has(row.data.related_id)&&!row.data.voided&&row.data.date<=asOf);
-  const value=row=>paymentValue(ledger,row);
-  return difference(sumKnown([...position.obligations.map(row=>row.paid),...expenses.map(value)]),sumKnown(refunds.map(value)));
+export function travelFunding(model,trips) {
+  const capacity=travelCapacity(model,trips);
+  const {rows}=fundingPosition(model).funding;
+  const budget=rows.filter(row=>row.id!=='TRIPS');
+  const remaining=part=>({
+    grants:difference(model.missing?null:model.approved,sumKnown(part.map(row=>row.grant))),
+    cash:difference(model.available,sumKnown(part.map(row=>row.covered))),
+  });
+  return {...capacity,afterBudget:remaining(budget),afterTrips:remaining(rows),
+    availableForTrips:capacity.expected===null?null:Math.max(0,capacity.expected)};
+}
+
+export function tripSpending(ledger,obligations,tripIds,asOf=today()) {
+  const costs=new Map(ledger.records.filter(row=>row.entity==='budget_item'||row.entity==='trip_budget_item')
+    .map(row=>[row.id,budgetScope(row)]));
+  const counted=new Set(obligations.flatMap(row=>row.paymentIds));
+  const actual=actualCashRecords(ledger,asOf,false);
+  const payments=actual.filter(row=>{
+    if(counted.has(row.id)||isSnapshotSettlement(row))return false;
+    const {budget_item_id,related_id,kind,trip_id}=row.data;
+    if(row.entity==='expense')return tripIds.has(budget_item_id?costs.get(budget_item_id):trip_id);
+    return row.entity==='cash_event'&&kind==='SECURITY_PAYMENT'&&tripIds.has(costs.get(related_id));
+  });
+  const extraIds=new Set(payments.map(row=>row.id));
+  const refunds=actual.filter(row=>row.entity==='cash_event'&&row.data.kind==='REFUND'&&extraIds.has(row.data.related_id));
+  const representedIds=new Set(obligations.flatMap(row=>[...row.paymentIds,...row.refundIds]));
+  return {paid:difference(sumKnown([...obligations.map(row=>row.paid),...payments.map(row=>paymentValue(ledger,row))]),
+    sumKnown(refunds.map(row=>paymentValue(ledger,row)))),
+    reference:[...payments,...refunds,...actual.filter(row=>representedIds.has(row.id))]
+      .some(row=>row.data.currency!=='HKD'&&row.data.settlement_hkd==null)};
 }
 
 function summarise(movements) {

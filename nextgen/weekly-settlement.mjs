@@ -122,12 +122,12 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
   const incomeTotal=Object.hasOwn(draft,'income')?draft.income:typeof declaredIncome==='object'&&declaredIncome!==null?
     sumKnown([declaredIncome.amount,...rows.income.filter(row=>!declaredIncome.included.includes(row.id)).map(row=>row.cents)]):declaredIncome;
   const hasTotal=Object.hasOwn(draft,'income')?draft.income!==null:declaredIncome!==null;
-  const recordedIncome=hasTotal?incomeTotal:aggregates.length<=1?actualIncome:null;
+  const recordedIncome=draft.derive==='income'?null:hasTotal?incomeTotal:aggregates.length<=1?actualIncome:null;
   const expenseTotal=Object.hasOwn(draft,'expense')?draft.expense:ledger.settings.weekly_formula_expenses?.[end]??null;
   const historicalTotal=rows.expenses.some(({record})=>record.data.type==='GENERAL'&&record.data.entry_week===week)?
     difference(0,sumKnown(rows.expenses.map(row=>row.cents))):null;
   const settledExpense=confirmedWeek(ledger,week)?.entered_expense??null;
-  const recordedExpense=expenseTotal??historicalTotal??settledExpense;
+  const recordedExpense=draft.derive==='expense'?null:expenseTotal??historicalTotal??settledExpense;
   const included=includedExpenseDetails(ledger,cutoff);
   const special=sumKnown([
     ...rows.expenses.filter(({record})=>specialOutflow(record)).map(row=>difference(0,row.cents)),
@@ -136,7 +136,8 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
       .map(row=>paymentValue(ledger,row)),
   ]);
   const inferExpense=recordedExpense===null?difference(sumKnown([opening,recordedIncome]),observed):null;
-  const inferIncome=recordedIncome===null&&rows.income.length===0?difference(sumKnown([observed,recordedExpense]),opening):null;
+  const inferIncome=recordedIncome===null&&(draft.derive==='income'||rows.income.length===0)?
+    difference(sumKnown([observed,recordedExpense]),opening):null;
   const income=recordedIncome??(inferIncome>=0?inferIncome:null);
   const expense=recordedExpense??(inferExpense>=0?inferExpense:null);
   const estimate=difference(sumKnown([opening,recordedIncome]),recordedExpense);
@@ -159,6 +160,42 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
 export function saveWeeklyIncomeTotal(ledger,end,amount,asOf=today()) {
   const included=weeklyFormula(ledger,end,asOf).rows.income.map(row=>row.id);
   (ledger.settings.weekly_formula_incomes??={})[end]={amount,included};
+}
+
+export function reconcileWeeklyInputs(ledger,end,draft,asOf=today()) {
+  const {derive}=draft;
+  if(!['expense','income','observed'].includes(derive))throw Error('Choose an amount to calculate.');
+  const initial=weeklyFormula(ledger,end,asOf);
+  const report=weeklyFormula(ledger,end,asOf,{...draft,[derive]:null});
+  const editable=['income','expense','observed'].filter(key=>key!==derive);
+  const computed=derive==='observed'?report.closing:report[derive];
+  if(end>asOf)throw Error('This Sunday has not occurred yet.');
+  if(report.opening===null)throw Error('Enter the previous Sunday balance.');
+  if(editable.some(key=>draft[key]==null))throw Error('Enter both of the editable weekly amounts.');
+  if(report.missingRates)throw Error('Add the missing exchange rate before saving this week.');
+  if(computed===null||report.general<0)throw Error('Check that income and expense cover the change and recorded Special Expenses.');
+  if(report.actualIncome!==null&&report.income<report.actualIncome)
+    throw Error('Weekly Income is below the existing receipts. Review Income details.');
+  if(derive==='observed'&&initial.observed!==null&&initial.observed!==computed)
+    throw Error('A different Sunday balance is already saved. Choose Calculate expense to keep and reconcile that observation.');
+
+  const next=structuredClone(ledger);
+  if(Object.hasOwn(draft,'opening')&&draft.opening!==initial.opening)
+    saveSundaySavings(next.settings,calendarDay(end,-7),draft.opening);
+  if(derive!=='income'&&draft.income!==initial.recordedIncome)saveWeeklyIncomeTotal(next,end,draft.income,asOf);
+  if(derive!=='observed'&&draft.observed!==initial.observed)saveSundaySavings(next.settings,end,draft.observed);
+  if(derive==='income')delete next.settings.weekly_formula_incomes?.[end];
+  if(derive==='expense')delete next.settings.weekly_formula_expenses?.[end];
+  else if(draft.expense!==initial.recordedExpense)(next.settings.weekly_formula_expenses??={})[end]=draft.expense;
+  let written=weeklyFormula(next,end,asOf);
+  if(derive==='expense'&&written.expense!==report.expense) {
+    // Preserve legacy General Expense rows and confirmed settlements. Replace only the weekly summary.
+    (next.settings.weekly_formula_expenses??={})[end]=report.expense;
+    written=weeklyFormula(next,end,asOf);
+  }
+  if(written.income!==report.income||written.expense!==report.expense||written.closing!==report.closing||written.reconciliation)
+    throw Error('Existing records still determine a different total. Review Income and Expense details before saving.');
+  return {next,report:written};
 }
 
 export function retainWeeklyObservation(settings,week,observation) {

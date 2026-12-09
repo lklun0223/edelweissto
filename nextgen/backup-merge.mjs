@@ -2,6 +2,13 @@ import {clone,validateRelations} from './ledger.mjs';
 import {retainWeeklyObservation} from './weekly-settlement.mjs';
 
 const financialContext=row=>JSON.stringify([row?.reconciliation??null,row?.requiresReconciliation??false,row?.representedBy??null]);
+export class BackupHistoryConflict extends Error {
+  constructor(period,kind,message){
+    super(message);
+    this.period=period;
+    this.kind=kind;
+  }
+}
 
 export function backupChanges(current,incoming) {
   const existing=new Map(current.records.map(row=>[row.id,row]));
@@ -36,13 +43,13 @@ export function mergeBackup(current,incoming,useBackup) {
   for(const [end,value] of Object.entries(incoming.settings.weekly_formula_incomes??{})) {
     const totals=next.settings.weekly_formula_incomes??={};
     if(Object.hasOwn(totals,end)&&incomeKey(totals[end])!==incomeKey(value))
-      throw Error('Backups contain different weekly income totals for '+end+'. Review the incoming backup in a separate browser profile.');
+      throw new BackupHistoryConflict(end,'Weekly income','Backups contain different weekly income totals for '+end+'. Review the incoming backup in a separate browser profile.');
     totals[end]=clone(value);
   }
   for(const [end,value] of Object.entries(incoming.settings.weekly_formula_expenses??{})) {
     const totals=next.settings.weekly_formula_expenses??={};
     if(Object.hasOwn(totals,end)&&totals[end]!==value)
-      throw Error('Backups contain different weekly expense totals for '+end+'. Review the incoming backup in a separate browser profile.');
+      throw new BackupHistoryConflict(end,'Weekly expenses','Backups contain different weekly expense totals for '+end+'. Review the incoming backup in a separate browser profile.');
     totals[end]=value;
   }
   for(const [end,versions] of Object.entries(incoming.settings.sunday_savings??{})) {
@@ -51,7 +58,7 @@ export function mergeBackup(current,incoming,useBackup) {
     if(existing.slice(0,versions.length).some((row,index)=>{
       const other=versions[index];
       return row.amount!==other.amount||row.at!==other.at;
-    }))throw Error('Both backups contain different Sunday Savings histories for '+end+'. Restore the incoming backup in a separate browser profile to review it.');
+    }))throw new BackupHistoryConflict(end,'Sunday balances','Both backups contain different Sunday Savings histories for '+end+'. Restore the incoming backup in a separate browser profile to review it.');
     if(existing.length<versions.length)days[end]=clone(versions);
   }
   for(const [week,rows] of Object.entries(incoming.settings.weekly_observation_history??{})) {
@@ -72,7 +79,7 @@ export function mergeBackup(current,incoming,useBackup) {
       const existing=history[week]??[];
       const common=Math.min(existing.length,versions.length);
       if(existing.slice(0,common).some((row,index)=>JSON.stringify(row)!==JSON.stringify(versions[index]))) {
-        throw Error('Both backups contain different confirmed values for '+week+'. Restore the incoming backup in a separate browser profile to review it.');
+        throw new BackupHistoryConflict(week,'Confirmed weeks','Both backups contain different confirmed values for '+week+'. Restore the incoming backup in a separate browser profile to review it.');
       }
       if(existing.length<versions.length)history[week]=clone(versions);
     }
