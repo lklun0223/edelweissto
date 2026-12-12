@@ -97,7 +97,6 @@ const expenseFilter={type:'',category:'',from:'',to:''};
 let expenseFiltersOpen=false;
 let financePeriod='week';
 let settlementWeek=weekOf(today()), settlementDetail='';
-let selectedSunday=null;
 let prepTool=null;
 const savingsDrafts=new Map();
 let fxStatus='',fxLoading=false;
@@ -405,7 +404,7 @@ function chartControls(name,output,choices) {
     control.addEventListener('click',()=>select(choice));
     control.addEventListener('focus',()=>select(choice));
     control.addEventListener('pointermove',event=>{
-      if(name!=='weekly-savings'&&event.pointerType==='mouse'&&chartSelections.get(name)!==choice.key)select(choice);
+      if(event.pointerType==='mouse'&&chartSelections.get(name)!==choice.key)select(choice);
     });
     control.addEventListener('keydown',event=>{
       const target={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:choices.length-1}[event.key];
@@ -711,7 +710,8 @@ function recordWeeklyExpense(report,{specialOnly=false}={}) {
     const defaultCurrency=ledger.settings.expense_currency??'HKD';
     currency.value=original?.data.currency??defaultCurrency;
     const description=h('input',{name:'description',maxlength:240,value:original?.data.description??''});
-    const date=h('input',{name:'date',type:'date',max:today(),value:specialOnly&&report.end<today()?report.end:today(),required:true});
+    const cutoff=observationDay(report.end);
+    const date=h('input',{name:'date',type:'date',min:report.week,max:cutoff,value:cutoff,required:true});
     const actualDate=entryField('Expense date',date);
     const fixed=h('input',{type:'checkbox',role:'switch',name:'fixed',checked:original?.data.fixed,'aria-describedby':'ng-expense-guidance'});
     const category=h('select',{name:'category'},h('option',{value:''},tr('No category')),
@@ -1061,7 +1061,7 @@ function planningControls() {
       ()=>edit('balance',model.exchangeOverride,{scope:'EXCHANGE',as_of:today(),currency:'HKD',description:tr('Exchange cash')})));
 }
 function cashReview(model) {
-  const opening=weeklySettlement(ledger,settlementWeek).opening;
+  const opening=weeklySettlement(ledger,weekOf(today())).opening;
   const references=new Map(ledger.records.map(row=>[row.id,row]));
   transferDialog(tr('Cash sources'),(modal,close)=>{
     const difference= model.issues.filter(message=>!message.startsWith('Reconcile historical payment ')&&
@@ -1381,8 +1381,8 @@ function mountWeeklyLedger(modal,close,{dates,focusDate=null,setup=false,returni
       }
       await save(next,'Save weekly history',revision);
       if(setup){localStorage.setItem(historyPreference,'seen');localStorage.removeItem(welcomePreference);}
-      selectedSunday=active??last;
       delete modal.dataset.applying;await close();
+      chooseSettlementWeek(weekOf(active??last));
       if(setup&&!returning)onboarding('budget');
       else showUndo(revision,'Weekly history saved.');
     }catch(problem){error.textContent=tr(problem.message);error.scrollIntoView({block:'nearest'});}
@@ -2995,6 +2995,11 @@ function edit(entity,row=null,defaults={},options={}) {
       field.querySelector('span').textContent=tr('Description (optional)');
       field.querySelector('input').required=false;
     }
+    if(key==='date'&&options.selectedWeek&&field.querySelector('input[type=date]')){
+      const date=field.querySelector('input[type=date]');
+      date.min=options.selectedWeek;
+      date.max=observationDay(calendarDay(options.selectedWeek,6));
+    }
     fields.set(key,field);
     if(!core?.includes(key))(contextual.has(key)?context:grid).append(field);
   }
@@ -3220,7 +3225,7 @@ let inlineWeekly=null;
 function leaveInlineWeekly(){
   if(!inlineWeekly)return true;
   if(inlineWeekly.panel.dataset.applying==='true')return false;
-  if(inlineWeekly.dirty&&!confirm('Discard unsaved changes?'))return false;
+  if(inlineWeekly.dirty&&!confirm(tr('Discard unsaved changes?')))return false;
   void inlineWeekly.close();return true;
 }
 function transferDialog(title,body,{quick=false,onDismiss,inlineHost=null}={}) {
@@ -3235,7 +3240,7 @@ function transferDialog(title,body,{quick=false,onDismiss,inlineHost=null}={}) {
       inlineWeekly=null;
       (focus?.isConnected?focus:content.querySelector('.ng-weekly-formula [data-formula=closing]')??pageHeading())?.focus({preventScroll:true});
     };
-    inlineWeekly={panel,close,dirty:false,host:inlineHost,children,selector:inlineHost.matches('.ng-formula-records')?'.ng-formula-records':'.ng-weekly-formula'};
+    inlineWeekly={panel,close,dirty:false,host:inlineHost,children,selector:inlineHost.matches('.ng-formula-records')?'.ng-formula-records':'.ng-week-formula-content'};
     panel.addEventListener('input',()=>{inlineWeekly&&(inlineWeekly.dirty=true);});
     const height=inlineHost.getBoundingClientRect().height;
     panel.append(h('header',{},h('h2',{id:inlineHost.getAttribute('aria-labelledby')??'ng-inline-week-title'},title),actionButton('Close','X',()=>void close(),{only:true})));
@@ -4191,20 +4196,14 @@ function manageWeekly(key,close,week) {
     panel?.focus({preventScroll:true});
   });
 }
-function chooseSettlementWeek(week) {
-  if(!leaveInlineWeekly())return;
+function chooseSettlementWeek(week,focusSelector='#ng-sunday-title') {
+  if(week===settlementWeek||week>weekOf(today())||!leaveInlineWeekly())return;
   settlementWeek=week;
+  settlementDetail='';
   render();
-  content.querySelector('#ng-weekly-title')?.focus({preventScroll:true});
-}
-function chooseSunday(end) {
-  if(!leaveInlineWeekly())return;
-  selectedSunday=end;
-  chartSelections.set('weekly-savings',end);
-  if(settlementWeek!==weekOf(end))settlementDetail='';
-  settlementWeek=weekOf(end);
-  render();
-  content.querySelector('#ng-sunday-title')?.focus({preventScroll:true});
+  const target=content.querySelector(focusSelector);
+  (target&&!target.disabled?target:content.querySelector('#ng-sunday-title,#ng-weekly-title'))
+    ?.focus({preventScroll:true});
 }
 function weeklyFormulaEditor(initial,{source=()=>ledger,onChange=()=>{}}={}) {
   const columns=[
@@ -4294,19 +4293,23 @@ function editWeeklyFormula(report,key,anchor=key) {
       h('p',{class:'ng-task-context'},weekDateRange(report.week)+' · '+tr('Hong Kong time')),editor.node);
     const error=h('p',{class:'ng-entry-error',role:'alert'});
     const submit=h('button',{type:'submit',form:form.id,class:'ng-button primary'},tr('Save weekly figures'));
-    const observation=report.opening===null&&report.observed===null&&report.end<=today()?button(tr('Save balance only'),async()=>{
+    const observation=report.end<=today()?button(tr('Save balance only'),async()=>{
       const value=editor.read().observed;
       if(value==null){error.textContent=tr('Enter the current Sunday balance.');editor.field('observed').focus();return;}
       observation.disabled=true;submit.disabled=true;modal.dataset.applying='true';error.textContent='';
       try{
         if(base!==ledger.revision)throw Error('Records changed. Reopen this week to review the latest amounts.');
         const next=clone(ledger);
-        saveSundaySavings(next.settings,report.end,value);
+        if(!saveSundaySavings(next.settings,report.end,value))throw Error('No balance changes to save.');
         await save(next,'Save Sunday balance '+report.end,base);
         delete modal.dataset.applying;await close();showUndo(base,'Sunday balance saved.');
       }catch(problem){error.textContent=tr(problem.message);}
       finally{delete modal.dataset.applying;observation.disabled=false;submit.disabled=false;}
     }):null;
+    if(observation){
+      const showObservation=()=>{observation.hidden=editor.field('observed').disabled;};
+      editor.node.addEventListener('change',showObservation);showObservation();
+    }
     form.append(error);
     form.addEventListener('submit',async event=>{
       event.preventDefault();
@@ -4316,7 +4319,6 @@ function editWeeklyFormula(report,key,anchor=key) {
         if(base!==ledger.revision)throw Error('Records changed. Reopen this week to review the latest amounts.');
         const {next}=reconcileWeeklyInputs(ledger,report.end,editor.read(true));
         await save(next,'Reconcile week '+report.end,base);
-        chartSelections.set('weekly-savings',report.end);
         delete modal.dataset.applying;
         await close(content.querySelector('[data-entry-anchor="'+anchor+'"]')??undefined);
         showUndo(base,'Week saved.');
@@ -4328,9 +4330,9 @@ function editWeeklyFormula(report,key,anchor=key) {
       const input=editor.field(key==='closing'?'observed':key);
       if(input&&!input.disabled)input.focus({preventScroll:true});
     });
-  },{quick:true,inlineHost:view==='Pre-departure'?content.querySelector('.ng-weekly-formula'):null});
+  },{quick:true,inlineHost:view==='Pre-departure'?content.querySelector('.ng-week-formula-content'):null});
 }
-function weeklyFormulaPanel(report,history,settlement) {
+function weeklyFormulaPanel(report,settlement) {
   const {week,end,opening,closing,observed,income,expense,recordedIncome,recordedExpense,reconciliation,general}=report;
   const term=(key,label,value,status,open=null)=>h(open?'button':'div',{type:open?'button':null,
     class:'ng-formula-term'+(open?' ng-formula-edit':''),'data-entry-anchor':open?key:null,'data-formula':key,
@@ -4339,6 +4341,13 @@ function weeklyFormulaPanel(report,history,settlement) {
     h('span',{},value===null?h('span',{class:'ng-amount-empty','aria-label':tr('Amount missing')},'—'):
       weeklyMoney(value,{unit:false}),open?icon(value===null?'Plus':'Pencil'):null));
   const {change,estimatedChange}=report;
+  const sundayOccurred=end<=today();
+  const editTerm=key=>{
+    if(sundayOccurred)return editWeeklyFormula(report,key);
+    if(key==='income')return recordWeeklyIncome(report);
+    if(key==='expense')return recordWeeklyExpense(report);
+    if(key==='opening')chooseSettlementWeek(calendarDay(week,-7));
+  };
   const scale=Math.max(1,Math.abs(income??0),Math.abs(expense??0),Math.abs(change??0));
   const complete=[opening,income,expense,closing].every(value=>value!==null);
   const empty=[opening,income,expense,closing].every(value=>value===null);
@@ -4346,36 +4355,47 @@ function weeklyFormulaPanel(report,history,settlement) {
     report.incomeTotal!==null&&report.actualIncome>report.incomeTotal||report.inferIncome<0;
   const action=review?'Review figures':complete&&observed===null&&end<=today()?'Confirm Sunday balance':null;
   const actionTarget=opening===null?'opening':income===null?'income':expense===null?'expense':review?'expense':'closing';
+  const arrow=(direction,label,iconName,offset)=>{
+    const control=actionButton(label,iconName,()=>chooseSettlementWeek(calendarDay(week,offset),
+      '[data-prep-week='+direction+']'),{only:true});
+    control.dataset.prepWeek=direction;
+    control.disabled=offset>0&&week>=weekOf(today());
+    return control;
+  };
   return h('section',{class:'ng-weekly ng-weekly-formula','aria-labelledby':'ng-sunday-title','data-sunday':end},
     h('header',{class:'ng-week-heading'},h('div',{},
       h('h2',{id:'ng-sunday-title',tabindex:'-1'},tr('Weekly balance')),
-      h('p',{class:'ng-caption'},weekDateRange(week)+' · '+tr('Week {number}').replace('{number}',isoWeek(week))+' · '+tr('Hong Kong time')))),
-    h('div',{class:'ng-formula-equation ng-equation-read','data-state':empty?'empty':complete?'complete':'partial'},
+      h('p',{class:'ng-caption'},tr('Week {number}').replace('{number}',isoWeek(week))+' · '+tr('Hong Kong time'))),
+      h('nav',{class:'ng-week-controls ng-prep-week-nav','aria-label':tr('Weekly navigation')},
+        arrow('previous','Previous week','ChevronLeft',-7),
+        h('time',{datetime:week},weekDateRange(week)),
+        arrow('next','Next week','ChevronRight',7))),
+    h('div',{class:'ng-week-formula-content'},h('div',{class:'ng-formula-equation ng-equation-read','data-state':empty?'empty':complete?'complete':'partial'},
       h('small',{class:'ng-formula-unit'},'HKD'),
       term('opening','Previous Sunday Balance',opening,report.openingEstimated?'Estimated':null,
-        end<=today()&&!report.openingEstimated?()=>editWeeklyFormula(report,'opening'):null),
-      term('income','Weekly Income',income,income===null?'':recordedIncome===null?'Calculated':'Saved',income===null||recordedIncome!==null?()=>editWeeklyFormula(report,'income'):null),
-      term('expense','Weekly Total Expense',expense,expense===null?'':recordedExpense===null?'Calculated':'Saved',expense===null||recordedExpense!==null?()=>editWeeklyFormula(report,'expense'):null),
+        sundayOccurred&&!report.openingEstimated?()=>editTerm('opening'):null),
+      term('income','Weekly Income',income,income===null?'':recordedIncome===null?'Calculated':'Saved',income===null||recordedIncome!==null?()=>editTerm('income'):null),
+      term('expense','Weekly Total Expense',expense,expense===null?'':recordedExpense===null?'Calculated':'Saved',expense===null||recordedExpense!==null?()=>editTerm('expense'):null),
       term('closing','Current Sunday Balance',closing,reconciliation?'Needs review':settlement,
-        end<=today()&&(observed!==null||closing===null)?()=>editWeeklyFormula(report,'closing'):null),
+        sundayOccurred?()=>editTerm('closing'):null),
       change===null?null:h('div',{class:'ng-sunday-change ng-formula-change'},
         h('div',{},h('span',{},tr('Weekly change')+
           (estimatedChange?' · '+tr('Estimated'):'')),weeklyMoney(change,{unit:false,signed:true})),
         h('div',{class:'ng-week-track','aria-hidden':'true',style:'--week-positive:'+Math.max(0,change/scale)+';--week-negative:'+Math.max(0,-change/scale)},
           h('i',{'data-side':'negative'}),h('i',{'data-side':'positive'}))),
       empty?h('p',{class:'ng-caption ng-prep-start'},tr('Start with a Sunday balance, then complete the week.')):null,
-      action?h('div',{class:'ng-equation-links'},actionButton(action,review?'Pencil':'Plus',()=>editWeeklyFormula(report,actionTarget))):null),
+      action?h('div',{class:'ng-equation-links'},actionButton(action,review?'Pencil':'Plus',()=>editTerm(actionTarget))):null),
     reconciliation?h('p',{class:'ng-week-changed',role:'status'},tr('Entered figures differ by')+' ',weeklyMoney(Math.abs(reconciliation)),
-      ' · ',button(tr('Review total expense'),()=>editWeeklyFormula(report,'expense'))):null,
+      ' · ',button(tr('Review total expense'),()=>editTerm('expense'))):null,
     general<0?h('p',{class:'ng-week-changed',role:'status'},tr('Special Expenses exceed the weekly total by')+' ',weeklyMoney(-general),
-      ' · ',button(tr('Review total expense'),()=>editWeeklyFormula(report,'expense'))):null,
+      ' · ',button(tr('Review total expense'),()=>editTerm('expense'))):null,
     report.inferExpense<0?h('p',{class:'ng-week-changed'},tr('The Sunday balance exceeds opening savings plus weekly income.'),' ',
       button(tr('Review income'),()=>recordWeeklyIncome(report))):null,
     report.missingRates?h('p',{class:'ng-week-changed'},tr('A received or spent amount needs a dated exchange rate.'),' ',
       button(tr('Exchange rates'),()=>showSection('Settings','exchange-rates'))):null,
     report.ambiguousIncome||report.incomeTotal!==null&&report.actualIncome>report.incomeTotal||report.inferIncome<0?
       h('p',{class:'ng-week-changed'},tr('Review the weekly income and recorded receipts.'),' ',
-        button(tr('Review income'),()=>recordWeeklyIncome(report))):null);
+        button(tr('Review income'),()=>recordWeeklyIncome(report))):null));
 }
 function openSundayHistory(end,history,focusDate=null) {
   const last=latestSunday();
@@ -4765,7 +4785,7 @@ function generalIncomeForm(report,row,earnings,modal,close) {
   const currency=h('select',{name:'currency'},...[...new Set(['HKD',code,...expenseCurrencies()])].map(currencyOption));
   currency.value=code;
   const description=h('input',{name:'description',value:data.description??earnings?.data.description??'',maxlength:240});
-  const date=h('input',{name:'date',type:'date',max:today(),value:data.date??today(),required:true});
+  const date=h('input',{name:'date',type:'date',min:report.week,max:observationDay(report.end),value:data.date??observationDay(report.end),required:true});
   const included=h('input',{type:'checkbox',name:'included_in_declared_total'});
   const existingIncluded=Boolean(row&&ledger.settings.weekly_formula_incomes?.[calendarDay(weekOf(data.date),6)]?.included?.includes(row.id));
   const editReceiptLink=Boolean(earnings||row?.data.work_income_id);
@@ -4817,7 +4837,7 @@ function specialIncomeForm(report,modal,close) {
   const students=ledger.records.filter(row=>row.entity==='student');
   const student=h('select',{name:'student_id',required:true},h('option',{value:''},tr('Choose student')),
     ...students.map(row=>h('option',{value:row.id},row.data.description)));
-  const date=h('input',{name:'date',type:'date',value:report.week===weekOf(today())?today():report.end,required:true});
+  const date=h('input',{name:'date',type:'date',min:report.week,max:report.end,value:observationDay(report.end),required:true});
   const start=h('input',{name:'start_time',type:'time'});
   const end=h('input',{name:'end_time',type:'time'});
   const hours=h('input',{name:'duration',type:'number',step:'any',min:'.01',max:24,inputmode:'decimal',required:true});
@@ -4825,7 +4845,7 @@ function specialIncomeForm(report,modal,close) {
   const covered=h('option',{value:'included-declared'},tr('Received and included in weekly income'));
   const receipt=h('select',{name:'aggregate'},h('option',{value:''},tr('Earned only')),
     h('option',{value:'received'},tr('Received separately')),covered,...cashReceiptOptions());
-  const receivedOn=h('input',{name:'received_on',type:'date',max:today()});
+  const receivedOn=h('input',{name:'received_on',type:'date',min:report.week,max:observationDay(report.end)});
   const receivedField=entryField('Payment received on',receivedOn);
   let editedPaymentDate=false;
   receivedOn.addEventListener('input',()=>{editedPaymentDate=true;});
@@ -4925,7 +4945,7 @@ function weeklyTransactionList(report,key,formula=false) {
       navigate(trip?'Trips':'Budget',{trip,filterCategory:item.data.category});
       requestAnimationFrame(()=>content.querySelector('.ng-record-inspector .ng-detail-title')?.focus());
     },{only:true})]:[
-        actionButton('Edit','Pencil',()=>income&&!entry.grant&&row.data.kind==='INCOME'?recordWeeklyIncome(report,row):edit(row.entity,row)),
+        actionButton('Edit','Pencil',()=>income&&!entry.grant&&row.data.kind==='INCOME'?recordWeeklyIncome(report,row):edit(row.entity,row,{}, {selectedWeek:report.week})),
         actionButton('Delete','Trash2',()=>remove(row),{kind:'danger'})];
     const linked=row.data.included_work_ids??[];
     const explained=sumKnown(linked.map(id=>{
@@ -4940,7 +4960,7 @@ function weeklyTransactionList(report,key,formula=false) {
       income?entry.cents:entry.cents===null?null:-entry.cents,actions,row.id,row.data);
   }),...details.map(row=>line(row.data.description,compactDate(row.data.date)+' · '+tr('Included in')+' '+included.get(row.id).data.description,
     paymentValue(ledger,row),
-    [actionButton('Edit','Pencil',()=>edit('expense',row)),actionButton('Delete','Trash2',()=>remove(row),{kind:'danger'})],row.id,row.data)));
+    [actionButton('Edit','Pencil',()=>edit('expense',row,{}, {selectedWeek:report.week})),actionButton('Delete','Trash2',()=>remove(row),{kind:'danger'})],row.id,row.data)));
   const addIncome=actionButton('New income','income',()=>recordWeeklyIncome(report),{kind:'primary'});
   addIncome.dataset.entryAnchor='income';
   const panel=h('section',{id:formula?'ng-week-detail-'+key:'ng-week-detail',class:'ng-week-detail',tabindex:'-1',
@@ -5008,14 +5028,13 @@ function weeklyRecords(report) {
   const incomeEdit=report.income===null||report.recordedIncome!==null?
     actionButton(report.income===null?'Add weekly income':'Edit weekly income',report.income===null?'Plus':'Pencil',()=>recordWeeklyIncome(report,null,null,'weekly-records-income'),{only:true}):null;
   const expenseEdit=report.expense===null||report.recordedExpense!==null?
-    actionButton(report.expense===null?'Add weekly expense':'Edit weekly expense',report.expense===null?'Plus':'Pencil',()=>editWeeklyFormula(report,'expense','weekly-records-expense'),{only:true}):null;
+    actionButton(report.expense===null?'Add weekly expense':'Edit weekly expense',report.expense===null?'Plus':'Pencil',()=>report.end<=today()?editWeeklyFormula(report,'expense','weekly-records-expense'):recordWeeklyExpense(report),{only:true}):null;
   if(incomeEdit)incomeEdit.dataset.entryAnchor='weekly-records-income';
   if(expenseEdit)expenseEdit.dataset.entryAnchor='weekly-records-expense';
   const expenseActions=h('div',{class:'ng-week-record-actions'},expenseEdit,
     actionButton('Add Special Expense','Plus',()=>recordWeeklyExpense(report,{specialOnly:true}),{display:'Add expense'}));
   return h('section',{class:'ng-finance-panel ng-formula-records','aria-labelledby':'ng-week-records-heading','data-record-week':report.end},
-    h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-week-records-heading'},tr('Weekly records')),
-      h('p',{},weekDateRange(report.week))),
+    h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-week-records-heading'},tr('Weekly records'))),
     group('income','Income',statements,incomeEdit,report.rows.income.length),
     group('expenses','Expenses',costs,expenseActions,report.rows.expenses.length+separate));
 }
@@ -5041,70 +5060,77 @@ function weeklyChart(end,history) {
     const provisional=Object.entries(ledger.settings.weekly_observations??{}).map(([week,observation])=>({
       end:calendarDay(week,6),balance:observation.amount,asOf:observation.as_of,change:null,status:'Provisional',
     })).filter(row=>row.asOf<row.end&&row.asOf<=today()&&!history.some(saved=>saved.end===row.end));
-    const chartHistory=[...history,...provisional].sort((a,b)=>a.end.localeCompare(b.end));
-    if(!chartHistory.length) {
-      plot.dataset.state='empty';
-      plot.append(h('div',{class:'workie-chart-skeleton ng-savings-awaiting','aria-hidden':'true'},
-        h('div',{class:'ng-savings-ticks'},...setupSundays().map(date=>h('time',{datetime:date},compactDate(date))))),
-        h('p',{class:'ng-caption'},tr('Your Sunday balances will appear here.')),chartWeekStatistics(end));
-      return;
-    }
-    plot.dataset.state='complete';
+    const chartHistory=[...history,...provisional];
     const byDate=new Map(chartHistory.map(row=>[row.end,row]));
-    const possible=latestSunday();
-    const latest=history.some(row=>row.end===possible)?possible:setupSundays().at(-1);
-    const currentObservation=provisional.find(row=>row.end===calendarDay(weekOf(today()),6));
-    const last=currentObservation?.end??latest;
-    const anchor=weeklyChartRange==='all'||end>=calendarDay(last,-7*(Number(weeklyChartRange)-1))?last:end;
-    const limit=weeklyChartRange==='all'?chartHistory[0].end:calendarDay(anchor,-7*(Number(weeklyChartRange)-1));
-    const first=chartHistory[0].end;
-    const from=first>limit&&first<=anchor?first:limit;
+    const asOf=today();
+    const currentEnd=calendarDay(weekOf(asOf),6);
+    const historyStart=[...byDate.keys(),...Object.keys(ledger.settings.weekly_formula_incomes??{}),
+      ...Object.keys(ledger.settings.weekly_formula_expenses??{})].sort()[0]??calendarDay(currentEnd,-49);
+    const limit=weeklyChartRange==='all'?historyStart:calendarDay(currentEnd,-7*(Number(weeklyChartRange)-1));
+    // Keep the selected week in the axis even when navigating past the chosen range.
+    const from=end<limit?end:limit;
     const shown=[];
-    for(let date=from;date<=anchor;date=calendarDay(date,7)) {
-      const report=weeklyFormula(ledger,date);
+    let prior;
+    for(let date=from;date<=currentEnd;date=calendarDay(date,7)) {
+      const report=weeklyFormula(ledger,date,asOf,prior?{opening:prior.closing}:{});
+      prior=report;
       const saved=byDate.get(date);
       shown.push(saved?{...saved,change:report.change,estimatedChange:report.estimatedChange}:
         {end:date,balance:report.estimate,change:report.change,estimatedChange:report.estimatedChange,
           status:report.estimate===null?'Missing week':'Estimated'});
     }
-    const max=Math.max(1,...shown.map(row=>Math.abs(row.change??0)));
+    const max=shown.reduce((highest,row)=>Math.max(highest,Math.abs(row.change??0)),1);
     const track=h('div',{class:'ng-week-chart-track',role:'group','aria-label':tr('Examine weekly savings')});
     const scroll=h('div',{class:'ng-week-chart-scroll'},track);
     const readout=h('output',{id:'ng-week-chart-readout',class:'ng-screen-reader','aria-live':'polite'});
     const detail=h('div',{class:'ng-week-chart-detail'});
-    const choices=shown.map((row,index)=>{
+    let selected;
+    const controls=shown.map((row,index)=>{
       const value=row.change;
       const sign=value===null?row.status==='Baseline'?'baseline':row.asOf?'provisional':'unknown':value<0?'negative':value>0?'positive':'zero';
       const caption=compactDate(row.end,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
       const status=tr(row.status==='Saved'?'Confirmed Sunday':row.status)+(row.asOf?' · '+compactDate(row.asOf):'')+
         (row.estimatedChange&&row.status!=='Estimated'?' · '+tr('Estimated change'):'');
-      const label=caption+' · '+status+(value===null?'':' · '+weeklyMoney(value,{signed:true}).textContent);
+      const current=row.end===currentEnd;
+      const label=[caption,current?tr('Current week'):null,status,value===null?null:weeklyMoney(value,{signed:true}).textContent]
+        .filter(Boolean).join(' · ');
       const bar=value===null||value===0?null:h('span',{class:'ng-week-chart-bar'});
       const marker=h('span',{class:'ng-week-chart-plot','aria-hidden':'true','data-sign':sign,
         style:'--measure:'+Math.abs(value??0)/max*100+'%'},bar);
+      const selector='.ng-week-chart-column[data-sunday="'+row.end+'"]';
       const control=h('button',{type:'button',class:'ng-week-chart-column','aria-label':label,
-        'data-sunday':row.end,'data-status':row.status,'data-sign':sign,'data-estimated':row.estimatedChange?'true':null},
+        'aria-pressed':String(row.end===end),'aria-controls':readout.id,
+        'data-sunday':row.end,'data-status':row.status,'data-sign':sign,'data-estimated':row.estimatedChange?'true':null,
+        onclick:()=>chooseSettlementWeek(weekOf(row.end),selector)},
         h('span',{class:'ng-week-chart-amount'},value===null?'—':weeklyMoney(value,{unit:false,signed:true})),
         marker,h('time',{datetime:row.end},compactDate(row.end)));
       track.append(control);
+      control.addEventListener('keydown',event=>{
+        const target={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:shown.length-1}[event.key];
+        if(target===undefined)return;
+        event.preventDefault();
+        controls[Math.max(0,Math.min(target,shown.length-1))].focus();
+      });
       if(animate&&bar&&!reduceMotion())requestAnimationFrame(()=>move(bar,'cascade',[{scale:'1 0'},{scale:'1 1'}],
         {delay:32*Math.min(index,5)}));
-      return {key:row.end,label,control,inspect:()=>detail.replaceChildren(...[
-        h('div',{class:'ng-week-chart-selected'},h('small',{class:'ng-selected-week-label'},tr('Selected week')),h('strong',{},caption),
-          row.balance===null?h('small',{},tr('Missing week')):weeklyMoney(row.balance),
-          (value===null&&row.balance!==null||row.estimatedChange)?h('small',{},status):null,
-          value===null?null:h('small',{'data-sign':sign},weeklyMoney(value,{signed:true})),
-          row.end===end?h('small',{class:'ng-chart-viewing'},tr('Viewing this week')):row.end>latest?null:actionButton('Review this week','CalendarDays',()=>chooseSunday(row.end)))].filter(Boolean))};
+      if(row.end===end){
+        selected=control;
+        readout.textContent=label;
+        detail.append(h('div',{class:'ng-week-chart-selected'},
+          h('small',{class:'ng-selected-week-label'},tr('Selected week')),h('strong',{},caption),
+          row.balance===null?null:weeklyMoney(row.balance),
+          h('small',{},status),
+          value===null?null:h('small',{'data-sign':sign},weeklyMoney(value,{signed:true}))));
+      }
+      return control;
     });
-    if(!choices.some(choice=>choice.key===chartSelections.get('weekly-savings'))) {
-      const initial=choices.find(choice=>choice.key===end)??choices.at(-1);
-      if(initial)chartSelections.set('weekly-savings',initial.key);
-    }
-    chartControls('weekly-savings',readout,choices);
     plot.append(h('span',{class:'ng-week-zero','aria-hidden':'true'},'0'),scroll,readout,detail);
+    if(!chartHistory.length)plot.append(chartWeekStatistics(end));
     requestAnimationFrame(()=>{
-      const selected=track.querySelector('[aria-pressed="true"]');
-      if(selected)scroll.scrollLeft=Math.max(0,selected.offsetLeft-scroll.clientWidth/2+selected.offsetWidth/2);
+      if(!selected?.isConnected)return;
+      const bounds=scroll.getBoundingClientRect(),column=selected.getBoundingClientRect();
+      if(column.left<bounds.left||column.right>bounds.right)
+        scroll.scrollLeft+=column.left-bounds.left-(scroll.clientWidth-column.width)/2;
     });
   };
   const range=h('select',{'aria-label':tr('History range'),onchange:event=>{weeklyChartRange=event.target.value;redraw(true);}},
@@ -5149,12 +5175,12 @@ function preDeparture() {
     else content.append(weeklyTransactionList(weeklyFormula(ledger,calendarDay(settlementWeek,6)),prepTool));
     return;
   }
-  const end=selectedSunday??latestSunday();
+  const end=calendarDay(settlementWeek,6);
   const history=sundayHistory(ledger.settings);
   const report=weeklyFormula(ledger,end);
   const settlement=report.observed!==null?tr('Confirmed Sunday balance'):
     tr(report.end<=today()?'Settlement pending':'Sunday has not occurred');
-  const finances=h('div',{class:'ng-pre-finances'},weeklyFormulaPanel(report,history,settlement),weeklyRecords(report));
+  const finances=h('div',{class:'ng-pre-finances'},weeklyFormulaPanel(report,settlement),weeklyRecords(report));
   const trends=h('div',{class:'ng-pre-finances'},weeklyChart(end,history),subsidyPanel());
   content.append(h('div',{class:'ng-prep-terminal'},
     h('div',{class:'ng-pre-layout'},finances,trends),

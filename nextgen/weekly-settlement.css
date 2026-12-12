@@ -8,9 +8,18 @@
   gap: .62rem;
 }
 .ng-weekly-formula .ng-week-heading { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:.3rem .55rem; }
-.ng-weekly-formula .ng-week-heading>div { display:contents; }
-.ng-weekly-formula .ng-week-heading>.ng-button { grid-column:2; grid-row:1; }
-.ng-weekly-formula .ng-week-heading p { grid-column:1/-1; grid-row:2; margin:0; }
+.ng-weekly-formula .ng-week-heading p { margin:0; }
+.ng-week-heading .ng-prep-week-nav { gap:0; }
+.ng-prep-week-nav .ng-button { min-width:38px; min-height:38px; }
+.ng-prep-week-nav .ng-button:disabled { opacity:.35; }
+@media(max-width:640px) {
+  .ng-weekly-formula .ng-week-heading { grid-template-columns:minmax(0,1fr); }
+  .ng-prep-week-nav { justify-self:start; }
+}
+@media(pointer:coarse) {
+  .ng-prep-week-nav .ng-button { min-width:44px; min-height:44px; }
+}
+.ng-week-formula-content { display:grid; gap:.62rem; min-width:0; }
 .ng-formula-equation { display:grid; gap:.3rem; min-width:0; padding:.65rem; border-radius:16px; background:var(--product-well); }
 .ng-formula-unit { justify-self:end; margin-inline-end:.48rem; letter-spacing:.08em; }
 .ng-formula-line { display:grid; grid-template-columns:1.25rem minmax(0,1fr); align-items:center; gap:.32rem; }
