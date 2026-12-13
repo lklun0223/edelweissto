@@ -1,7 +1,7 @@
 import {prepareAIWithRates,referenceFingerprint} from './ai-preparation.mjs';
 import {displayQuote,rateRequirements} from './rates.mjs';
-import {BatchIdentifierError,TransferSyntaxError,batchHash,aiImportRegistry,parseWtp,schema} from './wtp.mjs';
-import {importContext,importInstructions,importIntents,importScopes,inventoryCoverage,transferExample} from './wtp-prompt.mjs';
+import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits} from './wtp.mjs';
+import {importContext,importInstructions,importIntents,importScopes,inventoryCoverage,transferExample,describeAIImportFailure} from './wtp-prompt.mjs';
 import {cents,paymentValue,prepareAIImport,today,weeklyBalanceEffect} from './ledger.mjs';
 import {budgetBreakdown,planPosition,planningModel,travelCapacity} from './product-finance.mjs';
 import {valuationLedger} from './rates.mjs';
@@ -281,7 +281,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     source=h('textarea',{id:'ng-transfer-input',rows:9,spellcheck:false,'aria-label':tr('AI response JSON'),
       'aria-describedby':'ng-transfer-diagnostic'});
     source.value=draft;
-    diagnostic=h('p',{id:'ng-transfer-diagnostic',class:'ng-transfer-diagnostic',role:'alert'});
+    diagnostic=h('div',{id:'ng-transfer-diagnostic',class:'ng-transfer-diagnostic',role:'alert'});
     remedies=h('div',{class:'ng-actions'});
     feedback=h('p',{class:'ng-caption',role:'status'});
     check=action('Check & preview changes',()=>void validate(), 'primary');
@@ -302,7 +302,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const body=h('section',{},heading('Paste AI response','Paste one Workie JSON response. No records have changed.'),
       h('div',{class:'ng-ai-paste-bar'},h('label',{for:'ng-transfer-input'},tr('AI response JSON')),
         typeof navigator.clipboard?.readText==='function'?pasteButton:null),
-      source,diagnostic,remedies,feedback,
+      source,caption(tr('Up to {count} proposals and {size} KiB per batch.')
+        .replace('{count}',aiImportLimits.operations).replace('{size}',aiImportLimits.bytes/1024)),
+      diagnostic,remedies,feedback,
       itineraryReviewSample?action('Review itinerary sample',()=>itineraryReviewSample({h,button,amount,setStage,back:()=>paste(),close})):null,
       h('details',{},h('summary',{},tr('Valid JSON example')),
         h('pre',{class:'ng-ai-example'},transferExample(initialScope))));
@@ -312,43 +314,28 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
 
   function showError(error) {
     source.setAttribute('aria-invalid','true');
-    const message=error?.message??'Check the proposal before trying again.';
-    const match=message.match(/^\$\.operations\[(\d+)](?:\.(.*?))?:\s*(.*)$/);
-    if(error instanceof TransferSyntaxError){
-      diagnostic.textContent=tr('Invalid JSON')+(error.line===null?'':' · '+tr('Line')+' '+error.line+' · '+tr('Column')+' '+error.column)+
-        '. '+tr(error.extra?'Paste one complete JSON object without surrounding text.':'Check the punctuation near this point. No records were changed.');
-      if(error.suggestion)remedies.append(action('Remove the stray backslash',()=>{
-        source.value=error.suggestion;source.dispatchEvent(new Event('input'));source.focus();
-      }));
-      else if(error.index!==null&&!error.extra)remedies.append(action('Go to the error',()=>{
+    const {errors,repair}=describeAIImportFailure(error,draft);
+    diagnostic.replaceChildren(...errors.map(message=>h('p',{},message)));
+    remedies.replaceChildren();
+    const repairText=h('textarea',{readonly:true,rows:7,'aria-label':tr('Repair instructions'),hidden:true});
+    const copyRepair=action('Copy repair instructions',async()=>{
+      try {
+        await navigator.clipboard.writeText(repair);
+        feedback.textContent=tr('Repair instructions copied.');
+      }catch{
+        repairText.hidden=false;repairText.value=repair;repairText.focus();repairText.select();
+        feedback.textContent=tr('Clipboard access failed. Copy the selected repair instructions manually.');
+      }
+    });
+    remedies.append(copyRepair);
+    if(error instanceof TransferSyntaxError&&error.suggestion)remedies.append(action('Remove the stray backslash',()=>{
+      source.value=error.suggestion;source.dispatchEvent(new Event('input'));source.focus();
+    }));
+    else if(error instanceof TransferSyntaxError&&error.index!==null&&!error.extra)
+      remedies.append(action('Go to the error',()=>{
         source.focus();source.setSelectionRange(error.index,Math.min(source.value.length,error.index+1));
       }));
-    }else if(error instanceof BatchIdentifierError){
-      diagnostic.textContent=tr('Workie needs a valid batch ID before it can check this proposal.');
-      remedies.append(action('Prepare fresh draft',async()=>{
-        const original=source.value;
-        try{
-          const next=error.freshDraft(),batch=parseWtp(next);
-          for(const previous of getLedger().batches)
-            if(await batchHash({...batch,batch_id:previous.id})===previous.hash)throw Error('These changes were already applied. A new ID cannot be issued for this draft.');
-          if(stage!=='paste'||!source.isConnected||source.value!==original)return;
-          source.value=next;source.dispatchEvent(new Event('input'));feedback.textContent=tr('Draft ID added. Check the proposal again.');
-        }catch(problem){if(stage==='paste'&&source.value===original)showError(problem);}
-      }));
-    }else if(match){
-      const index=Number(match[1]),key=match[2]?.split('.').at(-1);
-      let op;
-      try{op=JSON.parse(draft).operations?.[index];}catch{}
-      const record=getLedger().records.find(row=>row.id===op?.record_id);
-      const label=record?.data.description??op?.data?.description??tr(names[op?.entity]??'Record');
-      const reason=match[3];
-      const help=/record changed/.test(reason)?'This record changed after it was copied. Prepare fresh instructions with its current revision.':
-        /reference|not found|does not exist|must link/i.test(reason)?'Check that the linked record exists or is added in this batch. Correct the reference and check again.':
-        'Correct the indicated field and check the whole proposal again.';
-      diagnostic.textContent=tr('Change')+' '+(index+1)+' · '+label+(key?' · '+tr(fieldLabel(key,op?.entity)):'')+
-        '. '+tr(reason)+'. '+tr(help);
-      remedies.append(action('Return to JSON input',()=>source.focus()));
-    }else diagnostic.textContent=tr(message);
+    remedies.append(repairText);
     feedback.textContent=tr('Batch blocked. No records were changed.');
   }
 
@@ -357,12 +344,16 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     check.disabled=true;source.readOnly=true;feedback.textContent=tr('Checking proposal…');
     diagnostic.textContent='';remedies.replaceChildren();
     try{
+      await new Promise(resolve=>setTimeout(resolve,0));
+      if(ticket!==run||host.dataset.closing)return;
       const prepared=await prepareAIWithRates(current,text,{service:rateService});
       if(ticket!==run||text!==draft||host.dataset.closing)return;
       if(current.revision!==getLedger().revision)throw Error('Records changed while building the preview. Preview again.');
       plan={prepared,text,revision:current.revision,references:referenceFingerprint(prepared.next)};
       review(current);
-    }catch(error){if(ticket===run&&!host.dataset.closing)showError(error);}
+    }catch(error){
+      if(ticket===run&&!host.dataset.closing){plan=null;showError(error);}
+    }
     finally{if(ticket===run){source.readOnly=false;check.disabled=!draft.trim();}}
   }
 
@@ -391,14 +382,32 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
           tr('Reference unavailable · original currency retained'))))));
     detail.append(...prepared.warnings.map(message=>h('p',{class:'ng-warning'},tr(message))));
     const operations=h('div',{class:'ng-ai-review-operations'});
-    const categories=['ADD','UPDATE'];
-    for(const op of categories){
-      const subset=changes.filter(row=>row.op===op);
-      if(!subset.length)continue;
-      operations.append(h('section',{class:'ng-ai-change-group','data-operation-group':op},
-        h('h4',{},tr(op==='ADD'?'Records to add':'Existing records to update')),
-        ...subset.map(change=>changeCard(change,records,obligations))));
+    const ordered=['ADD','UPDATE'].flatMap(op=>changes.filter(change=>change.op===op));
+    const pageSize=20,pageCount=Math.ceil(ordered.length/pageSize);
+    const pages=new Map();
+    let pageIndex=0;
+    const range=h('span',{'aria-live':'polite',tabindex:'-1'});
+    const previous=action('Previous proposals',()=>go(pageIndex-1));
+    const next=action('Next proposals',()=>go(pageIndex+1));
+    const controls=h('nav',{class:'ng-actions','aria-label':tr('Proposal pages')},previous,range,next);
+    function go(index,focus=true){
+      pageIndex=index;
+      if(!pages.has(index)){
+        const visible=ordered.slice(index*pageSize,(index+1)*pageSize);
+        pages.set(index,['ADD','UPDATE'].flatMap(op=>{
+          const subset=visible.filter(row=>row.op===op);
+          return subset.length?[h('section',{class:'ng-ai-change-group','data-operation-group':op},
+            h('h4',{},tr(op==='ADD'?'Records to add':'Existing records to update')),
+            ...subset.map(change=>changeCard(change,records,obligations)))]:[];
+        }));
+      }
+      operations.replaceChildren(...pages.get(index));
+      range.textContent=(index*pageSize+1)+'–'+Math.min((index+1)*pageSize,ordered.length)+' / '+ordered.length;
+      previous.disabled=index===0;
+      next.disabled=index+1>=pageCount;
+      if(focus)range.focus({preventScroll:true});
     }
+    if(pageCount)go(0,false);
     const moneyChanges=changes.some(row=>row.entity==='fx_quote'||row.after.amount!=null&&row.entity!=='trip')||
       changes.some(row=>row.entity==='trip'&&row.op==='UPDATE');
     const financial=moneyChanges?financialProjection(current,after,changes):[];
@@ -419,6 +428,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(moneyChanges)detail.append(action('View financial impact',()=>{
       impact.scrollIntoView({block:'nearest'});impact.focus({preventScroll:true});
     }));
+    if(pageCount>1)detail.append(controls);
     detail.append(operations,impact);
     if(!changes.length){setStage('review',detail,[action('Back to paste',()=>{plan=null;paste();}),action('Done',()=>void close())]);return;}
     confirm=action(tr('Confirm')+' '+changes.length+' '+tr(changes.length===1?'change':'changes'),()=>void apply(),'primary');
@@ -431,6 +441,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   }
   function changeCard(change,records,obligations) {
     const update=change.op==='UPDATE',data=change.after;
+    const original=plan.prepared.batch.operations[change.operationIndex];
     const all=changedFields(change);
     if(update&&data.amount!=null&&change.before.amount!=null&&all.includes('currency')&&!all.includes('amount'))all.unshift('amount');
     const relationships=aiImportRegistry[change.entity].references.filter(key=>data[key])
@@ -449,7 +460,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const payment=updated.records.find(row=>row.id===change.record_id);
     const balanceEffect=weeklyBalanceEffect(payment,records);
     const foreignPayment=payment&&paymentTypes.has(change.entity)&&data.currency!=='HKD'&&data.date;
-    return h('article',{class:'ng-ai-change','data-import-module':aiImportRegistry[change.entity].module},
+    return h('article',{class:'ng-ai-change','data-import-module':aiImportRegistry[change.entity].module,
+      'data-operation-index':change.operationIndex},
       h('div',{class:'ng-ai-change-title'},h('span',{class:'ng-change-badge','data-operation':change.op},
         icon(update?'Pencil':'Plus'),tr(update?'Update':'Add')),
         h('div',{},h('h5',{},update?change.before.description:data.description),h('small',{},moduleLabel(change.entity)+' · '+tr(names[change.entity])))),
@@ -463,7 +475,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         (obligation.remaining===null?tr('Payment needs review'):amount(obligation.remaining,obligation.currency))):null,
       balanceEffect?h('p',{class:'ng-ai-links','data-weekly-balance-effect':balanceEffect},tr('Weekly balance effect')+' · '+
         tr(balanceEffect==='TRACKED'?(data.kind==='REFUND'?'Adds to balance':'Deducts from balance'):'Budget only')+
-        (!update&&!plan.prepared.batch.operations[plan.prepared.diff.indexOf(change)].data.weekly_balance_effect?' · '+tr('Default'):'')):null,
+        (!update&&!original.data.weekly_balance_effect?' · '+tr('Default'):'')):null,
       foreignPayment&&data.settlement_hkd==null?h('p',{class:'ng-caption'},tr('HKD settlement pending confirmation')+
         (paymentValue(updated,payment)===null?' · '+data.currency+'/HKD · '+dateLabel(data.date)+' · '+tr('Historical rate needed'):'')):null,
       paymentTypes.has(change.entity)||movementTypes.has(change.entity)?caption('Actual movement. Confirm only if it occurred.'):null,
@@ -475,7 +487,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       remaining.length?h('details',{},h('summary',{},tr('Record details')),
         h('dl',{class:'ng-ai-new-details'},...remaining.map(key=>h('div',{},h('dt',{},tr(fieldLabel(key,change.entity))),
           h('dd',{},textValue(change.entity,data,key,records)))))):null,
-      editProposedFields(plan.prepared.diff.indexOf(change),plan.prepared.batch));
+      editProposedFields(change.operationIndex,plan.prepared.batch));
   }
 
   function editProposedFields(index,batch) {
@@ -499,7 +511,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         for(const [key,input] of fields){
           const rule=schema[op.entity][key],value=input.value;
           target[key]=rule.type==='boolean'?input.checked:value===''&&rule.nullable?null:
-            ['shares','references'].includes(rule.type)?JSON.parse(value):
+            ['shares','references','coordinates'].includes(rule.type)?JSON.parse(value):
             ['money','number'].includes(rule.type)&&value.trim()?Number(value):value;
         }
         draft=JSON.stringify(revised,null,2);writeDraft(draft);

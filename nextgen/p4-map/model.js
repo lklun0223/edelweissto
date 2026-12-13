@@ -34,13 +34,20 @@ export function duration(minutes) {
 }
 const timeFormats = new Map();
 export function localTime(moment, place, withZone = false) {
-  if (moment === null) return 'Time unknown';
-  const {zone} = places[place];
-  const key = zone + withZone;
-  if (!timeFormats.has(key)) timeFormats.set(key, new Intl.DateTimeFormat('en-GB', {
-    timeZone:zone, day:'2-digit', month:'short', hour:'2-digit', minute:'2-digit', hourCycle:'h23',
-    ...(withZone ? {timeZoneName:'shortOffset'} : {}),
-  }));
+  const zone=places[place]?.zone;
+  if(!Number.isFinite(moment)||Math.abs(moment)>8.64e15||!zone)return 'Time unknown';
+  const key=zone+withZone;
+  if(!timeFormats.has(key)){
+    try{
+      timeFormats.set(key,new Intl.DateTimeFormat('en-GB',{
+        timeZone:zone,day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
+        ...(withZone?{timeZoneName:'shortOffset'}:{}),
+      }));
+    }catch(error){
+      if(error instanceof RangeError)return 'Time unknown';
+      throw error;
+    }
+  }
   return timeFormats.get(key).format(moment);
 }
 

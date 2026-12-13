@@ -51,12 +51,20 @@ const fmt=(value,currency='HKD')=>value==null?'—':currency+' '+numberFormat.fo
 const moneyText=(ledger,value,currency,hkd,approx=true)=>{const v=displayMoney(ledger,value,currency,{hkd,approx});return (v.approx?'≈ ':'')+fmt(v.cents,v.currency)+(v.missing?' · Rate needed':'');};
 const paymentText=(ledger,row)=>{const v=displayPayment(ledger,row);return (v.approx?'≈ ':'')+fmt(v.cents,v.currency)+(v.missing?' · Dated rate needed':'');};
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const dateValue=value=>value&&new Date(value+'T12:00:00Z');
-const prettyDate=value=>dateValue(value)?new Intl.DateTimeFormat('en-GB',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
-  .format(dateValue(value)):'Date pending';
+const dateValue=value=>{
+  if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
+  const moment=Date.parse(value+'T12:00:00Z');
+  return Number.isFinite(moment)&&new Date(moment).toISOString().slice(0,10)===value?moment:null;
+};
+const prettyDate=value=>{
+  const moment=dateValue(value);
+  return moment===null?'Date pending':new Intl.DateTimeFormat('en-GB',{
+    day:'numeric',month:'short',year:'numeric',timeZone:'UTC',
+  }).format(moment);
+};
 const dateRange=(start,end)=>{
-  if(!start)return 'Dates pending';
-  if(!end||start===end)return prettyDate(start);
+  if(dateValue(start)===null)return dateValue(end)===null?'Dates pending':prettyDate(end);
+  if(dateValue(end)===null||start===end)return prettyDate(start);
   if(start.slice(0,7)===end.slice(0,7))return Number(start.slice(-2))+'–'+prettyDate(end);
   return prettyDate(start).replace(' '+end.slice(0,4),'')+' – '+prettyDate(end);
 };

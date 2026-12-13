@@ -1,4 +1,4 @@
-import {parseWtp,previewWtp,aiImportRegistry} from './wtp.mjs';
+import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks} from './wtp.mjs';
 import {clone,prepareAIImport,today} from './ledger.mjs';
 import {rateRequirements} from './rates.mjs';
 import {createFXService} from './automatic-fx.mjs';
@@ -6,22 +6,22 @@ import {createFXService} from './automatic-fx.mjs';
 // disposable; opening a review never writes financial records or batch history.
 export async function prepareAIWithRates(ledger,text,{service}={}){
   const batch=parseWtp(text,{asOf:today(),ai:true});
+  if(ledger.batches.some(row=>row.id===batch.batch_id))return prepareAIImport(ledger,text);
+  const identity=new Map(ledger.records.map(row=>[row.id,row]));
   const diff=previewWtp(batch,(entity,id)=>{
-    const row=ledger.records.find(item=>item.id===id&&item.entity===entity);
-    return row?{revision:row.revision,data:row.data}:null;
-  });
-  const proposed=clone(ledger),aliases=new Map();
-  batch.operations.forEach((op,index)=>{if(op.local_ref)aliases.set(op.local_ref,'wtp:'+batch.batch_id+':'+(index+1));});
+    const row=identity.get(id);
+    return row?.entity===entity?row:null;
+  },{ai:true,lookupIdentity:id=>identity.get(id)});
+  const ids=aiAddIds(batch,id=>identity.get(id));
+  const aliases=new Map(batch.operations.flatMap((operation,index)=>operation.local_ref?[[operation.local_ref,ids[index]]]:[]));
+  const proposed=clone(ledger);
+  const indexes=new Map(proposed.records.map((row,index)=>[row.id,index]));
   diff.forEach((change,index)=>{
-    const id=change.op==='ADD'?'wtp:'+batch.batch_id+':'+(index+1):change.record_id;
-    const data=clone(change.after);
-    for(const key of aiImportRegistry[change.entity].references){
-      const resolve=value=>typeof value==='string'&&value.startsWith('$ref:')?aliases.get(value.slice(5))??value:value;
-      if(Array.isArray(data[key]))data[key]=data[key].map(resolve);else if(data[key])data[key]=resolve(data[key]);
-    }
-    const row={id,entity:change.entity,revision:1,data};
-    const existing=proposed.records.findIndex(item=>item.id===id);
-    if(existing<0)proposed.records.push(row);else proposed.records[existing]=row;
+    const id=ids[index]??change.record_id;
+    resolveProposalLinks(change,batch.operations[index],aliases,ids[index]);
+    const existing=indexes.get(id);
+    if(existing===undefined)proposed.records.push({id,entity:change.entity,revision:1,data:change.after});
+    else proposed.records[existing]={...proposed.records[existing],data:change.after};
   });
   service??=createFXService({getLedger:()=>ledger});
   const retrieval=await service.refresh({ledger:proposed});

@@ -3272,8 +3272,11 @@ function aiImportAction(scope='all',{display,...options}={}) {
 }
 function openAIImport(scope='all',{onDismiss,tripId,startAt}={}) {
   if(migrationRequired){say('Review existing records before importing AI changes.',true);return;}
+  const reviewDate=(date,options)=> /^\d{4}-\d{2}-\d{2}$/.test(date??'')&&Number.isFinite(Date.parse(date))?
+    compactDate(date,options):tr('Date pending');
   transferDialog(tr('Import from AI'),(modal,close)=>mountAIImport(modal,close,{
-    h,button,icon,tr,names,fieldLabel,fieldValue:(entity,data,key,map)=>fieldValue(entity,data,key,map,{native:true}),amount:(value,code)=>amount(value,code,{native:true}),dateLabel:compactDate,
+    h,button,icon,tr,names,fieldLabel,fieldValue:(entity,data,key,map)=>schema[entity]?.[key]?.type==='date'&&data?.[key]!=null?
+      reviewDate(data[key],{day:'numeric',month:'short',year:'numeric'}):fieldValue(entity,data,key,map,{native:true}),amount:(value,code)=>amount(value,code,{native:true}),dateLabel:reviewDate,
     getLedger:()=>ledger,readDraft:()=>transferDraft,writeDraft:value=>{transferDraft=value;},
     rateService:fxService,save:(next,id)=>save(next,'Apply Workie Transfer '+id),
     onDone:revision=>showUndo(revision,tr('Changes saved on this device.')),

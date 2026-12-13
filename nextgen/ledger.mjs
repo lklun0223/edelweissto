@@ -1,7 +1,7 @@
 import {validateItinerary} from './itinerary.mjs';
 import {cachedReference,validReference} from './reference-cache.mjs';
 import {allocateWaterfall,expectedCoverage} from './coverage.mjs';
-import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,importRegistry} from './wtp.mjs';
+import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,importRegistry,TransferValidationError,aiAddIds,resolveProposalLinks} from './wtp.mjs';
 import {calendarDay,lessonInterval,weekOf} from './lesson-time.mjs';
 import {migrateWorkDetails} from './legacy-work.mjs';
 import {validateJourney} from './exchange-progress.mjs';
@@ -506,10 +506,18 @@ export function validateRelations(ledger, operations=new Map()) {
   const reject=(message,field,record,...related)=>{
     const candidates=[record,...related].map(id=>operations.get(id)).filter(Boolean);
     const proposal=candidates.find(value=>value.op==='DELETE')??candidates[0];
-    if(!proposal)throw Error(message);
+    const affected=ledger.records.find(row=>row.id===record);
+    if(!proposal){
+      if(operations.size&&affected)throw new TransferValidationError('saved '+affected.entity+'.'+field,message,{
+        recordId:affected.id,label:affected.data.description,value:affected.data[field],entity:affected.entity,field,
+      });
+      throw Error(message);
+    }
     const part=proposal.op==='DELETE'?'record_id':proposal.op==='UPDATE'?'changes.':'data.';
     const path=part==='record_id'?part:part+field;
-    throw Error('$.operations['+proposal.index+'].'+path+': '+message);
+    throw new TransferValidationError('$.operations['+proposal.index+'].'+path,message,{
+      recordId:affected?.id,label:affected?.data.description,entity:affected?.entity,field,value:affected?.data[field],
+    });
   };
   const settings=ledger.settings;
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Workspace settings need recovery.');
@@ -778,32 +786,20 @@ export async function prepareAIImport(ledger,source) {
 export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPlan=null,aiImport=false}={}) {
   const batch=parseWtp(source,{asOf:today(),ai:aiImport}),hash=await batchHash(batch);
   const previous=ledger.batches.find(entry=>entry.id===batch.batch_id);
-  if(previous) throw Error(previous.hash===hash?'This batch was already applied.':'This batch ID was used with different content.');
+  if(previous)throw new TransferValidationError('$.batch_id',previous.hash===hash?'This batch was already applied.':'This batch ID was used with different content. Use a fresh UUID for genuinely new work.');
+  const identity=new Map(ledger.records.map(row=>[row.id,row]));
   const diff=previewWtp(batch,(entity,id)=>{
-    const row=ledger.records.find(record=>record.id===id && record.entity===entity);
-    return row?{revision:row.revision,data:row.data}:null;
-  });
-  const newIds=batch.operations.map((operation,index)=>operation.op==='ADD'?
-    aiImport?'wtp:'+batch.batch_id+':'+(index+1):crypto.randomUUID():null);
+    const row=identity.get(id);
+    return row?.entity===entity?row:null;
+  },{ai:aiImport,lookupIdentity:id=>identity.get(id)});
+  const newIds=aiImport?aiAddIds(batch,id=>identity.get(id)):
+    batch.operations.map(operation=>operation.op==='ADD'?crypto.randomUUID():null);
   const aliases=new Map(batch.operations.flatMap((operation,index)=>operation.local_ref?[[operation.local_ref,newIds[index]]]:[]));
   const trips=new Map(ledger.records.filter(row=>row.entity==='trip').map(row=>[row.id,row.data]));
   diff.forEach((change,index)=>{
     const {op,entity}=change;
     if(op==='DELETE')return;
-    const fields=batch.operations[index].data??batch.operations[index].changes;
-    const resolve=(value,key)=>{
-      if(typeof value!=='string'||!value.startsWith('$ref:'))return value;
-      const location='$.operations['+index+'].'+(op==='ADD'?'data':'changes')+'.'+key;
-      const id=aliases.get(value.slice(5));
-      if(!id)throw Error(location+': Unknown batch-local reference '+value);
-      if(id===newIds[index])throw Error(location+': A record cannot link to itself.');
-      return id;
-    };
-    for(const key of importRegistry[entity].references) {
-      if(!Object.hasOwn(fields,key))continue;
-      const value=fields[key];
-      change.after[key]=Array.isArray(value)?value.map(item=>resolve(item,key)):resolve(value,key);
-    }
+    resolveProposalLinks(change,batch.operations[index],aliases,newIds[index]);
     if(entity==='trip')trips.set(newIds[index]??change.record_id,change.after);
   });
   if(aiImport)diff.forEach((change,index)=>{
@@ -847,7 +843,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   }
   const next=clone(ledger);
   diff.forEach((change,index)=>{
-    const original=next.records.findIndex(row=>row.id===change.record_id);
+    const original=change.op==='ADD'?-1:next.records.findIndex(row=>row.id===change.record_id);
     if(change.entity==='expense'&&next.settings.legacy_expense_classes&&
       (change.op==='DELETE'||Object.hasOwn(batch.operations[index].changes??{},'type')))
       delete next.settings.legacy_expense_classes[change.record_id];
@@ -869,7 +865,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   const existingIds=new Set(next.records.map(row=>row.id));
   for(const id of Object.keys(next.attachments??{})) if(!existingIds.has(id)) delete next.attachments[id];
   const operations=new Map(diff.map((change,index)=>[change.op==='ADD'?newIds[index]:change.record_id,{index,op:change.op}]));
-  validateRelations(next,operations);
+  if(!aiImport)validateRelations(next,operations);
   if(aiImport) {
     const byId=new Map(next.records.map(row=>[row.id,row]));
     for(const [index,change] of diff.entries()) {
@@ -901,6 +897,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
         seen.push({data:change.after});
       }
     }
+    validateRelations(next,operations);
   }
   const duplicateCandidates=[...ledger.records];
   const normalized=value=>String(value??'').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g,' ');

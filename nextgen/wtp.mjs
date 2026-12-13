@@ -6,6 +6,29 @@ const protocol = 'workie-transfer';
 const version = 1;
 const maxBytes = 128 * 1024;
 const maxOperations = 100;
+export const aiImportLimits=Object.freeze({operations:250,bytes:512*1024});
+export const aiBatchRules=
+  'Return one JSON object with protocol "'+protocol+'", version '+version+', a valid UUID batch_id supplied by Workie, and '+
+  'operations containing 1–'+aiImportLimits.operations+' confirmed ADD or UPDATE proposals. The entire UTF-8 JSON must be at most '+aiImportLimits.bytes+' bytes. '+
+  'If there are no confirmed changes, say so in chat; do not emit an empty batch.';
+export const aiUpdateRules=
+  'Send at most one UPDATE per existing record ID in a batch. Copy the exact record_id, entity and positive integer expected_revision '+
+  'from the latest Workie context. A title, example ID or $ref alias is not an UPDATE target. Combine compatible changes in one nonempty changes object. '+
+  'Ask the user to resolve contradictory changes. Omit unchanged fields.';
+export const aiSequenceRules=
+  'For oversized proposals, review and confirm one batch at a time. Keep operations that depend on batch-local aliases together. '+
+  'For each later batch, obtain a fresh batch ID and re-copy Workie record IDs and revisions after the previous batch is saved. '+
+  'Use saved record IDs for cross-batch links. Do not silently discard or re-submit operations that have already been applied.';
+export const utcInstantFormat='YYYY-MM-DDTHH:mm:ssZ or YYYY-MM-DDTHH:mm:ss.sssZ';
+export const aiTimeRules=
+  'Use '+utcInstantFormat+' for departure_at and arrival_at, with valid UTC calendar dates and seconds. '+
+  'Each exact time needs its matching location and IANA time zone (for example Asia/Hong_Kong). Local date fields use YYYY-MM-DD. '+
+  'With only a known date, use departure_date or arrival_date and omit the unknown instant. Optional unknown times and dates can be omitted on ADD. '+
+  'On UPDATE omission preserves the saved value; use null only to explicitly clear a nullable field.';
+export function isUtcInstant(value) {
+  return typeof value==='string'&&/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(value)&&
+    Number.isFinite(Date.parse(value))&&new Date(value).toISOString().replace('.000Z','Z')===value.replace('.000Z','Z');
+}
 const enumerated = (values) => ({type:'string',enum:values});
 const text = {type:'string',maxLength:240};
 const amount = {type:'money'};
@@ -149,7 +172,32 @@ const validCurrency = new Set(Intl.supportedValuesOf('currency'));
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const forbidden = new Set(['__proto__','prototype','constructor']);
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value);
-const problem = (path, message) => { throw new Error(`${path}: ${message}`); };
+export class TransferValidationError extends Error {
+  constructor(path,expected,details={}) {
+    super(path+': '+expected);
+    this.name='TransferValidationError';
+    this.path=path;
+    this.expected=expected;
+    this.details=details;
+  }
+}
+function problem(path,expected,details) {throw new TransferValidationError(path,expected,details);}
+function validateOperations(operations,validate,collect=false) {
+  const errors=[];
+  const results=operations.map((op,index)=>{
+    if(!collect)return validate(op,index);
+    try{return validate(op,index);}
+    catch(error){
+      if(!(error instanceof TransferValidationError))throw error;
+      errors.push(error);
+    }
+  });
+  if(errors.length){
+    errors[0].issues=errors.slice();
+    throw errors[0];
+  }
+  return results;
+}
 const validDate = (date) => {
   if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return false;
   const ms=Date.parse(date+'T00:00:00Z');
@@ -214,8 +262,7 @@ function validateFields(fields, entity, path, patch, asOf) {
       try {if(typeof value!=='string') throw Error();new Intl.DateTimeFormat('en',{timeZone:value});}
       catch {problem(where,'expected a valid IANA time zone');}
     } else if (rule.type==='instant') {
-      if(typeof value!=='string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(value) ||
-        (!Number.isFinite(Date.parse(value))||new Date(value).toISOString().replace('.000Z','Z')!==value.replace('.000Z','Z'))) problem(where,'expected a verified UTC instant');
+      if(!isUtcInstant(value))problem(where,'expected a valid UTC instant in '+utcInstantFormat+' format');
     } else if (rule.type==='coordinates') {
       if(!Array.isArray(value)||value.length<2||value.length>500||value.some(point=>!Array.isArray(point)||point.length!==2||
         !Number.isFinite(point[0])||point[0]<-180||point[0]>180||!Number.isFinite(point[1])||point[1]<-90||point[1]>90))problem(where,'expected 2–500 real [longitude, latitude] points');
@@ -243,6 +290,7 @@ function validateFields(fields, entity, path, patch, asOf) {
 export class TransferSyntaxError extends Error {
   constructor(source, problem, start=0, body=source) {
     super('invalid JSON');
+    this.parserMessage=problem.message;
     this.name='TransferSyntaxError';
     const position=problem.message.match(/\bposition (\d+)\b/i)?.[1];
     const location=problem.message.match(/\bline (\d+)\s+column (\d+)\b/i);
@@ -307,6 +355,8 @@ export class BatchIdentifierError extends Error {
     this.name='BatchIdentifierError';
     this.missing=!Object.hasOwn(payload,'batch_id');
     this.payload=payload;
+    this.path='$.batch_id';
+    this.expected='expected the valid UUID supplied by Workie for this batch';
   }
 
   freshDraft() {
@@ -314,13 +364,25 @@ export class BatchIdentifierError extends Error {
   }
 }
 
-export function parseWtp(source, {asOf=null,ai=false}={}) {
-  if (typeof source!=='string' || source.length>maxBytes || new TextEncoder().encode(source).length>maxBytes) {
-    problem('$',`expected JSON text of no more than ${maxBytes} bytes`);
-  }
+function fencedSource(source) {
   const fence=/^([ \t\r\n]*\x60{3}(?:json)?[ \t]*\r?\n)([\s\S]*?)\r?\n[ \t]*\x60{3}[ \t\r\n]*$/i.exec(source);
-  const body=fence?.[2]??source;
-  const start=fence?.[1].length??0;
+  return {body:fence?.[2]??source,start:fence?.[1].length??0};
+}
+
+export function readProposalForDiagnosis(source) {
+  if(typeof source!=='string'||source.length>aiImportLimits.bytes)return null;
+  try{return JSON.parse(fencedSource(source).body);}catch{return null;}
+}
+
+export function parseWtp(source, {asOf=null,ai=false}={}) {
+  if(typeof source!=='string')problem('$','expected JSON text');
+  const limit=ai?aiImportLimits:{operations:maxOperations,bytes:maxBytes};
+  if(source.length>limit.bytes)problem('$','expected at most '+limit.bytes+' UTF-8 bytes',{
+    received:'at least '+source.length+' bytes',
+  });
+  const bytes=new TextEncoder().encode(source).length;
+  if(bytes>limit.bytes)problem('$','expected at most '+limit.bytes+' UTF-8 bytes',{received:bytes+' bytes'});
+  const {body,start}=fencedSource(source);
   let payload;
   try {payload=JSON.parse(body);} catch(error) {throw new TransferSyntaxError(source,error,start,body);}
   rejectDuplicateKeys(body);
@@ -328,11 +390,13 @@ export function parseWtp(source, {asOf=null,ai=false}={}) {
   if (payload.protocol!==protocol) problem('$.protocol',`expected ${protocol}`);
   if (payload.version!==version) problem('$.version',`expected ${version}`);
   if (typeof payload.batch_id!=='string' || !uuid.test(payload.batch_id)) throw new BatchIdentifierError(payload);
-  if (!Array.isArray(payload.operations) || !payload.operations.length || payload.operations.length>maxOperations) {
-    problem('$.operations',`expected 1–${maxOperations} proposals`);
+  if (!Array.isArray(payload.operations) || !payload.operations.length || payload.operations.length>limit.operations) {
+    problem('$.operations','expected 1–'+limit.operations+' proposals in a JSON array',{
+      received:Array.isArray(payload.operations)?payload.operations.length+' proposals':undefined,
+    });
   }
-  const touched=new Set(),aliases=new Set();
-  payload.operations.forEach((operation,i)=>{
+  const touched=new Map(),aliases=new Set();
+  validateOperations(payload.operations,(operation,i)=>{
     const path=`$.operations[${i}]`;
     if (!object(operation))problem(path,'must be an object');
     if(!Object.hasOwn(operation,'op'))problem(`${path}.op`,'required property missing. Use ADD for new records, UPDATE for edits or DELETE for removals.');
@@ -364,12 +428,43 @@ export function parseWtp(source, {asOf=null,ai=false}={}) {
     if (!Number.isSafeInteger(operation.expected_revision) || operation.expected_revision<1) {
       problem(path+'.expected_revision','expected the positive revision from Workie');
     }
-    const target=JSON.stringify([operation.entity,operation.record_id]);
-    if (touched.has(target)) problem(path+'.record_id','more than one proposal targets this record');
-    touched.add(target);
+    const target=ai?operation.record_id:JSON.stringify([operation.entity,operation.record_id]);
+    if(touched.has(target))problem(path+'.record_id','more than one proposal targets this record; expected one UPDATE per record ID',{
+      firstPath:'$.operations['+touched.get(target)+'].record_id',
+    });
+    touched.set(target,i);
     if (operation.op==='UPDATE') validateFields(operation.changes,operation.entity,path+'.changes',true,asOf);
-  });
+  },ai);
   return {...payload,batch_id:payload.batch_id.toLowerCase()};
+}
+
+// ADD identities are deterministic across preview, confirmation and sync replay.
+export function aiAddIds(batch,lookupIdentity) {
+  return batch.operations.map((operation,index)=>{
+    if(operation.op!=='ADD')return null;
+    const id='wtp:'+batch.batch_id+':'+(index+1);
+    if(lookupIdentity(id))problem('$.operations['+index+'].op',
+      'generated ADD identity already exists. Compare with the saved record and verify which work is new before requesting a fresh batch ID.',
+      {recordId:id,label:operation.data.description});
+    return id;
+  });
+}
+
+export function resolveProposalLinks(change,operation,aliases,generatedId){
+  const fields=operation.data??operation.changes;
+  for(const key of importRegistry[change.entity].references){
+    if(!Object.hasOwn(fields,key))continue;
+    const resolve=value=>{
+      if(typeof value!=='string'||!value.startsWith('$ref:'))return value;
+      const path='$.operations['+change.operationIndex+'].'+(change.op==='ADD'?'data.':'changes.')+key;
+      const id=aliases.get(value.slice(5));
+      if(!id)problem(path,'Unknown batch-local reference '+value+'. Use an ADD local_ref from this batch or a saved Workie ID.');
+      if(id===generatedId)problem(path,'A record cannot link to itself. Select the intended related record.');
+      return id;
+    };
+    const value=fields[key];
+    change.after[key]=Array.isArray(value)?value.map(resolve):resolve(value);
+  }
 }
 
 export async function batchHash(batch) {
@@ -381,22 +476,29 @@ export async function batchHash(batch) {
 
 // A pure, all-or-nothing preview. Neither the supplied record map nor any persistent
 // state is mutated. Completion of preview is not authorization to commit.
-export function previewWtp(batch, lookup) {
-  return batch.operations.map((operation,i)=>{
+export function previewWtp(batch,lookup,{ai=false,lookupIdentity}={}) {
+  return validateOperations(batch.operations,(operation,i)=>{
     const {op,entity,record_id,expected_revision,data,changes}=operation;
-    if (op==='ADD') return {op,entity,before:null,after:structuredClone(data)};
+    if (op==='ADD') return {op,entity,operationIndex:i,before:null,after:structuredClone(data)};
     const stored=lookup(entity,record_id);
-    if (!stored) problem(`$.operations[${i}].record_id`,'record was not found');
-    if (stored.revision!==expected_revision) problem(`$.operations[${i}].expected_revision`,'record changed since it was copied');
+    const path='$.operations['+i+']';
+    if(!stored){
+      const identity=lookupIdentity?.(record_id);
+      problem(path+'.record_id',identity?
+        'record ID belongs to '+identity.entity+'; expected the exact ID and matching entity from Workie':
+        'record was not found; expected an existing Workie ID for '+entity,{label:identity?.data.description});
+    }
+    if(stored.revision!==expected_revision)problem(path+'.expected_revision',
+      'record changed since it was copied; current Workie revision is '+stored.revision,{label:stored.data.description});
     const before=structuredClone(stored.data);
-    return {op,entity,record_id,before,after:op==='DELETE'?null:{...before,...structuredClone(changes)}};
-  });
+    return {op,entity,record_id,operationIndex:i,before,after:op==='DELETE'?null:{...before,...structuredClone(changes)}};
+  },ai);
 }
 
 export const schemaForPrompt = (entities=null,{ai=false}={}) => {
   const supported=(entities??Object.keys(ai?aiImportRegistry:schema))
     .filter(key=>Object.hasOwn(ai?aiImportRegistry:schema,key));
-  return JSON.stringify({protocol,version,maxOperations,
+  return JSON.stringify({protocol,version,maxOperations:ai?aiImportLimits.operations:maxOperations,maxBytes:ai?aiImportLimits.bytes:maxBytes,
   value_rules:{
     currency:'ISO 4217 uppercase currency code. Amounts preserve their original currency.',
     currencies:[...validCurrency],

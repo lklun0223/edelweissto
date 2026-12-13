@@ -1,4 +1,5 @@
-import {aiImportModules,aiImportRegistry,schemaForPrompt} from './wtp.mjs';
+import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
+  aiTimeRules,readProposalForDiagnosis,TransferSyntaxError} from './wtp.mjs';
 
 const date='2026-01-04';
 const money={amount:10,currency:'HKD'};
@@ -84,7 +85,11 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
       both:'Return ADD for confirmed new records and UPDATE only for explicitly requested edits to selected records.',
     })[intent]+' Selection is context, not authorization to change a record. Compare with the selected records to avoid duplicates. Never turn prices mentioned in notes into expense or payment records.':null,
     'B. When I say "Export Workie Changes", return exactly one JSON object and no surrounding prose or Markdown. '+
-      'Use workie-transfer version 1 and the supplied batch_id once. Request a new prompt for a new batch.',
+      'Use the supplied batch_id once.',
+    aiBatchRules,
+    aiSequenceRules,
+    intent!=='add'?aiUpdateRules:null,
+    entities.includes('itinerary_stage')?aiTimeRules:null,
     'Use ADD for confirmed new records and UPDATE for edits with the exact existing record_id and expected_revision. '+
       'Ask me to copy selected records if more context is needed. AI Import does not delete records.',
     'For a new related record, put a unique lowercase local_ref on its ADD and use "$ref:alias" in a relationship field. '+
@@ -135,8 +140,68 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
       'record_id and expected_revision are the authoritative existing-record identifiers. Relationship fields store record IDs.\n'+JSON.stringify(coverage,null,2):null,
     intent?'Selected Workie context (only the records selected for this prompt):\n'+JSON.stringify(context,null,2):null,
     'Supported fields and actions\n'+schemaForPrompt(intent?Object.keys(aiImportRegistry):described,{ai:true}),
-    intent==='update'?('Envelope for the confirmed UPDATE operations. Use the batch_id once and populate operations from the selected records.\n'+
-      JSON.stringify({...example,operations:[]},null,2)):
+    intent==='update'?('Use batch_id '+batchId+' for this proposal. Each UPDATE contains op, entity, record_id, expected_revision and a nonempty changes object. Build the operations from confirmed edits.'):
       'Synthetic example. Replace its sample facts; include only the records I confirm.\n'+JSON.stringify(example,null,2),
   ].filter(Boolean).join('\n\n');
+}
+
+
+// Diagnose the user's exact draft, including accepted fenced JSON. The repair
+// prompt exports only affected values and narrowly relevant field definitions.
+export function describeAIImportFailure(error,source) {
+  const payload=readProposalForDiagnosis(source);
+  const definitions=new Map();
+  const sections=new Set();
+  const errors=(error.issues??[error]).map(issue=>{
+    if(issue instanceof TransferSyntaxError) {
+      sections.add(aiBatchRules);
+      const location=issue.line===null?'':' at line '+issue.line+', column '+issue.column;
+      return 'Invalid JSON'+location+'. '+issue.parserMessage;
+    }
+    const fallback=issue.message?.match(/^(\$[^:]*): (.*)$/);
+    const path=issue.path??fallback?.[1]??'$';
+    const expected=issue.expected??fallback?.[2]??issue.message??'Check the proposal before trying again.';
+    const match=path.match(/^\$\.operations\[(\d+)](?:\.(.*))?$/);
+    const index=match?Number(match[1]):null;
+    const operation=match&&Array.isArray(payload?.operations)?payload.operations[index]:null;
+    const fieldPath=match?.[2]??'';
+    const details=issue.details??{};
+    const entity=details.entity??operation?.entity;
+    const registry=Object.hasOwn(aiImportRegistry,entity)?aiImportRegistry[entity]:null;
+    const field=details.field??fieldPath.match(/^(?:data|changes)\.([^.\[]+)/)?.[1];
+    const rules=field&&registry&&Object.hasOwn(registry.fields,field)?{[field]:registry.fields[field]}:
+      registry&&['data','changes'].includes(fieldPath)?registry.fields:null;
+    if(rules)definitions.set(entity,{...definitions.get(entity),...rules});
+    if(entity==='itinerary_stage'&&(field&&/_(at|date|zone|location)$/.test(field)||
+      !field&&rules))sections.add(aiTimeRules);
+    if(field&&registry?.references.includes(field))
+      sections.add('Link with exact existing Workie IDs. Use "$ref:alias" only for a matching ADD local_ref in the same batch. Do not invent links.');
+    if(fieldPath==='record_id'||fieldPath==='expected_revision'||/record changed/.test(expected)){
+      sections.add(aiUpdateRules);
+      if(/record changed/.test(expected))
+        sections.add('Request the current selected record and review its changed values before revising a stale UPDATE.');
+    }
+    if(path==='$.operations'||path==='$'||path==='$.batch_id'||fieldPath==='op'||fieldPath==='entity')sections.add(aiBatchRules);
+    if(path==='$.operations'||path==='$'||path==='$.batch_id')sections.add(aiSequenceRules);
+    if(/already applied/.test(expected))sections.add('This proposal was already saved. Do not issue a new ID to replay it.');
+    const keys=(match?fieldPath:path.slice(2)).match(/[^.[\]]+/g)??[];
+    const value=path==='$'?undefined:keys.reduce((value,key)=>
+      value!=null&&Object.hasOwn(value,key)?value[key]:undefined,match?operation:payload);
+    const shown=details.received??(value!==undefined?JSON.stringify(value):
+      details.value!==undefined?JSON.stringify(details.value)+' (saved value)':path==='$'?'unavailable':'<omitted>');
+    const id=operation?.record_id??details.recordId;
+    const label=operation?.data?.description??details.label??operation?.changes?.description;
+    const affected=[entity,id!=null?'ID '+JSON.stringify(id):null,label?'name '+JSON.stringify(label):null,
+      operation?.local_ref?'alias '+JSON.stringify(operation.local_ref):null].filter(Boolean).join(' · ');
+    const prefix=(index!==null?'Operation '+(index+1)+' · ':'')+(affected?affected+' · ':'');
+    return prefix+path+' · Rejected '+shown+' · '+expected+(details.firstPath?' · First target: '+details.firstPath:'');
+  });
+  return {errors,repair:[
+    'Repair the Workie JSON I already shared. Correct the listed errors only and return a complete proposal for the next batch. '+
+      'Keep every intended operation accounted for. Ask before resolving a conflict or changing the intended record or value.',
+    'Validation errors:\n'+errors.map(line=>'- '+line).join('\n'),
+    ...sections,
+    definitions.size?'Relevant Workie field definitions:\n'+JSON.stringify(Object.fromEntries(definitions),null,2):null,
+    'If you cannot safely correct the proposal with this context, ask for the exact missing IDs, revisions, or values. Never guess.',
+  ].filter(Boolean).join('\n\n')};
 }

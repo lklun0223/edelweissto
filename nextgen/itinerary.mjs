@@ -1,3 +1,4 @@
+import {isUtcInstant,utcInstantFormat} from './wtp.mjs';
 import {locationResult} from './locations.mjs';
 import {places} from './p4-map/model.js';
 export function validateItinerary(records,reject=(message)=>{throw Error(message)}){
@@ -6,8 +7,15 @@ export function validateItinerary(records,reject=(message)=>{throw Error(message
   for(const row of rows){
     const d=row.data,fail=(text,field)=>reject(text,field,row.id);
     for(const prefix of ['departure','arrival']){
-      if(d[prefix+'_at']&&d[prefix+'_date']&&d[prefix+'_zone']&&localInput(d[prefix+'_at'],d[prefix+'_zone']).slice(0,10)!==d[prefix+'_date'])fail('Local date conflicts with the saved time and time zone.',prefix+'_date');
-      if(d[prefix+'_at']&&(!d[prefix+'_zone']||!d[prefix+'_location']))fail('An exact time needs its location and time zone.',prefix+'_at');
+      const instant=d[prefix+'_at'],zone=d[prefix+'_zone'];
+      if(instant!=null){
+        if(!isUtcInstant(instant))fail('Use a valid UTC instant in '+utcInstantFormat+' format.',prefix+'_at');
+        if(!d[prefix+'_location']||!zone)fail('An exact time needs its location and IANA time zone.',prefix+'_at');
+        const local=localInput(instant,zone);
+        if(!local)fail('Use a valid IANA time zone, for example Asia/Hong_Kong.',prefix+'_zone');
+        if(d[prefix+'_date']&&local.slice(0,10)!==d[prefix+'_date'])
+          fail('Use the local YYYY-MM-DD date that matches the instant and time zone.',prefix+'_date');
+      }
       if((d[prefix+'_lat']==null)!==(d[prefix+'_lon']==null))fail('Enter both latitude and longitude or leave both unknown.',prefix+'_lat');
     }
     if(d.departure_date&&d.arrival_date&&d.arrival_date<d.departure_date&&
@@ -28,9 +36,11 @@ export function validateItinerary(records,reject=(message)=>{throw Error(message
     for(let i=0;i<stages.length;i++){
       const before=stages[i-1],after=stages[i];
       if(before?.data.sequence===after.data.sequence)reject('Two active stages have the same order.','sequence',after.id,before.id);
-      if(lastArrival&&after.data.departure_at&&lastArrival>after.data.departure_at)
+      if(lastArrival!==null&&after.data.departure_at&&lastArrival>Date.parse(after.data.departure_at))
         reject('This stage overlaps a previous saved stage.','departure_at',after.id,lastId);
-      if(after.data.arrival_at&&(!lastArrival||after.data.arrival_at>lastArrival)){lastArrival=after.data.arrival_at;lastId=after.id;}
+      if(after.data.arrival_at&&(lastArrival===null||Date.parse(after.data.arrival_at)>lastArrival)){
+        lastArrival=Date.parse(after.data.arrival_at);lastId=after.id;
+      }
     }
   }
 }
@@ -49,7 +59,7 @@ export function persistedItinerary(ledger,trip){
       if(!existing)places[key]=place;return key;
     };
     const from=location('departure'),to=location('arrival');
-    const start=d.departure_at?Date.parse(d.departure_at):null,end=d.arrival_at?Date.parse(d.arrival_at):null;
+    const start=isUtcInstant(d.departure_at)?Date.parse(d.departure_at):null,end=isUtcInstant(d.arrival_at)?Date.parse(d.arrival_at):null;
     const minutes=start!==null&&end!==null?(end-start)/60000:d.duration_minutes??null;
     return {id:row.id.startsWith('sample-itinerary:')?row.id.split(':').at(-1):row.id,recordId:row.id,revision:row.revision,
       data:d,persisted:true,mode:d.mode,from,to,minutes,sampleStart:start,explicitEnd:end,
@@ -61,9 +71,16 @@ export function persistedItinerary(ledger,trip){
 }
 export const stageHasMap=stage=>!stage.cancelled&&[stage.from,stage.to].every(key=>Number.isFinite(places[key]?.lat)&&Number.isFinite(places[key]?.lon));
 export function localInput(instant,zone){
-  if(!instant||!zone)return '';
-  const p=Object.fromEntries(new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(instant)).map(part=>[part.type,part.value]));
-  return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+  if(!isUtcInstant(instant)||typeof zone!=='string'||!zone)return '';
+  try{
+    const format=new Intl.DateTimeFormat('en-GB',{timeZone:zone,year:'numeric',month:'2-digit',day:'2-digit',
+      hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
+    const p=Object.fromEntries(format.formatToParts(new Date(instant)).map(part=>[part.type,part.value]));
+    return p.year.padStart(4,'0')+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+  }catch(error){
+    if(error instanceof RangeError)return '';
+    throw error;
+  }
 }
 export function instantFromLocal(local,zone){
   if(!local)return null;
@@ -73,7 +90,9 @@ export function instantFromLocal(local,zone){
   const offsets=new Set();
   for(const delta of [-172800000,0,172800000]){
     const probe=naive+delta;
-    offsets.add(Date.parse(localInput(new Date(probe).toISOString(),zone)+'Z')-probe);
+    const localProbe=localInput(new Date(probe).toISOString(),zone);
+    if(!localProbe)throw Error('Choose a valid IANA time zone.');
+    offsets.add(Date.parse(localProbe+'Z')-probe);
   }
   const matches=[...offsets].map(offset=>naive-offset).filter(value=>localInput(new Date(value).toISOString(),zone)===local);
   if(matches.length!==1)throw Error(matches.length?'This local time occurs twice. Confirm its UTC offset before saving through AI Import.':'This local time does not exist in the selected time zone.');
