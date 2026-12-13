@@ -1,5 +1,5 @@
 import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
-  aiTimeRules,readProposalForDiagnosis,TransferSyntaxError} from './wtp.mjs';
+  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError} from './wtp.mjs';
 
 const date='2026-01-04';
 const money={amount:10,currency:'HKD'};
@@ -120,7 +120,7 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
       'Use an explicit null only for a nullable field the owner has asked to clear. '+
       'When a proposed amount explicitly uses a different original currency, supply that currency and the verified amount. '+
       'Review whether earlier linked payments still belong to a materially changed obligation. Ask for clarification when the association actually conflicts. '+
-      'Use SECURITY_DEPOSIT for a refundable estimate and SECURITY_PAYMENT only for an actual deposit payment.',
+      refundableRules,
     tripId&&scope==='trips'&&context.some(row=>row.entity==='trip'&&row.record_id===tripId)?'The existing trip selected in Workie has trip_id '+JSON.stringify(tripId)+
       '. Use it for costs for that trip. For a new trip use a batch-local reference.':null,
     'Use amounts in their original currency and never silently convert them. Use confidence ESTIMATE for estimates where supported. '+
@@ -176,6 +176,7 @@ export function describeAIImportFailure(error,source) {
       !field&&rules))sections.add(aiTimeRules);
     if(field&&registry?.references.includes(field))
       sections.add('Link with exact existing Workie IDs. Use "$ref:alias" only for a matching ADD local_ref in the same batch. Do not invent links.');
+    if(fieldPath?.endsWith('refundable_amount'))sections.add(refundableRules);
     if(fieldPath==='record_id'||fieldPath==='expected_revision'||/record changed/.test(expected)){
       sections.add(aiUpdateRules);
       if(/record changed/.test(expected))

@@ -3,7 +3,9 @@ export const CATEGORIES=Object.freeze([
   {id:'FOOD',name:'Food',label:'食'}, {id:'LEISURE',name:'Leisure',label:'樂'},
   {id:'OTHERS',name:'Others',label:'他'},
 ].map(Object.freeze));
-export const FUNDING_GROUPS=Object.freeze([...CATEGORIES,Object.freeze({id:'TRIPS',name:'Trips',label:'旅'})]);
+export const FUNDING_GROUPS=Object.freeze([...CATEGORIES,
+  Object.freeze({id:'TRIPS',name:'Trips',label:'旅'}),Object.freeze({id:'REFUNDABLE',name:'Refundable',label:'退'}),
+]);
 export const GRANT_STATUS=Object.freeze(['可申請','已申請等待批核','已批核等待發放','已發放']);
 const naturalMoney=value=>Number.isSafeInteger(value) && value>=0;
 const checkedSum=(left,right)=>Number.isSafeInteger(left+right)?left+right:null;

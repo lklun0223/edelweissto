@@ -1,3 +1,4 @@
+import {translate} from './i18n.mjs';
 import {persistedItinerary,mappedStages} from './itinerary.mjs';
 import {missingLocations,locationKey,locationResult,resolveLocation,chooseLocation} from './locations.mjs';
 import {displayMoney,displayPayment,displayMode} from './currency-display.mjs';
@@ -5,7 +6,7 @@ import {itineraryForm,readItineraryForm} from './itinerary-editor.mjs';
 import {prepareBatch} from './ledger.mjs';
 import {morphSurface} from './live-motion.mjs';
 import {CATEGORIES} from './coverage.mjs';
-import {difference, expenditureSummary, planPosition, sumKnown, travelFunding, tripSpending} from './product-finance.mjs';
+import {difference, expenditureSummary, planPosition, refundableMetrics, sumKnown, travelFunding, tripSpending} from './product-finance.mjs';
 import {paymentValue, weeklyBalanceEffect, today} from './ledger.mjs';
 import {mountMap} from './p4-map/map.js';
 import {duration,localTime,modeLabels,places,schedule,stageName} from './p4-map/model.js';
@@ -41,7 +42,16 @@ export function selectStageZeroTrip(id) {
   state.Trips.opened=true;
 }
 const stageSelection={poland:'gdn',danube:'brz',brno:'city'};
-const filtersBudget={all:'All categories',...categories};
+const filtersBudget={all:'All categories',...categories,REFUNDABLE:'Refundable'};
+const budgetKinds={COST:'Ordinary cost',SECURITY_DEPOSIT:'Refundable',RESERVE:'Reserve'};
+const isRefundable=({data})=>data.kind==='SECURITY_DEPOSIT';
+export function selectStageZeroBudgetCategory(category) {
+  if(Object.hasOwn(filtersBudget,category)){
+    state.Budget.filter=category;
+    state.Budget.selection=null;
+    state.Budget.opened=false;
+  }
+}
 const filtersTrips={all:'All trips',PLANNED:'Planned',CONFIRMED:'Reserved',CANCELLED:'Cancelled'};
 const sortsBudget={category:'By category','cost-desc':'Highest planned cost','name-asc':'Name A–Z'};
 const sortsTrips={'date-asc':'Date · earliest','date-desc':'Date · latest','cost-asc':'Cost · lowest','cost-desc':'Cost · highest'};
@@ -184,12 +194,16 @@ function expenseGroups(records,indexed,{ledger,scope,renderRow,sort='category'})
 }
 function budgetList(records,model,current,ledger){
   const indexed=new Map(model.obligations.map(value=>[value.id,value]));
-  const filtered=records.filter(row=>current.filter==='all'||row.data.category===current.filter);
+  const filtered=records.filter(row=>row.entity==='trip_budget_item'?current.filter==='REFUNDABLE'&&isRefundable(row):
+    current.filter==='all'||current.filter==='REFUNDABLE'&&isRefundable(row)||row.data.category===current.filter);
   if(current.sort==='cost-desc')filtered.sort((a,b)=>(indexed.get(b.id)?.planned??-1)-(indexed.get(a.id)?.planned??-1));
   if(current.sort==='name-asc')filtered.sort((a,b)=>a.data.description.localeCompare(b.data.description));
   const itemHTML=row=>{
     const entry=indexed.get(row.id);
-    return lineItem(row,moneyText(ledger,entry.required,entry.currency,entry.planned),current.sort==='category'?'':categories[row.data.category]??'Unclassified',payState(entry),
+    const badge=isRefundable(row)?translate('Refundable',ledger.settings.language):'';
+    const meta=[current.sort==='category'?'':categories[row.data.category]??'Unclassified',badge].filter(Boolean).join(' · ');
+    if(!entry)return lineItem(row,fmt(Math.round(row.data.amount*100),row.data.currency),meta,'Excluded from funding','');
+    return lineItem(row,moneyText(ledger,entry.required,entry.currency,entry.planned),meta,payState(entry),
       entry.complete?'Closed in plan':entry.remaining>0&&entry.remaining!==entry.required?moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left':'');
   };
   if(!filtered.length)return '<p class="p4-empty">No items in this category.</p>';
@@ -224,7 +238,7 @@ function tripList(records,model,ledger,current,tripPlanningExamples){
 function paymentHistory(ledger,entries){
   const lookup=new Map(ledger.records.map(row=>[row.id,row]));
   const ids=[...new Set(entries.flatMap(value=>[...value.paymentIds,...value.refundIds]))];
-  const records=ids.map(id=>lookup.get(id)).filter(Boolean).sort((a,b)=>b.data.date.localeCompare(a.data.date));
+  const records=ids.map(id=>lookup.get(id)).filter(Boolean).sort((a,b)=>(b.data.date??'').localeCompare(a.data.date??''));
   if(!records.length)return '<div class="p4-empty p4-empty-payment">No payments</div>';
   return '<div class="p4-ledger">'+records.map(record=>{
     const data=record.data, native=Math.round(data.amount*100)*(data.kind==='REFUND'?-1:1);
@@ -253,7 +267,13 @@ function layoutTitle(record,isTrip,summary,tripPlanningExamples){
     '<p class="p4-eyebrow">'+context+'</p><h2 data-motion-anchor="title" tabindex="-1">'+esc(data.description)+'</h2>'+desc+'</div>'+
     '<div class="p4-detail-actions">'+button(isTrip?'Edit trip':'Edit item','edit','Pencil')+
     (!isTrip?button('Record payment','payment','Payment','p4-emphasis'):
-      button('AI import','planning-ai','Note','p4-detail-ai','aria-label="Import from AI"'))+'</div></header>';
+      button('AI import','planning-ai','Note','p4-detail-ai','aria-label="Import from AI"'))+
+    recordOptions(isTrip?'Trip actions':'Item actions',
+      (isTrip&&data.status!=='CANCELLED'?button('Cancel trip','cancel-trip'):'')+
+      button(isTrip?'Delete trip':'Delete item','delete','','p4-danger'))+'</div></header>';
+}
+function recordOptions(label,actions){
+  return '<details class="p4-record-options"><summary>'+label+'</summary><div>'+actions+'<p role="alert"></p></div></details>';
 }
 function paidText(ledger,entry){
  const ids=new Set([...entry.paymentIds,...entry.refundIds]);
@@ -283,6 +303,15 @@ function financialFlow(entry,ledger){
     (entry.complete?'<small>The plan is closed. The unpaid portion is no longer an obligation.</small>':'')+'</div>'+
     (entry.complete&&entry.original!==null&&entry.paid!==null?'<div><span>Difference from original estimate</span><strong>≈ '+
       fmt(difference(entry.original,entry.paid))+'</strong><small>Reference comparison · settlement may differ</small></div>':'')+'</div></section>';
+}
+function refundableDetails(entry,ledger,{compact=false}={}){
+  if(!entry?.refundable)return '';
+  const label=key=>esc(translate(key,ledger.settings.language)),values=entry.refundable;
+  const metrics='<dl>'+refundableMetrics.map(([title,key])=>'<div><dt>'+label(title)+'</dt><dd>'+
+    (values[key]===null&&values[key+'Hkd']===null?'<span class="workie-amount-placeholder" aria-label="Amount unavailable"></span>':
+      esc(moneyText(ledger,values[key],entry.currency,values[key+'Hkd'])))+'</dd></div>').join('')+'</dl>';
+  return compact?'<details class="p4-refund-details"><summary>'+label('Refundable details')+'</summary>'+metrics+'</details>':
+    '<section class="p4-refund-details"><h3>'+label('Refundable details')+'</h3>'+metrics+'</section>';
 }
 function timelineMarkup(sc,selected){
   const ticks=[];
@@ -320,7 +349,8 @@ function stageDetails(row,editing=false){
       '<p class="p4-stage-decision">'+(row.planningStatus==='APPROVED'?'Approved plan':'Proposed plan')+' · '+esc(row.status)+'</p>'+
       [row.data.departure_date&&!row.start?'Departure · '+row.data.departure_date:null,row.data.arrival_date&&!row.end?'Arrival · '+row.data.arrival_date:null,row.data.accommodation,row.data.transfer,row.data.source].filter(Boolean).map(text=>'<p class="p4-stage-note">'+esc(text)+'</p>').join(''):'')+
     (row.note?'<p class="p4-stage-note">'+esc(row.note)+'</p>':'')+
-    (!editing?button('Edit stage','edit-stage','Pencil','p4-stage-edit'):'')+
+    (!editing?button('Edit stage','edit-stage','Pencil','p4-stage-edit')+
+      recordOptions('Stage actions',button('Delete stage','delete-stage','','p4-danger')):'')+
     (editing?'<form class="p4-edit-stage"><h4>'+(stay?'Estimated stay':'Estimated travel time')+'</h4><label>Hours<input name="hours" inputmode="numeric" type="number" min="0" max="744" step="1" required value="'+
       (row.minutes===null?'':Math.floor(row.minutes/60))+'"></label><label>Minutes<input name="minutes" inputmode="numeric" type="number" min="0" max="59" step="1" required value="'+
       (row.minutes===null?'':row.minutes%60)+'"></label><output class="p4-end-preview">Other stages keep their existing times.</output><div>'+
@@ -337,13 +367,17 @@ function itineraryRows(sc,active){
 function tripFinances(ledger,model,record,current){
   const value=tripValues(ledger,model,record);
   const obligations=value.plan.obligations;
-  const linked=expenseGroups(obligations.map(entry=>ledger.records.find(row=>row.id===entry.id)),new Map(obligations.map(entry=>[entry.id,entry])),{ledger,scope:'Trip:'+record.id,renderRow:item=>{
-    const entry=obligations.find(row=>row.id===item.id);
+  const byId=new Map(obligations.map(entry=>[entry.id,entry]));
+  const costs=ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===record.id);
+  const linked=expenseGroups(costs,byId,{ledger,scope:'Trip:'+record.id,renderRow:item=>{
+    const entry=byId.get(item.id),id='data-cost="'+esc(item.id)+'"';
     return '<div class="p4-cost-row"><div><strong>'+esc(item.data.description)+'</strong><small>'+
-      esc(categories[item.data.category])+'</small></div><div><b>'+moneyText(ledger,entry.required,entry.currency,entry.planned)+'</b><small>'+
-      moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left</small><small>Paid · '+paidText(ledger,entry)+'</small>'+
-      ''+'</div>'+
-      button('Payment','trip-payment','Payment','','aria-label="Record payment for '+esc(item.data.description)+'" data-cost="'+esc(item.id)+'"')+'</div>';
+      esc([categories[item.data.category],isRefundable(item)?translate('Refundable',ledger.settings.language):null].filter(Boolean).join(' · '))+'</small></div><div><b>'+
+      (entry?moneyText(ledger,entry.required,entry.currency,entry.planned):fmt(Math.round(item.data.amount*100),item.data.currency))+'</b>'+
+      (entry?'<small>'+moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left</small><small>Paid · '+paidText(ledger,entry)+'</small>':
+        '<small>Excluded from funding</small>')+'</div><div class="p4-cost-actions">'+
+      (entry?button('Payment','trip-payment','Payment','','aria-label="Record payment for '+esc(item.data.description)+'" '+id):'')+
+      recordOptions('Cost actions',button('Edit cost','edit-cost','Pencil','',id)+button('Delete cost','delete-cost','','p4-danger',id))+'</div>'+refundableDetails(entry,ledger,{compact:true})+'</div>';
   }});
   return '<section class="p4-trip-costs"><header><h3>Trip finances</h3><dl><div><dt>Estimated total</dt><dd>'+fmt(value.total)+
     '</dd></div><div><dt>Paid so far</dt><dd>'+fmt(value.paid)+'</dd></div><div><dt>Still to pay</dt><dd>'+fmt(value.outstanding)+
@@ -379,6 +413,7 @@ function property(label,name,value,choices){
 function editForm(record,isTrip){
   const data=record?.data??{};
   const defaultCategory=Object.hasOwn(categories,state.Budget.filter)?state.Budget.filter:'TRANSPORT';
+  const kind=data.kind??(record||state.Budget.filter!=='REFUNDABLE'?'COST':'SECURITY_DEPOSIT');
   const notes='<details class="p4-composer-notes"><summary>Notes'+(data.note?'<span>Added</span>':'')+'</summary>'+
     '<div class="p4-note-editor"><textarea aria-label="Notes" placeholder="Add a note" name="note" rows="3">'+esc(data.note)+
     '</textarea></div></details>';
@@ -394,19 +429,25 @@ function editForm(record,isTrip){
     '<input name="currency" value="'+esc(data.currency??'HKD')+'" pattern="[A-Za-z]{3}" maxlength="3" autocapitalize="characters" spellcheck="false" required></label></div>'+
     '<div class="p4-property-list">'+property('Category','category',data.category??defaultCategory,categories)+
     property('Due date','due_date',data.due_date)+property('Priority','priority',data.priority??'MEDIUM',{HIGH:'High',MEDIUM:'Normal',LOW:'Low'})+
-    property('Closed on','completed_on',data.completed_on)+notes+'</div>';
+    property('Closed on','completed_on',data.completed_on)+
+    '<div class="p4-refund-editor"><label>Refundability<select name="kind">'+options(budgetKinds,kind)+'</select></label>'+
+    '<div data-refund-input'+(kind==='SECURITY_DEPOSIT'?'':' hidden')+'>'+field('Refundable part','refundable_amount',data.refundable_amount,'type="number" min="0" step=".01" inputmode="decimal" aria-describedby="p4-refund-part-hint"')+
+    '<small id="p4-refund-part-hint">Leave blank if the full amount is refundable.</small></div></div>'+notes+'</div>';
   return '<form class="p4-record-form p4-composer">'+identity+fields+
     '<p class="p4-form-error" role="alert"></p><div class="p4-form-actions">'+button('Cancel','cancel')+
     '<button type="submit" class="p4-btn p4-emphasis">'+(record?'Save changes':isTrip?'Create record':'Add item')+'</button></div></form>';
 }
 
 const morph=morphSurface;
-export function renderStageZero({view,content,header,ledger,model,tripPlanningExamples={},save,deleteRecord,openPayment,editPayment,aiAction,openScopedAI,tripAction,prerequisite,prerequisiteFor=()=>null,beforeRecordChange=()=>true}){
+export function renderStageZero({view,content,header,ledger,model,tripPlanningExamples={},save,deleteRecord,editCost,cancelTrip,openPayment,editPayment,aiAction,openScopedAI,tripAction,prerequisite,prerequisiteFor=()=>null,beforeRecordChange=()=>true}){
   rebasePresentationLedger=next=>{ledger=next;};
   const locationWatches=new WeakSet();
   const isTrip=view==='Trips', current=state[view];
-  const records=ledger.records.filter(record=>record.entity===(isTrip?'trip':'budget_item'));
-  if(!records.some(record=>record.id===current.selection))current.selection=records[0]?.id??null;
+  const records=ledger.records.filter(record=>isTrip?record.entity==='trip':
+    record.entity==='budget_item'||record.entity==='trip_budget_item'&&isRefundable(record));
+  const inFilter=row=>isTrip||(current.filter==='REFUNDABLE'?isRefundable(row):row.entity==='budget_item'&&
+    (current.filter==='all'||row.data.category===current.filter));
+  if(!records.some(record=>inFilter(record)&&record.id===current.selection))current.selection=records.find(inFilter)?.id??null;
   const outer=document.createElement('div');outer.className='p4-workspace';
   outer.dataset.workspace=view.toLowerCase();
   outer.dataset.state=records.length?'complete':'empty';
@@ -497,14 +538,15 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     else if(isTrip)drawTrip(record);
     else {
       const entry=model.obligations.find(value=>value.id===record.id);
-      detail.dataset.state=entry.paid===null||entry.remaining===null?'partial':'complete';
-      detail.innerHTML=layoutTitle(record,false,pill(payState(entry))+(entry.complete?'<span>Closed in plan</span>':''))
-        +financialFlow(entry,ledger)+disclosures(ledger,[entry],record.data.note,current);
-      const needed=prerequisiteFor([entry]);
+      detail.dataset.state=!entry||entry.paid===null||entry.remaining===null?'partial':'complete';
+      detail.innerHTML=layoutTitle(record,false,pill(entry?payState(entry):'Excluded from funding')+
+        (isRefundable(record)?pill(translate('Refundable',ledger.settings.language)):'')+
+        (entry?.complete?'<span>Closed in plan</span>':''))
+        +(entry?financialFlow(entry,ledger)+refundableDetails(entry,ledger)+disclosures(ledger,[entry],record.data.note,current):'');
+      const needed=entry&&prerequisiteFor([entry]);
       if(needed)detail.querySelector('.p4-flow').append(needed);
     }
-    if(record&&working?.view!==view)detail.insertAdjacentHTML('beforeend','<details class="p4-record-options"><summary>Record options</summary>'+
-      button(isTrip?'Delete trip':'Delete item','delete','','p4-danger')+'<p role="alert"></p></details>');
+
   }
   function drawTrip(record){
     const locationDrafts=new Map([...detail.querySelectorAll('[data-location-key]')].filter(node=>node.tagName==='DETAILS').map(node=>[node.dataset.locationKey,{open:node.open,query:node.querySelector('input')?.value,focused:node.contains(document.activeElement)}]));
@@ -649,7 +691,17 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
         (input.value?prettyDate(input.value):'Add date');
       return;
     }
-    if(event.target.matches('[data-filter]'))current.filter=event.target.value;
+    if(event.target.matches('.p4-record-form [name=kind]')){
+      event.target.closest('form').querySelector('[data-refund-input]').hidden=event.target.value!=='SECURITY_DEPOSIT';
+      return;
+    }
+    if(event.target.matches('[data-filter]')){
+      current.filter=event.target.value;
+      if(!isTrip&&(!get()||!inFilter(get()))){
+        current.selection=records.find(inFilter)?.id??null;
+        drawDetail();
+      }
+    }
     else if(event.target.matches('[data-sort]'))current.sort=event.target.value;
     else return;
     drawList(true);
@@ -712,21 +764,32 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     }
     if(action==='edit')changeEdit('edit');
     if(action==='create-detail')changeEdit('create');
-    if(action==='delete'){
-      const record=get();
-      if(!record||!confirm('Delete '+record.data.description+'? A restore point will be saved.'))return;
-      const backup={selection:current.selection,opened:current.opened};
-      const fallback=records[records.findIndex(row=>row.id===record.id)+1]??records.find(row=>row.id!==record.id);
-      pendingLists.set(view,{bounds:narrow()?current.listBounds:measureList()});
-      current.selection=fallback?.id??null;
-      current.opened=false;
-      control.disabled=true;
-      try{await deleteRecord(record);content.querySelector('.p4-row[aria-pressed=true]')?.focus({preventScroll:true});}
-      catch(problem){
-        Object.assign(current,backup);pendingLists.delete(view);
-        control.disabled=false;
-        control.parentElement.querySelector('[role=alert]').textContent=problem.message;
-      }
+    if(['delete','delete-stage','delete-cost','edit-cost','cancel-trip'].includes(action)){
+      if(!decide())return;
+      const trip=get();
+      const stage=action==='delete-stage'&&persistedItinerary(ledger,trip)?.stages.find(row=>row.id===stageSelection[trip.id]);
+      const record=action==='delete-stage'?ledger.records.find(row=>row.id===stage?.recordId):
+        control.dataset.cost?ledger.records.find(row=>row.id===control.dataset.cost):trip;
+      if(!record)return;
+      try{
+        if(action==='edit-cost'){editCost(record);return;}
+        if(action==='cancel-trip'){
+          if(confirm('Cancel '+record.data.description+'? Its plan and records will be kept.'))await cancelTrip(record);
+          return;
+        }
+        if(action!=='delete'){deleteRecord(record);return;}
+        deleteRecord(record,{
+          beforeSave:()=>{
+            const previous={selection:current.selection,opened:current.opened};
+            pendingLists.set(view,{bounds:narrow()?current.listBounds:measureList()});
+            current.selection=(records[records.findIndex(row=>row.id===record.id)+1]??records.find(row=>row.id!==record.id))?.id??null;
+            current.opened=false;
+            return ()=>{Object.assign(current,previous);pendingLists.delete(view);};
+          },
+          onDone:()=>content.querySelector('.p4-row[aria-pressed=true],.p4-workspace h2')?.focus({preventScroll:true}),
+        });
+      }catch(problem){control.closest('details').querySelector('[role=alert]').textContent=problem.message;}
+      return;
     }
     if(action==='cancel'){
       delete detail.querySelector('form')?.dataset.dirty;
@@ -808,6 +871,10 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     if(!isTrip){
       fields.amount=Number(fields.amount);
       fields.currency=fields.currency.toUpperCase();
+      fields.refundable_amount=fields.kind==='SECURITY_DEPOSIT'&&fields.refundable_amount!==''?Number(fields.refundable_amount):null;
+      if(fields.refundable_amount!==null&&(!Number.isFinite(fields.refundable_amount)||fields.refundable_amount<0||fields.refundable_amount>fields.amount)){
+        error.textContent='The refundable part must be between zero and the planned amount.';form.elements.refundable_amount.focus();return;
+      }
       if(!currencyCodes.has(fields.currency)){error.textContent='Enter a valid currency code.';return;}
       if(!Number.isSafeInteger(Math.round(fields.amount*100))){error.textContent='Enter a smaller amount.';return;}
     }

@@ -33,7 +33,7 @@ export function allocationView(model,{classifiedPreview=false}={}) {
   let start=0;
   return {complete,drawable,partial:partial||omitted,fullCost,hasNetRefunds:rows.some(row=>row.paid<0),
     unclassifiedCount:unclassified.size,unpricedCount:unpriced.length,fundingFirst:Boolean(model.funding),total:drawable?total:null,
-    obligationsTotal:model.total,coverage:model.coverage,available:model.available,expectedFunding:model.expected,rows:rows.map(row=>{
+    obligationsTotal:model.total,coverage:model.coverage,available:model.available,expectedFunding:model.expected,refundMetrics:model.refundMetrics,rows:rows.map(row=>{
     const width=drawable&&total>0&&canDraw(row)?row.cost/total*100:0;
     const result={...row,start,width,next:row.gap>0&&actual.next===row.id};
     start+=width;

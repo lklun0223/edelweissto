@@ -1,17 +1,24 @@
 import {prepareAIWithRates,referenceFingerprint} from './ai-preparation.mjs';
 import {displayQuote,rateRequirements} from './rates.mjs';
 import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits} from './wtp.mjs';
-import {importContext,importInstructions,importIntents,importScopes,inventoryCoverage,transferExample,describeAIImportFailure} from './wtp-prompt.mjs';
+import {importIntents,importScopes,transferExample,describeAIImportFailure} from './wtp-prompt.mjs';
 import {cents,paymentValue,prepareAIImport,today,weeklyBalanceEffect} from './ledger.mjs';
-import {budgetBreakdown,planPosition,planningModel,travelCapacity} from './product-finance.mjs';
+import {budgetBreakdown,planPosition,planningModel,refundableMetrics,travelCapacity} from './product-finance.mjs';
 import {valuationLedger} from './rates.mjs';
 import {sundayHistory} from './weekly-settlement.mjs';
 import {replaceMotion,move} from './interaction.mjs';
+import {conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
 import {selectionIndicator} from './live-motion.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
 const movementTypes=new Set(['cash_event','savings_deposit','account_transfer']);
 const own=(object,key)=>Object.hasOwn(object,key);
+function contextPreference() {
+  try{return JSON.parse(localStorage.getItem('workie-ai-context-v1'))??{};}catch{return {};}
+}
+function saveContextPreference(preference) {
+  try{localStorage.setItem('workie-ai-context-v1',JSON.stringify(preference));}catch{}
+}
 const counts=changes=>({
   added:changes.filter(row=>row.op==='ADD').length,
   updated:changes.filter(row=>row.op==='UPDATE').length,
@@ -25,7 +32,9 @@ function rateContext(ledger,selected){
   const selectedTrips=new Set(selected.filter(row=>row.entity==='trip').map(row=>row.id));
   const relevant=ledger.records.filter(row=>selectedTrips.has(row.data.trip_id));
   const currencies=new Set([...selected,...relevant].map(row=>row.data.currency).filter(code=>code&&code!=='HKD'));
-  const rates=ledger.records.filter(row=>row.entity==='fx_quote'&&currencies.has(row.data.currency));
+  const requirements=rateRequirements({...ledger,records:ledger.records.filter(row=>selected.includes(row)||row.entity==='fx_quote')});
+  const rates=ledger.records.filter(row=>row.entity==='fx_quote'&&requirements.some(item=>
+    item.currency===row.data.currency&&item.rate?.date===row.data.date&&item.rate?.rate===row.data.rate));
   const fields=rate=>Object.fromEntries(['currency','rate','date','source','retrieved'].filter(key=>Object.hasOwn(rate,key)).map(key=>[key,rate[key]]));
   const saved=rates.map(row=>({record_id:row.id,expected_revision:row.revision,...fields(row.data)}));
   for(const currency of currencies){const rate=displayQuote(ledger,currency);if(rate&&!saved.some(item=>item.currency===currency&&item.date===rate.date&&item.rate===rate.rate))saved.push({...fields(rate),currency});}
@@ -77,8 +86,18 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     ...['Paste','Review','Done'].map(label=>h('li',{},tr(label))));
   let run=0,stage='',draft=readDraft(),plan,confirm,saving=false;
   let intent='add';
-  let completeInventory=false;
-  const selection=new Set();
+  const preference=contextPreference();
+  let mode=preference.mode==='new'?'new':'existing';
+  let related=preference.related!==false;
+  let inventory=['identities','details'].includes(preference.inventory)?preference.inventory:'partial';
+  const defaultModules=initialScope==='all'?Object.keys(planningModules):[initialScope==='subsidy'?'finance':initialScope];
+  const scopes=new Set((Array.isArray(preference.scopes?.[initialScope])?preference.scopes[initialScope]:defaultModules)
+    .filter(key=>own(planningModules,key)));
+  const selection=new Set(Array.isArray(preference.selection)?preference.selection:[]);
+  if(tripId)selection.add(tripId);
+  function persistContext() {
+    saveContextPreference({mode,related,inventory,scopes:{...contextPreference().scopes,[initialScope]:[...scopes]},selection:[...selection]});
+  }
   let source,diagnostic,remedies,check,feedback;
   const caption=text=>h('p',{class:'ng-caption'},tr(text));
   const heading=(label,detail)=>h('div',{class:'ng-ai-heading'},h('h3',{tabindex:'-1'},tr(label)),caption(detail));
@@ -169,42 +188,68 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const textArea=h('textarea',{readonly:true,rows:8,'aria-label':tr('Exact instructions and context')});
     const exact=h('details',{class:'ng-ai-exact'},h('summary',{},tr('Exact instructions and context')),textArea);
     const summaryIntent=h('strong',{class:'ng-ai-preview-intent'});
-    const copy=action('Copy AI instructions',async()=>{
+    const copy=action('Copy instructions',async()=>{
       const wanted=prompt();
       try{await navigator.clipboard.writeText(wanted);status.textContent=tr('Instructions copied.');}
       catch{exact.open=true;textArea.value=wanted;textArea.focus();textArea.select();
-        status.textContent=tr('Clipboard access failed. Copy the selected text manually.');}
+        status.textContent=tr('Clipboard access failed. Download the complete TXT file or copy the selected text.');}
     },'primary');
+    const download=action('Download instructions as TXT',()=>{
+      const url=URL.createObjectURL(new Blob([prompt()],{type:'text/plain;charset=utf-8'}));
+      const link=h('a',{href:url,download:'workie-ai-instructions.txt'});
+      document.body.append(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(url),30000);
+    });
     const bulk=action('Select all shown',()=>{
-      if(completeInventory)for(const row of rows())selection.add(row.id);
-      completeInventory=false;
       for(const row of filtered())selection.add(row.id);
       invalidate();filter();
     });
-    const clear=action('Clear selection',()=>{completeInventory=false;selection.clear();invalidate();filter();});
-    const full=action('Include all eligible records',()=>{completeInventory=true;invalidate();filter();});
+    const clear=action('Clear selection',()=>{selection.clear();invalidate();filter();});
+    const conversation=h('select',{'aria-label':tr('Conversation context'),onchange:event=>{
+      mode=event.target.value;invalidate();updateSummary();
+    }},h('option',{value:'existing'},tr('Existing conversation')),h('option',{value:'new'},tr('New conversation')));
+    conversation.value=mode;
+    const planning=h('fieldset',{class:'ng-ai-planning'},h('legend',{},tr('Planning scope')),
+      ...Object.entries(planningModules).map(([key,label])=>h('label',{class:'ng-check'},h('input',{
+        type:'checkbox',checked:scopes.has(key),'data-planning-scope':key,onchange:event=>{
+          if(event.target.checked)scopes.add(key);else scopes.delete(key);
+          invalidate();updateSummary();
+        },
+      }),tr(label))));
+    const autoRelated=h('input',{type:'checkbox',checked:related,onchange:event=>{
+      related=event.target.checked;invalidate();updateSummary();
+    }});
+    const inventorySelect=h('select',{'aria-label':tr('Inventory to include'),onchange:event=>{
+      inventory=event.target.value;invalidate();updateSummary();
+    }},...[
+      ['partial','Selected and related only'],['identities','Complete identity inventory for scope'],['details','Complete detailed context for scope'],
+    ].map(([key,label])=>h('option',{value:key},tr(label))));
+    inventorySelect.value=inventory;
     let generated;
     const rows=()=>getLedger().records.filter(row=>own(aiImportRegistry,row.entity));
-    const selected=()=>rows().filter(row=>completeInventory||selection.has(row.id));
+    const selected=()=>rows().filter(row=>selection.has(row.id));
+    const buildContext=()=>conversationContext(getLedger().records,{selected:selection,modules:scopes,inventory,related});
     const currentIntent=()=>tr(importIntents[intent]);
-    function prompt() {
-      const context=importContext(selected(),getLedger().records);
-      const coverage=inventoryCoverage(rows(),context,completeInventory);
-      const signature=JSON.stringify([initialScope,intent,context,coverage]);
-      if(generated?.signature!==signature)generated={signature,text:importInstructions(initialScope,{
-        intent,context,coverage,rateContext:rateContext(getLedger(),selected()),tripId:context.some(row=>row.entity==='trip'&&row.record_id===tripId)?tripId:null,
+    function prompt(context=buildContext()) {
+      const ledger=getLedger();
+      const included=new Set([...context.selected,...context.references].map(row=>row.record_id));
+      const rates=rateContext(ledger,ledger.records.filter(row=>included.has(row.id)));
+      const signature=JSON.stringify([[...scopes],intent,mode,context,rates]);
+      if(generated?.signature!==signature)generated={signature,text:conversationInstructions({
+        modules:scopes,intent,mode,context,rateContext:rates,
       })};
       return generated.text;
     }
     function invalidate() {
-      status.textContent='';textArea.value='';
+      persistContext();
+      status.textContent='';
       if(exact.open)textArea.value=prompt();
     }
     exact.addEventListener('toggle',()=>{if(exact.open)textArea.value=prompt();});
     function filtered() {
       const query=search.value.normalize('NFKC').toLocaleLowerCase().trim();
       return rows().filter(row=>visibleModules.has(aiImportRegistry[row.entity].module)
-        &&(!only.checked||completeInventory||selection.has(row.id))
+        &&(!only.checked||selection.has(row.id))
         &&(!query||(visibleName(row)+' '+moduleLabel(row.entity)+' '+recordMetadata(row)).normalize('NFKC').toLocaleLowerCase().includes(query)));
     }
     function filter() {
@@ -220,12 +265,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         groups.get(group).push(row);
       }
       list.replaceChildren(...[...groups].map(([label,records])=>h('section',{},h('h4',{},label),...records.map(row=>{
-        const box=h('input',{type:'checkbox',checked:completeInventory||selection.has(row.id),'data-record-select':row.id});
+        const box=h('input',{type:'checkbox',checked:selection.has(row.id),'data-record-select':row.id});
         box.addEventListener('change',()=>{
-          if(completeInventory){
-            for(const picked of rows())selection.add(picked.id);
-            completeInventory=false;
-          }
           if(box.checked)selection.add(row.id);else selection.delete(row.id);
           invalidate();updateSummary();
           if(only.checked&&!box.checked){filter();search.focus();}
@@ -240,41 +281,51 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       updateSummary();
     }
     function updateSummary() {
-      const values=selected();
-      subtotal.textContent=values.length+' '+tr(completeInventory?'eligible records included':values.length===1?'record selected':'records selected');
+      const context=buildContext(),total=context.selected.length+context.references.length+context.identities.length;
+      const valid=scopes.size>0&&(intent!=='update'||conversationEntities(scopes,intent,context.selected).length>0);
+      subtotal.textContent=valid?total+' '+tr('records included')+' · '+prompt(context).length.toLocaleString()+' '+tr('characters'):
+        tr(scopes.size?'Select a record in the planning scope to update.':'Choose a planning scope.');
       summaryIntent.textContent=currentIntent();
-      if(selectedDetails.open)renderSelected(values);
-      selectionList.hidden=!values.length;
-      coverageList.replaceChildren(...inventoryCoverage(rows(),importContext(values,getLedger().records),completeInventory).map(item=>
-        h('li',{},tr(importScopes[item.module])+' · '+item.count+' · '+tr(item.coverage)+
-          (item.count?' · '+item.identities+' '+tr('with IDs and revisions')+' · '+item.relationships+' '+tr('with links'):''))));
-      clear.disabled=!values.length;
-      full.disabled=completeInventory;
-      copy.disabled=intent==='update'&&!values.length;
-      bulk.disabled=completeInventory||!filtered().some(row=>!selection.has(row.id));
+      if(selectedDetails.open)renderSelected(context);
+      coverageList.replaceChildren(...context.coverage.map(item=>
+        h('li',{},tr(planningModules[item.module])+' · '+tr(item.coverage)+' · '+item.details+' '+tr('detailed')+
+          ' · '+item.identities+'/'+item.eligible+' '+tr('identities'))));
+      clear.disabled=!selected().length;
+      copy.disabled=download.disabled=!valid;
+      bulk.disabled=!filtered().some(row=>!selection.has(row.id));
     }
     requested.addEventListener('change',updateSummary);
     const selectedDetails=h('details',{},h('summary',{},tr('Which records are included?')),selectionList);
-    const renderSelected=values=>selectionList.replaceChildren(...values.map(row=>h('li',{},visibleName(row)+' · '+moduleLabel(row.entity))));
-    selectedDetails.addEventListener('toggle',()=>{if(selectedDetails.open)renderSelected(selected());});
+    const renderSelected=context=>{
+      const targets=new Set(conversationEntities(scopes,intent,context.selected));
+      selectionList.replaceChildren(...[
+        ...context.selected.map(row=>[row,tr(intent==='add'||!targets.has(row.entity)?'Selected reference':'Selected')]),
+        ...context.references.map(row=>[row,tr('Read-only reference')]),
+        ...context.identities.map(row=>[row,tr('Identity only')]),
+      ].map(([row,label])=>h('li',{},(row.data?.description??row.name??names[row.entity])+' · '+label)));
+    };
+    selectedDetails.addEventListener('toggle',()=>{if(selectedDetails.open)renderSelected(buildContext());});
     const controls=h('div',{class:'ng-ai-filter'},h('label',{},h('span',{class:'ng-screen-reader'},tr('Search records')),search),
       h('div',{class:'ng-ai-modules-control'},moduleLabelNode,modules));
     const summary=h('details',{class:'ng-ai-export-summary',open:matchMedia('(min-width: 860px)').matches},
       h('summary',{},tr('Export preview')),summaryIntent,
       selectedDetails,h('details',{},h('summary',{},tr('Inventory coverage')),coverageList),
       h('details',{},h('summary',{},tr('Privacy and sharing')),
-        caption('Student records, tutoring schedules, private Work links, attachments and unselected records stay on this device. Check selected notes for personal information.')),
+        caption('Student records, tutoring schedules, private Work links and attachments stay on this device. Check the included records before sharing.')),
       exact);
     const body=h('section',{class:'ng-ai-selection-workspace'},
       caption('Choose what to share. Review any changes before applying.'),
-      h('label',{class:'ng-ai-intent'},tr('Allow proposals to'),requested),
+      h('div',{class:'ng-ai-context-controls'},
+        h('label',{class:'ng-ai-intent'},tr('Conversation context'),conversation),
+        h('label',{class:'ng-ai-intent'},tr('Allow proposals to'),requested),planning),
+      h('label',{class:'ng-check'},autoRelated,tr('Include related records automatically')),
       h('div',{class:'ng-ai-prepare-grid'},h('div',{class:'ng-ai-selector-tools'},controls,
         h('div',{class:'ng-ai-selection-actions'},h('label',{class:'ng-check'},only,h('span',{},tr('Selected only'))),
-          bulk,h('details',{class:'ng-ai-bulk'},h('summary',{},tr('More')),full,clear)),list),summary));
+          bulk,h('details',{class:'ng-ai-bulk'},h('summary',{},tr('More')),h('label',{},tr('Inventory to include'),inventorySelect),clear)),list),summary));
     body.addEventListener('click',event=>{
       if(modules.open&&!modules.contains(event.target))modules.open=false;
     });
-    filter();setStage('prepare',body,[action('Back',choices),h('div',{class:'ng-ai-copy-context'},subtotal,status),copy]);
+    filter();setStage('prepare',body,[action('Back',choices),h('div',{class:'ng-ai-copy-context'},subtotal,status),download,copy]);
   }
 
   function paste(error=null) {
@@ -446,7 +497,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(update&&data.amount!=null&&change.before.amount!=null&&all.includes('currency')&&!all.includes('amount'))all.unshift('amount');
     const relationships=aiImportRegistry[change.entity].references.filter(key=>data[key])
       .map(key=>tr(fieldLabel(key,change.entity))+' · '+textValue(change.entity,data,key,records));
-    const fields=update?all:all.filter(key=>['amount','status','date','due_date','start_date','end_date','destination','category','note'].includes(key));
+    const fields=update?all:all.filter(key=>['amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
     const remaining=Object.keys(data).filter(key=>own(aiImportRegistry[change.entity].fields,key)&&
       !fields.includes(key)&&key!=='entry_created_at'&&key!=='description');
     const before=getLedger();
@@ -471,6 +522,10 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       historical.length?h('div',{class:'ng-warning'},h('strong',{},tr('Review existing payment associations')),
         caption('These payments remain linked to the same record. If they belong to a different obligation, go back and retain the original item before adding the new estimate.'),
         ...historical.map(row=>h('p',{},visibleName(row)+' · '+dateLabel(row.data.date)+' · '+amount(cents(row.data.amount),row.data.currency)))):null,
+      obligation?.refundable?h('details',{class:'ng-ai-new-details'},
+        h('summary',{},tr('Refundable details')),
+        h('dl',{},...refundableMetrics.map(([label,key])=>h('div',{},h('dt',{},tr(label)),
+          h('dd',{},obligation.refundable[key]===null?'—':amount(obligation.refundable[key],obligation.currency)))))):null,
       obligation?h('p',{class:'ng-caption'},tr('Still to pay')+' · '+
         (obligation.remaining===null?tr('Payment needs review'):amount(obligation.remaining,obligation.currency))):null,
       balanceEffect?h('p',{class:'ng-ai-links','data-weekly-balance-effect':balanceEffect},tr('Weekly balance effect')+' · '+

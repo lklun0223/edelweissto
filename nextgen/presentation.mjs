@@ -1,6 +1,7 @@
 import {selectionIndicator,morphSurface} from './live-motion.mjs';
 import {replaceMotion} from './interaction.mjs';
 import {allocationFraction} from './allocation-view.mjs';
+import {refundableMetrics} from './product-finance.mjs';
 
 // The funding instrument projects the existing allocation view onto a
 // cumulative financial scale. Accounting and reconciliation stay upstream.
@@ -22,7 +23,7 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
   const value=([label,cents])=>h('div',{},h('dt',{},tr(label)),h('dd',{'data-cents':cents??''},cents===null?h('span',{class:'workie-amount-placeholder','aria-label':tr('Calculation needs input')}):amount(cents)));
   if(empty){
     const columns=h('div',{class:'v3-chart-columns v3-structure-columns'},...chart.rows.map(row=>
-      h('div',{class:'v3-chart-category'},h('span',{class:'v3-chart-slot','aria-hidden':'true'},
+      h('div',{class:'v3-chart-category','data-category':row.id},h('span',{class:'v3-chart-slot','aria-hidden':'true'},
         h('span',{class:'v3-structure-block'})),h('span',{class:'v3-chart-caption'},h('b',{},row.label),h('span',{},tr(row.name))))));
     return h('section',{class:'v3-instrument','data-state':'empty','aria-labelledby':'v3-instrument-title'},
       h('header',{class:'v3-instrument-head'},h('h2',{id:'v3-instrument-title'},tr('Funding waterfall')),
@@ -40,8 +41,10 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
     const readout=h('div',{class:'v3-insight-values'},
       h('p',{class:'v3-insight-name'},h('span',{'aria-hidden':'true'},row.label),tr(row.name),
         row.next?h('small',{},tr('Next threshold')):null),
-      h('dl',{},...metrics(row).map(value)));
-    const draw=()=>detail.replaceChildren(readout,button(tr(row.id==='TRIPS'?'Open Trips':'Open budget category'),()=>onOpenCategory(row.id)));
+      h('dl',{},...metrics(row).map(value)),
+      row.id==='REFUNDABLE'&&chart.refundMetrics?
+        h('dl',{class:'v3-refundable-metrics'},...refundableMetrics.map(([label,key])=>value([label,chart.refundMetrics[key]]))):null);
+    const draw=()=>detail.replaceChildren(readout,button(tr(row.id==='TRIPS'?'Open Trips':row.id==='REFUNDABLE'?'Open refundable records':'Open budget category'),()=>onOpenCategory(row.id)));
     if(animate)morphSurface(detail,draw);else draw();
     const selectedControl=controls[chart.rows.indexOf(row)];
     if(columns.isConnected)selectionIndicator(columns,selectedControl,'v3-category-indicator');

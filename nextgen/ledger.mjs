@@ -285,6 +285,43 @@ function trackedActuals(ledger,rows) {
   const records=new Map(ledger.records.map(row=>[row.id,row]));
   return rows.filter(row=>weeklyBalanceEffect(row,records)!=='BUDGET_ONLY');
 }
+function refundableProjection(ledger,row,entry,payments,refundsByPayment,toHkd) {
+  const data=row.data,currency=data.currency;
+  const full=data.refundable_amount==null||data.refundable_amount===data.amount;
+  const total=full?entry.required:plannedNative({...data,amount:data.refundable_amount});
+  const minus=(left,right)=>right===null?null:sum([left,-right]);
+  const valueIn=(record,code)=>paymentValue(ledger,record,code);
+  const prorate=(native,amount,hkd)=>native===0?0:hkd===null||amount===null?null:Math.round(hkd*(native/amount));
+  let cap=total,held=0,heldHkd=0,paidHkd=0;
+  const ordered=[...payments].sort((a,b)=>(a.data.date??'').localeCompare(b.data.date??'')||a.id.localeCompare(b.id));
+  for(const payment of ordered){
+    const native=valueIn(payment,currency),hkd=valueIn(payment,'HKD');
+    const assigned=full?native:cap===null||native===null?null:Math.min(cap,native);
+    cap=minus(cap,assigned);
+    const original=payment.data.currency,principal=valueIn(payment,original);
+    let recoverable=full?principal:assigned===null?null:prorate(assigned,native,principal);
+    paidHkd=sum([paidHkd,full?hkd:assigned===null?null:prorate(assigned,native,hkd)]);
+    // Refunds discharge principal in the original payment currency. Their
+    // recorded cash value may differ from the original dated settlement.
+    for(const refund of refundsByPayment.get(payment.id)??[]){
+      const received=valueIn(refund,original);
+      const part=recoverable===null||received===null?null:Math.min(recoverable,received);
+      recoverable=minus(recoverable,part);
+      paidHkd=minus(paidHkd,full?valueIn(refund,'HKD'):part===null?null:prorate(part,received,valueIn(refund,'HKD')));
+    }
+    held=sum([held,recoverable===null?null:prorate(recoverable,principal,native)]);
+    heldHkd=sum([heldHkd,recoverable===null?null:prorate(recoverable,principal,hkd)]);
+  }
+  if(entry.unlinkedPaid){held=null;heldHkd=null;paidHkd=null;}
+  const remaining=full?entry.remaining:entry.remaining===0?0:entry.remaining===null||cap===null?null:Math.min(entry.remaining,cap);
+  const nonRefundable=full?0:minus(entry.required,total);
+  const returned=sum(payments.flatMap(payment=>(refundsByPayment.get(payment.id)??[]).map(refund=>valueIn(refund,'HKD'))));
+  const remainingHkd=full?entry.cents:toHkd(remaining);
+  const expectedNet=minus(sum([minus(entry.paidNative,entry.refundsNative),entry.remaining]),sum([held,remaining]));
+  const expectedNetHkd=minus(sum([entry.paid,entry.cents]),sum([heldHkd,remainingHkd]));
+  return {full,total,remaining,held,nonRefundable,expectedNet,refunded:entry.refundsNative,
+    totalHkd:entry.estimate(total),remainingHkd,heldHkd,paidHkd,nonRefundableHkd:entry.estimate(nonRefundable),expectedNetHkd,refundedHkd:returned};
+}
 export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{exchangeOverrideOnly=false}={}) {
   const balances=ledger.records.filter(row=>row.entity==='balance' && row.data.scope!=='ACCOUNT' &&
     (!exchangeOverrideOnly||row.data.scope==='EXCHANGE') && row.data.as_of<=asOf).reverse()
@@ -387,7 +424,7 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
     };
     const remaining=complete?0:required===null||paidAgainstPlan===null||unlinkedPaid?null:
       openNative;
-    return {id:row.id,category:row.data.category,currency,originalCurrency,
+    const entry={id:row.id,category:row.data.category,currency,originalCurrency,
       required,originalNative:original,remaining,paidNative:paidAgainstPlan,unlinkedPaid,
       missingQuote:!quote(complete?ledger:valuationLedger,currency,valuationDate),missingOriginalQuote:!quote(complete?ledger:valuationLedger,originalCurrency,valuationDate),
       planned,planningQuote:quote(complete?ledger:valuationLedger,currency,valuationDate),reconciliation,
@@ -395,6 +432,9 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
       linkedPayments:payments.length,paymentIds:payments.map(payment=>payment.id),refundIds:refunds.map(refund=>refund.id),
       paid:actualPaid,complete,deposit,
       cents:remaining===null?null:convert(valuationLedger,remaining/100,currency,asOf)};
+    if(deposit)entry.refundable=refundableProjection(ledger,row,{...entry,estimate,refundsNative:refundsInItemCurrency},payments,refundsByPayment,
+      value=>value===null?null:convert(valuationLedger,value/100,currency,asOf));
+    return entry;
   });
   const waterfall=allocateWaterfall(available,obligations);
   const planned=allocateWaterfall(coverage.expected,obligations);

@@ -1,4 +1,4 @@
-const CACHE = 'workie-p4-ai-import-v31';
+const CACHE = 'workie-p4-refundable-v33';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
@@ -6,7 +6,9 @@ const SHELL_PATHS = [
   "icon-192.png",
   "icon-512.png",
   "nextgen/ai-import-ui.mjs",
+  "nextgen/ai-context.mjs",
   "nextgen/ai-preparation.mjs",
+  "nextgen/planning-deletion.mjs",
   "nextgen/allocation-view.mjs",
   "nextgen/backup-merge.mjs",
   "nextgen/backup-replacement.mjs",

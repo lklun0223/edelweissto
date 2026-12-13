@@ -117,7 +117,11 @@ dialog.ng-task-surface > .ng-scoped-apply { flex-wrap:wrap; }
   transition:none;
 }
 .p4-detail-ai { display:none!important; }
-.p4-record-options { margin:0 .85rem .75rem; border-block-start:1px solid var(--p4-line); }
+.p4-record-options { position:relative; width:max-content; max-width:100%; }
+.p4-record-options[open] > div { position:absolute; inset-inline-end:0; z-index:7; min-width:9rem; display:grid; gap:.25rem; padding:.375rem; border:1px solid var(--p4-line); border-radius:.625rem; background:var(--product-surface); }
+.p4-stage .p4-record-options[open] > div,.p4-cost-actions .p4-record-options[open] > div { position:static; }
+.p4-cost-actions:has(.p4-record-options[open]) { grid-column:1/-1; justify-self:end; }
+.p4-cost-actions { display:flex; flex-wrap:wrap; justify-content:flex-end; gap:.25rem; }
 .p4-record-options summary { min-height:44px; display:flex; align-items:center; color:var(--p4-secondary); cursor:pointer; }
 #nextgen-workspace .p4-record-options .p4-danger,.p4-record-options [role=alert] { color:var(--p4-negative); }
 .p4-record-options [role=alert]:empty { display:none; }

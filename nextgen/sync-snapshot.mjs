@@ -20,6 +20,26 @@ function sameSyncValue(a,b) {
   return equal(a,b);
 }
 const sameSyncRows=(a,b)=>a.size===b.size&&[...a].every(([key,value])=>b.has(key)&&sameSyncValue(value,b.get(key)));
+
+// Text descriptions and notes are independent of the structured value. Treat
+// the rest as one group so an amount cannot inherit another edit's currency,
+// settlement, relationship or timing. Revalidate the resulting ledger below.
+export function mergeIndependentRecord(key,base,device,cloud) {
+  if(!key.startsWith('record/')||![base,device,cloud].every(row=>row?.data))return null;
+  const metadata=({data,...row})=>row;
+  if(!equal(metadata(base),metadata(device))||!equal(metadata(base),metadata(cloud)))return null;
+  const keys=new Set([...Object.keys(base.data),...Object.keys(device.data),...Object.keys(cloud.data)]);
+  const groups=[['description'],['note'],[...keys].filter(key=>key!=='description'&&key!=='note')];
+  const data={};
+  for(const group of groups){
+    const values=row=>Object.fromEntries(group.filter(key=>Object.hasOwn(row.data,key)).map(key=>[key,row.data[key]]));
+    const [before,local,remote]=[base,device,cloud].map(values);
+    if(equal(local,remote)||equal(remote,before))Object.assign(data,local);
+    else if(equal(local,before))Object.assign(data,remote);
+    else return null;
+  }
+  return {...metadata(base),data};
+}
 export const pendingDeviceChanges=(ledger,checkpoint)=>checkpoint?.rows?
   Boolean(ledger.replacementDeletes)||!sameSyncRows(projectSync(ledger),new Map(checkpoint.rows)):null;
 
@@ -173,7 +193,7 @@ export function createSnapshotSync(transport,checkpoints,repository) {
   }
   return {
     async state(){await ownership();return checkpoints.load(owner);},
-    async preview(choices=new Map()) {
+    async preview(choices=new Map(),{fieldMerge=true}={}) {
       await ownership();
       const ledger=await repository.read();
       const local=projectSync(ledger);
@@ -210,7 +230,7 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         const other=cloud.get(key);
         if(key.startsWith('batch/')&&other&&other.hash!==localValue.hash)effectiveChoices.delete(key);
       }
-      const merged=mergeRows(candidates,cloud,mergeBase,effectiveChoices,sameSyncValue);
+      const merged=mergeRows(candidates,cloud,mergeBase,effectiveChoices,sameSyncValue,fieldMerge?mergeIndependentRecord:null);
       const intents=new Set((ledger.replacementDeletes??[]).filter(key=>!local.has(key)));
       for(const key of intents) {
         // Without a common version of this row, an existing cloud value
@@ -254,10 +274,18 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         .map(([,date])=>calendarDay(weekOf(date),6)))].sort();
       const plan={revision:ledger.revision,cloudRevision:remote.revision,cloudHash:remote.checksum,conflicts,first:!saved?.rows,
         uploads:publishDeletes||!sameSyncRows(merged.values,cloud),localCount:ledger.records.length,cloudCount:cloudLedger?.records.length??0,
-        weekly:changedWeeks,deviceLedger:ledger,cloudLedger};
+        weekly:changedWeeks,deviceLedger:ledger,cloudLedger,
+        automaticallyMerged:[...merged.values].filter(([key,value])=>key.startsWith('record/')&&
+          !choices.has(key)&&(!sameSyncValue(value,local.get(key))||!sameSyncValue(value,cloud.get(key)))).length,
+        fieldMerges:merged.combined.size,reviewed:choices.size>0};
       plan.empty=!remote.revision&&!recordsExist(merged.values)&&!explicit.size;
       if(!conflicts.length&&!plan.empty) {
-        const next=await hydrate(ledger,merged.values);
+        let next;
+        try{next=await hydrate(ledger,merged.values);}
+        catch(error){
+          if(fieldMerge&&merged.combined.size)return this.preview(choices,{fieldMerge:false});
+          throw error;
+        }
         plan.next=next;
         const deviceChanged=!sameSyncRows(local,merged.values);
         plan.hasChanges=Boolean(ledger.replacementDeletes)||deviceChanged;
@@ -266,7 +294,7 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         // Acknowledge intents only after the cloud write/read succeeds. The
         // saved pending operation continues to cover interrupted transfers.
         if(ledger.replacementDeletes)delete next.replacementDeletes;
-        issued.set(plan,{next,ledger,local,remote,saved,values:merged.values,explicit});
+        issued.set(plan,{next,ledger,local,remote,saved,values:merged.values,explicit,reviewed:plan.reviewed});
       }
       return Object.freeze(plan);
     },
@@ -292,9 +320,10 @@ export function createSnapshotSync(transport,checkpoints,repository) {
           throw Error('Sync cannot clear the entire cloud workspace without explicit replacement of those records.');
         const deleted=new Set([...remote.deleted,...remote.rows.keys(),...explicit].filter(key=>!values.has(key)));
         const head=await makeHead(values,deleted,remote.revision+1);
-        if(!saved?.rows){
+        if(!saved?.rows||prepared.reviewed){
           await assertFresh();
-          revision=(await repository.commit(revision,ledger,'Restore point before first cloud sync')).revision;
+          revision=(await repository.commit(revision,ledger,saved?.rows?'Restore point before Version Match':'Restore point before first cloud sync',
+            {verifyRecovery:true})).revision;
         }
         await checkpoints.save(owner,{...saved,pending:{expected:remote.revision,local:sorted(local),
           operationId:head.operationId,checksum:head.checksum}});
@@ -306,7 +335,7 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         Object.assign(observed,verified);
       }
       await assertFresh();
-      if(plan.hasChanges)await repository.commit(revision,next,'Apply reviewed cloud changes');
+      if(plan.hasChanges)await repository.commit(revision,next,'Apply reviewed cloud changes',{verifyRecovery:prepared.reviewed});
       if(!active())throw Error('Sync was disconnected.');
       const result={revision:observed.revision,checksum:observed.checksum,operationId:observed.operationId,
         rows:sorted(values),syncedAt:new Date().toISOString()};

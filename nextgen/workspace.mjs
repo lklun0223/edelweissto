@@ -1,8 +1,9 @@
+import {planningDeletion,preparePlanningDeletion} from './planning-deletion.mjs';
 import {displayMoney,displayMode} from './currency-display.mjs';
 import {cachedReference} from './reference-cache.mjs';
 import {createFXService} from './automatic-fx.mjs';
 import {selectionIndicator,workspaceArrival,landingArrival,waterfallArrival} from './live-motion.mjs';
-import {renderStageZero,clearStageZero,leaveStageZero,rebaseStageZeroPresentation,selectStageZeroTrip,selectStageZeroStage,retainStageZeroDetail} from './p4-preview.mjs';
+import {renderStageZero,clearStageZero,leaveStageZero,rebaseStageZeroPresentation,selectStageZeroBudgetCategory,selectStageZeroTrip,selectStageZeroStage,retainStageZeroDetail} from './p4-preview.mjs';
 import {schema,importRegistry,parseWtp} from './wtp.mjs';
 import {mountAIImport} from './ai-import-ui.mjs';
 import {exportRecordsCsv} from './csv.mjs';
@@ -42,7 +43,7 @@ const optionLabels={
   TRANSPORT:'Transport',HOUSING:'Housing',FOOD:'Food',LEISURE:'Leisure',
   OTHERS:'Others',
   HIGH:'High',MEDIUM:'Medium',LOW:'Low',GENERAL:'General',SPECIAL:'Special',
-  IN:'Into exchange fund',OUT:'Out of exchange fund',COST:'Cost',SECURITY_DEPOSIT:'Refundable security deposit',
+  IN:'Into exchange fund',OUT:'Out of exchange fund',COST:'Cost',SECURITY_DEPOSIT:'Refundable',
   RESERVE:'Emergency reserve',ONCE:'One-off',MONTHLY:'Monthly',DAILY:'Daily',WEEKLY:'Weekly',
   QUOTED:'Quoted',ESTIMATE:'Estimate',CONFIRMED:'Confirmed',PLANNED:'Planned',CANCELLED:'Cancelled',
   INCOME:'Actual income',REFUND:'Refund received',LOAN_DRAW:'Loan principal received',
@@ -978,13 +979,16 @@ function overview() {
       actionButton('Resume setup','Sparkles',()=>onboarding(ledger.settings.welcome_step??'fresh')):null,
     model.missing?h('p',{class:'ng-caption'},tr('Approved funding needs review.'),' ',button(tr('Funding details'),grantDiagnostics)):null,
     model.base?button(tr(model.historyReview.length?'Review available cash':'Cash sources'),()=>cashReview(model)):null,
-    planned?(financialPrerequisites(funding.obligations)??budgetDependencies([['Total still to pay',funding.obligations,'cents']])):null);
+    planned?(financialPrerequisites(model.obligations)??budgetDependencies([['Total still to pay',model.obligations,'cents']])):null);
   const instrument=fundingInstrument({h,button,chart,amount,tr,selected:selectedAllocation,empty:!planned,
     coverageValue:parts=>flip('coverage',parts),
     onSelect:id=>{selectedAllocation=id;},
-    onOpenCategory:id=>id==='TRIPS'?navigate('Trips',{scroll:0}):navigate('Budget',{query:'',filterEntity:'',filterCategory:id,scroll:0}),
+    onOpenCategory:id=>{
+      if(id==='TRIPS'){navigate('Trips',{scroll:0});return;}
+      selectStageZeroBudgetCategory(id);navigate('Budget',{query:'',filterEntity:'',filterCategory:id,scroll:0});
+    },
     onReviewPlan:()=>navigate('Budget',{query:'',filterEntity:'',filterCategory:'',scroll:0}),
-    prerequisite:financialPrerequisites(funding.obligations)});
+    prerequisite:financialPrerequisites(model.obligations)});
   content.append(h('div',{class:'ng-terminal-layout','data-state':empty?'empty':
     model.missing||model.available==null||!planned?'partial':'complete'},h('div',{class:'ng-terminal-left'},board,homeMilestones()),instrument));
   if(entrance){reveals.forEach(({component,key},index)=>component.reveal({delay:key==='coverage'?140:Math.min(index,5)*76}));waterfallArrival(instrument);}
@@ -2941,7 +2945,7 @@ function edit(entity,row=null,defaults={},options={}) {
   }
   const grid=h('div',{class:'ng-form-grid'});
   const principal={
-    budget_item:['description','amount','currency','category','due_date','priority'],
+    budget_item:['description','amount','currency','category','due_date','priority','kind','refundable_amount'],
     lesson:['description','student_id','date','start_time','duration','status'],
     grant:['description','amount','currency','status','expected_date'],
     savings_deposit:['description','amount','currency','date','direction'],
@@ -2980,6 +2984,11 @@ function edit(entity,row=null,defaults={},options={}) {
       continue;
     }
     const field=inputFor(key,rule,value);
+    if(key==='kind'&&['budget_item','trip_budget_item'].includes(entity))field.querySelector('span').textContent=tr('Refundability');
+    if(key==='refundable_amount'){
+      field.querySelector('span').textContent=tr('Refundable part');
+      field.append(h('small',{},tr('Leave blank if the full amount is refundable.')));
+    }
     if(key==='trip_id'&&['budget_item','trip_budget_item','expense'].includes(entity))
       field.append(h('small',{},tr('Associates this record with a trip. The amount stays the same.')));
     if(key==='settlement_hkd')field.append(h('small',{},tr('Use the exact HKD amount on your card or bank statement. Leave blank when unknown.')));
@@ -3024,6 +3033,13 @@ function edit(entity,row=null,defaults={},options={}) {
   } else {
     form.append(grid);
     if(context.children.length>1)form.append(context);
+  }
+  const refundableField=fields.get('refundable_amount');
+  if(refundableField){
+    const kind=form.elements.namedItem('kind');
+    const updateRefundable=()=>{refundableField.hidden=kind.value!=='SECURITY_DEPOSIT';};
+    kind.addEventListener('change',updateRefundable);
+    updateRefundable();
   }
   if(expenseWeek) {
     const dateField=fields.get('date');
@@ -3118,6 +3134,7 @@ async function submitEditor(event) {
       } else data[key]=['shares','references'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
         rule.type==='currency'?control.value.toUpperCase():control.value;
     }
+    if(Object.hasOwn(schema[entity],'refundable_amount')&&data.kind!=='SECURITY_DEPOSIT')data.refundable_amount=null;
     const effect=form.elements.namedItem('weekly_balance_effect');
     if(effect&&!effect.disabled) {
       if(!row||effect.value!=='TRACKED'||row.data.weekly_balance_effect!=null)data.weekly_balance_effect=effect.value;
@@ -3193,6 +3210,38 @@ async function submitEditor(event) {
     }
   }
   finally {submit.disabled=false;submit.textContent=label;}
+}
+function confirmPlanningDeletion(record,{beforeSave=()=>()=>{},onDone=()=>{}}={}) {
+  const plan=planningDeletion(ledger,record),revision=ledger.revision;
+  const blocked=plan.transactions.length||plan.other.length;
+  transferDialog(tr('Delete record'),(modal,close)=>{
+    const alert=h('p',{role:'alert',class:'ng-warning'});
+    const section=(label,rows)=>rows.length?h('section',{},h('h4',{},tr(label)+' ('+rows.length+')'),
+      h('ul',{},...rows.slice(0,6).map(row=>h('li',{},row.data.description))),
+      rows.length>6?h('p',{class:'ng-caption'},tr('Additional records')+' · '+(rows.length-6)):null):null;
+    const apply=button(tr('Delete permanently'),async()=>{
+      if(modal.dataset.applying)return;
+      apply.disabled=true;modal.dataset.applying='true';
+      let undoSelection=()=>{};
+      try{
+        if(ledger.revision!==revision)throw Error('Records changed. Close this review and open Delete again.');
+        const next=preparePlanningDeletion(ledger,record);
+        undoSelection=beforeSave();
+        await save(next,'Delete '+plan.current.data.description,revision);
+        delete modal.dataset.applying;
+        await close();
+        showUndo(revision,'Record deleted.',record.id);
+        onDone();
+      }catch(error){undoSelection();alert.textContent=tr(error.message);}
+      finally{delete modal.dataset.applying;apply.disabled=false;}
+    },'danger');
+    modal.append(h('h3',{},plan.current.data.description),
+      section('Itinerary stages to delete',plan.stages),section('Linked costs to delete',plan.linkedCosts),
+      section('Financial transactions to keep',plan.transactions),section('Other linked records to keep',plan.other),
+      h('p',{class:'ng-caption'},tr(blocked?'Move the linked records to the correct plan before deleting. Financial history stays intact.':
+        'A restore point will be saved. Records that now belong to another trip are kept.')),
+      alert,h('footer',{class:'ng-scoped-apply'},button(tr(blocked?'Close':'Cancel'),()=>void close()),blocked?null:apply));
+  },{quick:true});
 }
 async function remove(row) {
   if(!window.confirm('Delete '+row.data.description+'? A restore point will be saved.')) return;
@@ -4105,12 +4154,14 @@ function render({preserveUndo=false}={}) {
   else if(view==='Pre-departure') preDeparture();
   else renderStageZero({view,content,header:headerActions(),ledger,model:renderedModel,tripPlanningExamples:sampleAssets?.tripPlanningExamples,
     save:next=>save(next,'Save isolated P4 preview record'),openPayment:record=>openBudgetPayment(record),editPayment:record=>edit(record.entity,record),
-    deleteRecord:async record=>{
+    deleteRecord:confirmPlanningDeletion,
+    editCost:record=>edit(record.entity,record),
+    cancelTrip:async record=>{
       const revision=ledger.revision;
       const {next}=await prepareBatch(ledger,JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),
-        operations:[{op:'DELETE',entity:record.entity,record_id:record.id,expected_revision:record.revision}]}));
-      await save(next,'Delete '+record.data.description,revision);
-      showUndo(revision,'Record deleted.');
+        operations:[{op:'UPDATE',entity:'trip',record_id:record.id,expected_revision:record.revision,changes:{status:'CANCELLED'}}]}));
+      await save(next,'Cancel trip',revision);
+      showUndo(revision,'Trip cancelled.',record.id);
     },
     tripAction:tripOpeningAction,
     openScopedAI:tripId=>openAIImport(view==='Trips'?'trips':'budget',{tripId}),

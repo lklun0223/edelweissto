@@ -129,3 +129,52 @@ html.work-theme-transition::view-transition-new(root) {animation:workie-theme-in
 .p4-location-resolution label {display:grid;gap:6px;margin-block:12px;font-size:.8rem;}
 .p4-location-resolution input {width:100%;min-width:0;box-sizing:border-box;}
 .p4-location-resolution .p4-btn {max-width:100%;white-space:normal;text-align:start;margin:4px;}
+
+.ng-ai-context-controls {display:flex;align-items:end;flex-wrap:wrap;gap:.5rem 1rem}
+.ng-ai-planning {display:flex;flex-wrap:wrap;gap:.25rem .8rem;min-width:0;border:0;padding:0;margin:0 0 .55rem}
+.ng-ai-planning legend {font-size:.8rem;font-weight:650}
+.ng-ai-selection-actions .ng-ai-bulk label {display:grid;gap:.35rem;font-size:.78rem}
+.ng-ai-selection-actions .ng-ai-bulk select {max-width:100%}
+
+.ng-version-match {--version-radius:1.25rem}
+.ng-version-match .ng-sync-review {gap:1rem;overflow:hidden;padding:.15rem .1rem .65rem}
+.ng-version-progress-row {display:grid;grid-template-columns:auto 1fr;gap:.7rem;align-items:center;font-variant-numeric:tabular-nums}
+.ng-version-progress {inline-size:100%;block-size:.35rem;accent-color:var(--p4-accent,var(--ng-accent));transform-origin:left}
+.ng-version-question {margin:0;font-size:clamp(1.15rem,4vw,1.55rem);font-weight:630;letter-spacing:-.025em}
+.ng-version-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;align-items:start;isolation:isolate}
+.ng-version-card {display:grid;align-content:start;gap:.58rem;min-width:0;padding:clamp(.7rem,2.5vw,1.25rem);
+  color:var(--ng-ink);background:var(--ng-panel,var(--product-surface));border:1px solid var(--product-line);
+  border-radius:var(--version-radius);box-shadow:0 6px 16px #05091a20;overflow-wrap:anywhere}
+.ng-version-card[data-version-side=cloud] {background:color-mix(in srgb,var(--ng-panel,var(--product-surface)) 93%,#8772c8)}
+.ng-version-card[data-chosen] {outline:2px solid var(--p4-accent,#8b75bc);outline-offset:-2px}
+.ng-version-source {font-size:.72rem;letter-spacing:.085em;text-transform:uppercase;font-weight:720}
+.ng-version-card h3,.ng-version-card p,.ng-version-card dl,.ng-version-card dd {margin:0}
+.ng-version-card h3 {font-size:clamp(.95rem,3vw,1.22rem);line-height:1.25}
+.ng-version-context,.ng-version-card dt {font-size:.75rem}
+.ng-version-card dl {display:grid;gap:.4rem}
+.ng-version-card dd,.ng-version-value {font-size:clamp(.94rem,3vw,1.2rem);font-weight:620;font-variant-numeric:tabular-nums}
+.ng-version-card details {font-size:.8rem}
+.ng-version-card summary {cursor:pointer;min-block-size:30px}
+.ng-version-card .ng-button,.ng-version-match .ng-sync-footer .ng-button {min-block-size:44px;white-space:normal}
+.ng-version-summary {font-variant-numeric:tabular-nums}
+@media(max-width:360px){.ng-version-cards {grid-template-columns:1fr}}
+
+/* Keep the category accent separate from the existing funding-status fills. */
+:root { --workie-refundable-ink:#3b6575; --workie-refundable-edge:#789faf; }
+:root.dark { --workie-refundable-ink:#a5c9d5; --workie-refundable-edge:#789faf; }
+#nextgen-workspace .v3-chart-category[data-category="REFUNDABLE"] .v3-chart-caption b { color:var(--workie-refundable-ink); }
+#nextgen-workspace .v3-chart-category[data-category="REFUNDABLE"] .v3-chart-block { outline:1px solid var(--workie-refundable-edge); }
+#nextgen-workspace .v3-chart-category[data-category="REFUNDABLE"] .v3-structure-block { border-color:var(--workie-refundable-edge); }
+#nextgen-workspace .v3-refundable-metrics { padding-block-start:.55rem; border-block-start:1px solid var(--product-line); }
+.p4-refund-details { grid-column:1/-1; padding:.6rem .75rem; border:1px solid var(--p4-line); border-radius:.7rem; }
+.p4-refund-details h3 { margin:0; }
+.p4-refund-details summary { cursor:pointer; }
+.p4-refund-details dl { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.5rem .75rem; margin:.4rem 0 0; }
+.p4-refund-details dt { color:var(--p4-secondary); font-size:.73rem; }
+.p4-refund-details dd { margin:0; min-height:1em; font-variant-numeric:tabular-nums; }
+.p4-refund-editor { display:grid; padding:.5rem .75rem; gap:.5rem; }
+.p4-refund-editor small { color:var(--p4-secondary); }
+@media (max-width:470px) {
+ .v3-chart-caption > span { font-size:.61rem; overflow-wrap:anywhere; }
+ .v3-chart-caption { line-height:1.15; }
+}

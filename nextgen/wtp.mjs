@@ -11,6 +11,7 @@ export const aiBatchRules=
   'Return one JSON object with protocol "'+protocol+'", version '+version+', a valid UUID batch_id supplied by Workie, and '+
   'operations containing 1–'+aiImportLimits.operations+' confirmed ADD or UPDATE proposals. The entire UTF-8 JSON must be at most '+aiImportLimits.bytes+' bytes. '+
   'If there are no confirmed changes, say so in chat; do not emit an empty batch.';
+export const refundableRules='Use kind SECURITY_DEPOSIT for explicitly refundable funds in any category. Omit refundable_amount or use null for full refundability. For a partial deposit, set refundable_amount in the same currency and per occurrence as amount, before any personal share. It must be between zero and amount. Set it to null when changing the kind to COST or RESERVE. Cancellation rights alone do not make an ordinary expense refundable. Record only actual payments as SECURITY_PAYMENT and received refunds as REFUND linked to the original payment.';
 export const aiUpdateRules=
   'Send at most one UPDATE per existing record ID in a batch. Copy the exact record_id, entity and positive integer expected_revision '+
   'from the latest Workie context. A title, example ID or $ref alias is not an UPDATE target. Combine compatible changes in one nonempty changes object. '+
@@ -52,7 +53,8 @@ const budgetFields={
   start_date:optionalDate,end_date:optionalDate,share:{type:'number',minimum:0,maximum:1,optional:true},
   participants:{type:'shares',optional:true},source:{...note},source_date:optionalDate,
   confidence:{...enumerated(['QUOTED','ESTIMATE','CONFIRMED']),optional:true},
-  kind:{...enumerated(['COST','SECURITY_DEPOSIT','RESERVE']),optional:true},scenario:{...text,optional:true},note,
+  kind:{...enumerated(['COST','SECURITY_DEPOSIT','RESERVE']),optional:true},
+  refundable_amount:{...amount,nullable:true,optional:true},scenario:{...text,optional:true},note,
 };
 export const schema = {
   budget_item:{...budgetFields,due_date:{type:'date',nullable:true}},
@@ -232,6 +234,12 @@ function validateFields(fields, entity, path, patch, asOf) {
   const rules=schema[entity], allowed=Object.keys(rules);
   keys(fields,path,allowed,patch?[]:allowed.filter(key=>!rules[key].optional));
   if (patch && Object.keys(fields).length===0) problem(path,'cannot be empty');
+  if(fields.refundable_amount!=null){
+    if((!patch||Object.hasOwn(fields,'kind'))&&fields.kind!=='SECURITY_DEPOSIT')
+      problem(path+'.refundable_amount','choose kind SECURITY_DEPOSIT for a refundable amount, or clear the refundable amount');
+    if(Object.hasOwn(fields,'amount')&&typeof fields.refundable_amount==='number'&&fields.refundable_amount>fields.amount)
+      problem(path+'.refundable_amount','must not exceed the planned amount in the original currency');
+  }
   for (const [key,value] of Object.entries(fields)) {
     const rule=rules[key], where=`${path}.${key}`;
     if (value===null && rule.nullable) continue;
@@ -508,6 +516,7 @@ export const schemaForPrompt = (entities=null,{ai=false}={}) => {
     income_entry:'Reporting income summary. Actual exchange cash is reconciled separately through balances, savings deposits and cash events.',
     itinerary_stage:'One ordered transport stage or destination stay linked to a Trip. UTC instants require the exact local location and IANA zone. Omit unknown times; duration_minutes may be a labelled estimate. departure_date/arrival_date can retain dates with unknown times. booking_status and planning_status are separate. budget_item_id links an existing Trip cost without creating payments. Use exact departure_location/arrival_location names and departure_country/arrival_country. Verified departure_lat/departure_lon and arrival_lat/arrival_lon are decimal degrees, supplied as pairs. route_geometry contains only verified actual route [longitude, latitude] points, never a guessed line. Missing coordinates are geocoded from place names and countries; ambiguous results require selection.',
     fx_quote:'rate is HKD per one unit of currency, with a recorded date and source.',
+    refundable_amount:refundableRules,
     weekly_balance_effect:'For linked Budget payments and their refunds only. BUDGET_ONLY excludes the movement from weekly funds; TRACKED includes it once. New payments default to BUDGET_ONLY. Omit on UPDATE to preserve the existing treatment.',
     shares:'participants is an array of {name, share, self}. share ranges from 0 to 1, totals 1, and exactly one participant has self:true.',
   },

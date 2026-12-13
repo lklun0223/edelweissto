@@ -64,21 +64,40 @@ export function planPosition(model,scope=null) {
     expectedPosition:difference(model.expected,total)};
 }
 
+export const refundableMetrics=Object.freeze([
+  ['Total refundable obligation','total'],['Outstanding refundable amount','remaining'],
+  ['Paid and still recoverable','held'],['Refunds received','refunded'],
+  ['Expected net cost','expectedNet'],['Confirmed non-refundable portion','nonRefundable'],
+]);
+
 export function fundingPosition(model,ledger=null,asOf=today()) {
-  // One entry per active obligation. Trip-linked budget records move groups,
-  // while linked payments are already reconciled into the remaining amount.
   const scopes=new Map(model.budgetRows.map(row=>[row.id,budgetScope(row)]));
-  const obligations=model.obligations.map(item=>scopes.get(item.id)?{...item,category:'TRIPS'}:item);
-  const total=sumKnown(obligations.map(item=>item.cents));
+  const paidForOriginal=row=>row.refundable?.full?0:row.refundable?difference(row.paid,row.refundable.paidHkd):row.paid;
+  const obligations=model.obligations.flatMap(row=>{
+    const category=scopes.get(row.id)?'TRIPS':row.category;
+    const regular={...row,id:JSON.stringify([row.id,category??null]),category,paid:paidForOriginal(row)};
+    const portion=row.refundable;
+    if(!portion||!portion.full&&portion.total===0)return [regular];
+    const recoverable={...row,id:JSON.stringify([row.id,'REFUNDABLE']),category:'REFUNDABLE',
+      cents:portion.remainingHkd,remaining:portion.remaining,paid:portion.paidHkd};
+    if(portion.full)return [recoverable];
+    return [{...regular,cents:difference(row.cents,portion.remainingHkd),
+      remaining:difference(row.remaining,portion.remaining)},recoverable];
+  });
+  const total=sumKnown(model.obligations.map(item=>item.cents));
   const position={obligations,funding:allocateFunding(model.available,model.missing?null:model.approved,obligations),
     total,expected:model.expected,available:model.available,
     coverage:total!==null&&total>0&&model.expected!==null?model.expected*100/total:null};
   if(ledger) {
     const trips=new Set(ledger.records.filter(row=>row.entity==='trip'&&row.data.status!=='CANCELLED').map(row=>row.id));
+    const tripPlans=model.obligations.filter(row=>trips.has(scopes.get(row.id))).map(row=>({...row,paid:paidForOriginal(row)}));
     position.paidByGroup=new Map(FUNDING_GROUPS.map(({id})=>{
       const group=obligations.filter(row=>row.category===id);
-      return [id,id==='TRIPS'?tripSpending(ledger,group,trips,asOf).paid:sumKnown(group.map(row=>row.paid))];
+      return [id,id==='TRIPS'?tripSpending(ledger,tripPlans,trips,asOf).paid:sumKnown(group.map(row=>row.paid))];
     }));
+    const entries=model.obligations.filter(row=>row.refundable);
+    position.refundMetrics=Object.fromEntries(refundableMetrics.map(([,key])=>
+      [key,sumKnown(entries.map(row=>row.refundable[key+'Hkd']))]));
   }
   return position;
 }
@@ -122,7 +141,7 @@ export function travelCapacity(model,trips) {
 export function travelFunding(model,trips) {
   const capacity=travelCapacity(model,trips);
   const {rows}=fundingPosition(model).funding;
-  const budget=rows.filter(row=>row.id!=='TRIPS');
+  const budget=fundingPosition(planPosition(model)).funding.rows;
   const remaining=part=>({
     grants:difference(model.missing?null:model.approved,sumKnown(part.map(row=>row.grant))),
     cash:difference(model.available,sumKnown(part.map(row=>row.covered))),
