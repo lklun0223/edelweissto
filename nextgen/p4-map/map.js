@@ -1,3 +1,4 @@
+import {translate} from '../i18n.mjs';
 import {geography} from './assets/geography.js';
 import {places, modeLabels, stageName, routePoints, duration} from './model.js';
 
@@ -77,6 +78,23 @@ function addContext(layer,data,project,width,height,world,tripCities) {
   }
 }
 
+function markerLabelPosition(x,y,text,subtitle,width,height,used) {
+  const textWidth=Math.max(text.length*7.4,subtitle.length*6.5,28);
+  const options=[[12,0,'start'],[-12,0,'end'],[12,-15,'start'],[-12,-15,'end'],[12,16,'start'],[-12,16,'end'],[0,26,'middle'],[0,-18,'middle'],[0,48,'middle'],[0,-38,'middle'],[18,34,'start'],[-18,34,'end']];
+  let best=options[0],score=Infinity,box;
+  for(const option of options){
+    const [dx,dy,anchor]=option,left=x+dx-(anchor==='end'?textWidth:anchor==='middle'?textWidth/2:0);
+    const bounds={left,right:left+textWidth,top:y+dy-12,bottom:y+dy+(subtitle?16:3)};
+    const overflow=Math.max(0,7-bounds.left)+Math.max(0,bounds.right-width+7)+
+      Math.max(0,8-bounds.top)+Math.max(0,bounds.bottom-height+8);
+    const clashes=used.filter(old=>bounds.left<old.right+5&&bounds.right>old.left-5&&bounds.top<old.bottom+4&&bounds.bottom>old.top-4).length;
+    const cost=overflow*10+clashes*100+Math.abs(dy)*.1;
+    if(cost<score){best=option;score=cost;box=bounds;}
+  }
+  used.push(box);
+  return best;
+}
+
 function interactive(node,id,name,select) {
   node.setAttribute('tabindex','0');
   node.setAttribute('role','button');
@@ -91,12 +109,19 @@ function interactive(node,id,name,select) {
   });
 }
 
-export function mountMap(frame,stages,{view,select,finish}) {
-  const world=view==='milestone';
-  const scene=svg('svg',{class:'cartography',role:'group','aria-label':world?'Hong Kong to Vienna route map':'Geographic map of trip stages'});
+export function mountMap(frame,stages,{view,select,finish,language}) {
+  const world=view==='milestone',t=key=>translate(key,language);
+  const scene=svg('svg',{class:'cartography',role:'group','aria-label':world?'Hong Kong to Vienna route map':t('Geographic map of trip stages')});
   frame.prepend(scene);
   const routes=stages.filter(stage=>stage.mode!=='stay');
   const cities=[...new Set(stages.flatMap(stage=>[stage.from,stage.to]))];
+  const placesByPoint=new Map();
+  for(const id of cities){
+    const {lat,lon}=places[id];
+    const key=world?id:lat.toFixed(4)+':'+lon.toFixed(4);
+    if(!placesByPoint.has(key))placesByPoint.set(key,[]);
+    placesByPoint.get(key).push(id);
+  }
   let state=stages, selected, routeNodes=[],cityNodes=[],position,raf=0, dimension='',playing=false;
 
   function render(){
@@ -108,7 +133,7 @@ export function mountMap(frame,stages,{view,select,finish}) {
     const project=projectFor(state,width,height,view);
     const back=svg('g',{'aria-hidden':'true'});
     addContext(back,geography[world||state.some(row=>[row.from,row.to].some(key=>places[key].lon>35||places[key].lon< -25||places[key].lat<35))?'eurasia':'europe'],project,width,height,world,cities.map(id=>project([places[id].lon,places[id].lat])));
-    const routeLayer=svg('g',{'aria-label':'Connections'});
+    const routeLayer=svg('g',{'aria-label':t('Connections')});
     routeNodes=routes.map(stage=>{
       const points=routePoints(stage).map(project);
       const d='M'+points.map(point=>point.map(value=>value.toFixed(2)).join(' ')).join('L');
@@ -116,25 +141,30 @@ export function mountMap(frame,stages,{view,select,finish}) {
       const visible=svg('path',{d,class:'route-line'});
       const ink=svg('path',{d,class:'route-ink','aria-hidden':'true'});
       const hit=svg('path',{d,class:'route-hit','aria-hidden':'true'});
-      if(!world)interactive(group,stage.id,modeLabels[stage.mode]+': '+stageName(stage),select);
+      if(!world)interactive(group,stage.id,t(modeLabels[stage.mode])+': '+stageName(stage),select);
       group.append(visible,ink,hit);
       routeLayer.append(group);
       return {stage,group,visible,ink,length:0};
     });
-    const markers=svg('g',{'aria-label':'Destinations'});
-    cityNodes=cities.map(id=>{
-      const part=state.find(row=>row.mode==='stay'&&row.to===id)??state.find(row=>row.from===id||row.to===id);
+    const markers=svg('g',{'aria-label':t('Destinations')});
+    const labels=[];
+    cityNodes=[...placesByPoint.values()].map(ids=>{
+      const mapName=id=>places[id].mapLabel??places[id].name;
+      const id=ids.reduce((best,next)=>mapName(next).length<mapName(best).length?next:best);
+      const part=state.find(row=>row.mode==='stay'&&ids.includes(row.to))??state.find(row=>ids.includes(row.from)||ids.includes(row.to));
       const city=places[id], [x,y]=project([city.lon,city.lat]);
-      const [dx,dy,anchor]=markerOffsets[id]??[12,0,'start'];
-      const g=svg('g',{class:'marker','data-city':id,transform:'translate('+x+' '+y+')'});
       const stay=part?.mode==='stay';
-      const sub=label(world?(id==='hkg'?'DEPARTURE':'ARRIVAL'):part?.mapPointOnly?'Known location':stay?duration(part.minutes)+' stay':'Route endpoint',
-        dx,dy+17,{'text-anchor':anchor,class:'marker-sub'});
+      const subtitle=world?(id==='hkg'?'DEPARTURE':'ARRIVAL'):'';
+      const name=mapName(id),limit=width<575?20:36;
+      const visibleName=name.length>limit?name.slice(0,limit-1)+'…':name;
+      const [dx,dy,anchor]=world&&markerOffsets[id]?markerOffsets[id]:markerLabelPosition(x,y,visibleName,subtitle,width,height,labels);
+      const g=svg('g',{class:'marker','data-city':id,transform:'translate('+x+' '+y+')'});
+      const sub=label(subtitle,dx,dy+17,{'text-anchor':anchor,class:'marker-sub'});
       g.append(svg('circle',{r:21,class:'marker-hit'}),svg('circle',{r:13,class:'marker-ring'}),
-        svg('circle',{r:5,class:'marker-dot'}),label(city.name,dx,dy,{'text-anchor':anchor,class:'marker-label'}),sub);
-      if(!world&&part)interactive(g,part.id,(part.mapPointOnly?'Known location · ':stay?'Stay in ':'Route endpoint · ')+city.name,select);
+        svg('circle',{r:5,class:'marker-dot'}),label(visibleName,dx,dy,{'text-anchor':anchor,class:'marker-label'}),sub,svg('title',{},[city.name]));
+      if(!world&&part)interactive(g,part.id,((part.mapPointOnly?t('Known location'):stay?t('Destination stay'):t('Route endpoint'))+' · ')+city.name,select);
       markers.append(g);
-      return {id,g,sub,part};
+      return {ids,g,sub,part};
     });
     position=svg('circle',{class:'position',r:4,visibility:'hidden','aria-hidden':'true'});
     scene.replaceChildren(back,routeLayer,markers,position);
@@ -147,12 +177,11 @@ export function mountMap(frame,stages,{view,select,finish}) {
     selected=active;
     const relevant=next.find(stage=>stage.id===active);
     for(const route of routeNodes)route.group.setAttribute('aria-pressed', String(route.stage.id===active));
-    for(const {id,g,part,sub} of cityNodes){
+    for(const {ids,g,part} of cityNodes){
       const own=part&&next.find(stage=>stage.id===part.id);
-      const related=relevant&&(relevant.from===id||relevant.to===id);
+      const related=relevant&&(ids.includes(relevant.from)||ids.includes(relevant.to));
       g.dataset.related=String(Boolean(related));
       if(!world)g.setAttribute('aria-pressed',String(own?.id===active));
-      if(!world&&own?.mode==='stay')sub.textContent=own.mapPointOnly?'Known location':duration(own.minutes)+' stay';
     }
   }
   function stop({completed=false}={}){
@@ -197,7 +226,7 @@ export function mountMap(frame,stages,{view,select,finish}) {
         }
         remaining-=length;
       }
-      for(const {g,id} of cityNodes)g.dataset.reached=String(reached.has(id));
+      for(const {g,ids} of cityNodes)g.dataset.reached=String(ids.some(id=>reached.has(id)));
       if(progress<1)raf=requestAnimationFrame(step);
       else stop({completed:true});
     };

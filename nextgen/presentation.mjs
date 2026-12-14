@@ -20,7 +20,7 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
     ['Estimated total cost',row.cost],['Already paid',row.paid],['Still to pay',row.target],
     ['Approved grants',row.grant],['Cash funded',row.covered],['Unfunded',row.gap],
   ];
-  const value=([label,cents])=>h('div',{},h('dt',{},tr(label)),h('dd',{'data-cents':cents??''},cents===null?h('span',{class:'workie-amount-placeholder','aria-label':tr('Calculation needs input')}):amount(cents)));
+  const value=([label,cents])=>h('div',{},h('dt',{},tr(label)),h('dd',{'data-cents':cents??''},cents===null?h('span',{class:'workie-missing-value','aria-label':tr('Calculation needs input')},'—'):amount(cents)));
   if(empty){
     const columns=h('div',{class:'v3-chart-columns v3-structure-columns'},...chart.rows.map(row=>
       h('div',{class:'v3-chart-category','data-category':row.id},h('span',{class:'v3-chart-slot','aria-hidden':'true'},
@@ -28,7 +28,7 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
     return h('section',{class:'v3-instrument','data-state':'empty','aria-labelledby':'v3-instrument-title'},
       h('header',{class:'v3-instrument-head'},h('h2',{id:'v3-instrument-title'},tr('Funding waterfall')),
         h('p',{class:'v3-instrument-target'},h('span',{},tr('Funding coverage')),
-          h('span',{class:'workie-amount-placeholder','aria-label':tr('Coverage unavailable')}))),
+          h('span',{class:'workie-missing-value','aria-label':tr('Coverage unavailable')},'—'))),
       h('div',{class:'v3-chart-plot','data-chart-known':'false'},columns),
       h('div',{class:'workie-section-next'},h('p',{class:'ng-caption'},tr('Add planned costs to see how your funds cover them.')),
         button(tr('Open Budget'),onReviewPlan)));
@@ -85,7 +85,7 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
     h('header',{class:'v3-instrument-head'},h('div',{},
       h('h2',{id:'v3-instrument-title'},tr('Funding waterfall'))),
       h('p',{class:'v3-instrument-target'},h('span',{},tr('Funding coverage')),
-        chart.coverage===null&&chart.obligationsTotal!==0?h('span',{class:'workie-amount-placeholder','aria-label':tr('Coverage needs input')}):
+        chart.coverage===null&&chart.obligationsTotal!==0?h('span',{class:'workie-missing-value','aria-label':tr('Coverage needs input')},'—'):
           h('strong',{'data-coverage':chart.coverage},coverageValue?.(coverageParts)??coverageParts.map(part=>part.value).join('')))),
     !coverageValue&&chart.coverage>100?h('p',{class:'ng-caption'},tr('Funding surplus')+' · '+amount(chart.expectedFunding-chart.obligationsTotal)):null,
     known?h('details',{class:'v3-coverage-explanation'},h('summary',{},tr('How coverage is calculated')),

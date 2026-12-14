@@ -880,9 +880,6 @@ html:has(body.ng-active) { overflow-x:clip; }
 .ng-ai-affected li { display:flex;gap:.5rem;align-items:center;flex-wrap:wrap; }
 .ng-ai-affected button { max-width:100%;white-space:normal;text-align:start; }
 @media(min-width:735px) {
-  .ng-ai-prepare-grid { grid-template-columns:minmax(0,1.58fr) minmax(15rem,1fr);align-items:start;gap:1rem; }
-  .ng-ai-prepare-grid:has(.ng-ai-exact[open]) { grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); }
-  .ng-ai-export-summary { grid-column:2;grid-row:1 / span 2; }
   .ng-ai-records { grid-column:1; }
   .ng-ai-filter,.ng-ai-field-editor,.ng-ai-compare { grid-template-columns:repeat(2,minmax(0,1fr)); }
 }

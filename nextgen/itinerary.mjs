@@ -53,10 +53,15 @@ export function persistedItinerary(ledger,trip){
     const location=prefix=>{
       const geometry=prefix==='departure'?d.route_geometry?.[0]:d.route_geometry?.at(-1);
       const resolved=locationResult(d[prefix+'_location'],d[prefix+'_country'])?.selected;
-      const place={name:d[prefix+'_location']||'Location pending',zone:d[prefix+'_zone']||'UTC',lat:d[prefix+'_lat']??geometry?.[1]??resolved?.lat??null,lon:d[prefix+'_lon']??geometry?.[0]??resolved?.lon??null};
-      const existing=Object.keys(places).find(key=>['name','zone','lat','lon'].every(field=>places[key][field]===place[field]));
-      const key=existing??'persisted:'+JSON.stringify([place.name,place.zone,place.lat,place.lon]);
-      if(!existing)places[key]=place;return key;
+      const imported=[d[prefix+'_lon'],d[prefix+'_lat']];
+      const existing=imported.every(Number.isFinite)?imported:geometry;
+      const [lon,lat]=existing??[resolved?.lon??null,resolved?.lat??null];
+      const place={name:d[prefix+'_location']||'Location pending',
+        mapLabel:existing?undefined:resolved?.codes?.find(code=>code.length===3)??resolved?.name,
+        zone:d[prefix+'_zone']||'UTC',lat,lon};
+      const knownKey=Object.keys(places).find(key=>['name','mapLabel','zone','lat','lon'].every(field=>places[key][field]===place[field]));
+      const key=knownKey??'persisted:'+JSON.stringify([place.name,place.mapLabel,place.zone,place.lat,place.lon]);
+      if(!knownKey)places[key]=place;return key;
     };
     const from=location('departure'),to=location('arrival');
     const start=isUtcInstant(d.departure_at)?Date.parse(d.departure_at):null,end=isUtcInstant(d.arrival_at)?Date.parse(d.arrival_at):null;

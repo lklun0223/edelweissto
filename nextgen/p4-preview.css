@@ -1,7 +1,6 @@
 /* Stage 0 composition. Loaded by the isolated copy of the Workie shell. */
 #nextgen-workspace:is([data-route=Budget],[data-route=Trips]) {
-
-
+  --p4-sticky-gap:10px;
   --p4-positive:#246658; --p4-positive-bg:#e2f0eb; --p4-warn:#7d5320; --p4-warn-bg:#fbefdc;
   --p4-negative:#a72745; --p4-plan:#a6aec4; --p4-current:#7664ad; --p4-payed:#39826f;
 }
@@ -18,22 +17,12 @@
 #nextgen-workspace .p4-workspace h3 {font-size:1rem;font-weight:690;}
 #nextgen-workspace :is(.p4-workspace,.p4-commands) :focus-visible{outline:2px solid var(--p4-accent);outline-offset:3px;}
 .p4-commands,.p4-detail-actions{display:flex;flex-wrap:wrap;align-items:center;gap:8px}
-#nextgen-workspace .p4-commands .ng-button,
-#nextgen-workspace .p4-btn{
-  display:inline-flex;justify-content:center;align-items:center;gap:7px;min-height:44px;
-  width:auto;margin:0;padding:.47rem .8rem;border:1px solid var(--p4-line);border-radius:8px;
-  font:625 .84rem/1.25 var(--ui-font);color:var(--p4-ink);background:var(--p4-raised);box-shadow:none;cursor:pointer;
-  transition:background .16s,border-color .16s,transform .14s;
-}
-#nextgen-workspace .p4-btn:hover,#nextgen-workspace .p4-commands .ng-button:hover{border-color:var(--p4-accent);background:var(--p4-select)}
-#nextgen-workspace :is(.p4-btn,.p4-row,.p4-property > button,.p4-itinerary button) {
+#nextgen-workspace :is(.p4-row,.p4-property > button,.p4-itinerary li > button) {
   transition:scale var(--workie-time-press) var(--workie-curve-move),background-color var(--workie-time-hover);
 }
 @media (prefers-reduced-motion:no-preference) {
-  #nextgen-workspace :is(.p4-btn,.p4-row,.p4-property > button,.p4-itinerary button):is(:active,[data-key-press]) { scale:.976; }
+  #nextgen-workspace :is(.p4-row,.p4-property > button,.p4-itinerary li > button):is(:active,[data-key-press]) { scale:.976; }
 }
-#nextgen-workspace .p4-btn.p4-emphasis{background:var(--p4-accent);border-color:var(--p4-accent);color:var(--p4-surface)}
-#nextgen-workspace .p4-btn:disabled{opacity:.48;cursor:default}
 #nextgen-workspace .p4-workspace {display:grid;gap:18px;min-width:0;}
 .p4-board,.p4-list,.p4-detail{border:1px solid var(--p4-line);border-radius:12px;background:var(--p4-surface);min-width:0;}
 .p4-board{display:grid;grid-template-columns:1fr 1fr;position:relative;overflow:hidden}
@@ -55,8 +44,25 @@
 .p4-split{display:grid;grid-template-columns:minmax(260px,320px) minmax(0,1fr);gap:16px;align-items:start;}
 .p4-workspace[data-workspace=trips] .p4-split{grid-template-columns:minmax(290px,.31fr) minmax(0,1fr)}
 .p4-list{padding:0 0 .35rem;overflow:hidden;}
-@media(min-width:881px) and (min-height:760px){
-  .p4-workspace[data-workspace=trips] .p4-list{position:sticky;top:105px;}
+@media(min-width:881px){
+  /* Fill the gap behind the masthead while keeping its visible spacing. */
+  [data-workie-stuck] #nextgen-workspace:is([data-route=Budget],[data-route=Trips]) > .ng-masthead::after{
+    content:"";position:absolute;z-index:-2;inset-inline:0;
+    inset-block-start:calc(0px - env(safe-area-inset-top));
+    inset-block-end:calc(-1px - var(--p4-sticky-gap));
+    background:var(--product-paper);
+  }
+  .p4-split>:is(.p4-list,.p4-detail){overflow:clip;}
+  .p4-split>.p4-detail{overflow-anchor:none;}
+  .p4-split>[data-follow]{
+    position:sticky;
+    /* Oversized columns travel with the page until their bottom is in view. */
+    inset-block-start:min(var(--p4-follow-start),calc(var(--p4-follow-end) - var(--p4-column-height)));
+  }
+  #nextgen-workspace .p4-split>[data-follow-heading]>header{
+    position:sticky;inset-block-start:var(--p4-follow-start);z-index:3;
+    background:var(--p4-surface);
+  }
 }
 .p4-list>header{padding:15px 13px 12px;border-bottom:1px solid var(--p4-line);}
 .p4-list>header>div:first-child{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem;margin-bottom:.58rem}
@@ -115,7 +121,7 @@
 .p4-flow>header p{color:var(--p4-secondary);font-size:.78rem;}
 .p4-flow-rows{margin-top:.7rem;border-top:1px solid var(--p4-line);}
 .p4-flow-row{
-  display:grid;grid-template-columns:minmax(100px,.72fr) minmax(44px,2fr) minmax(112px,.8fr);
+  display:grid;grid-template-columns:minmax(94px,.72fr) minmax(42px,1.7fr) minmax(max-content,.9fr);
   gap:12px;align-items:center;min-height:57px;border-bottom:1px solid var(--p4-line);
 }
 .p4-flow-row>span{position:relative;display:flex;gap:8px;align-items:center;font-weight:580;font-size:.83rem;}
@@ -218,20 +224,21 @@
   box-shadow:inset -1px 0 var(--p4-line);
 }
 #nextgen-workspace .p4-strip button:not([data-mode=stay]){
-  background:repeating-linear-gradient(132deg,var(--p4-deep) 0 3px,var(--p4-plan) 3px 5px);
+  background:var(--p4-plan);border-block-end:3px solid var(--p4-current);
 }
 #nextgen-workspace .p4-strip button[aria-pressed=true]{
   background-color:var(--p4-select);box-shadow:inset 0 0 0 2px var(--p4-accent);z-index:1;
 }
 #nextgen-workspace .p4-strip button:not([data-mode=stay])[aria-pressed=true]{
-  background:repeating-linear-gradient(132deg,var(--p4-select) 0 3px,var(--p4-current) 3px 5px);
+  background:var(--p4-select);border-block-end-color:var(--p4-current);
 }
 .p4-strip button :is(span,b){padding:0 .36rem;text-overflow:ellipsis;overflow:hidden;white-space:nowrap;max-width:100%;line-height:1.2;}
 .p4-strip button span{font-size:.75rem;font-weight:680}.p4-strip button b{font-size:.71rem;color:var(--p4-secondary);}
 .p4-time-key{display:flex;flex-wrap:wrap;gap:.65rem;margin-top:.35rem;}
 .p4-time-key span{display:flex;align-items:center;gap:.3rem;}
 .p4-time-key i{width:12px;height:8px;border:1px solid var(--p4-line);border-radius:2px;background:var(--p4-select)}
-.p4-time-key span:nth-child(2) i{background:repeating-linear-gradient(132deg,var(--p4-deep) 0 2px,var(--p4-plan) 2px 4px)}
+.p4-time-key [data-duration-kind=transport] i{background:var(--p4-plan);border-block-end:2px solid var(--p4-current)}
+.p4-duration-pending{color:var(--p4-secondary);font-size:.83em;font-weight:520;}
 .p4-time-key span:nth-child(3){margin-left:auto;}
 .p4-trip-stages{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1fr);gap:0;margin:14px 16px 0;border-block:1px solid var(--p4-line);}
 .p4-stage{padding:13px 14px 13px 0;min-width:0;}
@@ -245,11 +252,11 @@
 .p4-itinerary ol{padding:0;list-style:none;}
 .p4-itinerary li{position:relative;}
 .p4-itinerary li:not(:last-child)::after{content:"";width:1px;height:8px;background:var(--p4-accent);position:absolute;left:14px;bottom:-4px;z-index:1;pointer-events:none;}
-#nextgen-workspace .p4-itinerary button{
+#nextgen-workspace .p4-itinerary li > button{
   display:grid;grid-template-columns:20px minmax(0,1fr) auto;align-items:center;gap:.34rem;
   text-align:start;width:100%;min-height:44px;margin:1px 0;padding:.28rem .4rem;background:none;color:var(--p4-ink);border:1px solid transparent;border-radius:5px;
 }
-#nextgen-workspace .p4-itinerary button:is(:hover,[aria-pressed=true]){background:var(--p4-select);border-color:var(--p4-line);}
+#nextgen-workspace .p4-itinerary li > button:is(:hover,[aria-pressed=true]){background:var(--p4-select);border-color:var(--p4-line);}
 .p4-itinerary button>span:first-child,.p4-itinerary button>b{color:var(--p4-accent);}
 .p4-itinerary button>span:nth-child(2){display:grid;min-width:0;}
 .p4-itinerary button strong{font-size:.84rem;line-height:1.28;overflow-wrap:anywhere;}
@@ -528,4 +535,18 @@
  .p4-expense-group{interpolate-size:allow-keywords;}
  .p4-expense-group::details-content{height:0;overflow:clip;transition:height var(--workie-time-expand),content-visibility var(--workie-time-expand) allow-discrete;}
  .p4-expense-group[open]::details-content{height:auto;}
+}
+
+.p4-sequence button small{white-space:nowrap;color:var(--p4-secondary);font-size:.7rem;}
+.p4-sequence button[data-duration-kind=transport]{border-block-end:2px solid var(--p4-current);}
+.p4-sequence button[data-duration-kind=stay]{background:var(--p4-deep);}
+.p4-sequence button[aria-pressed=true]{outline:1px solid var(--p4-accent);outline-offset:-2px;}
+.p4-detail{container-type:inline-size;}
+.p4-flow-row output,.p4-flow-row strong,.p4-payment>b{white-space:nowrap;}
+@container (max-width:26rem){
+ .p4-flow-row{grid-template-columns:minmax(0,1fr) max-content;gap:.35rem .65rem;}
+ .p4-flow-row .p4-flow-track{grid-row:2;grid-column:1/-1;}
+ .p4-detail-tools .p4-detail-actions{justify-content:flex-start;}
+ .p4-timeline>header{flex-wrap:wrap;}
+ .p4-timeline>header dl{flex-wrap:wrap;}
 }

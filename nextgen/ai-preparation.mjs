@@ -1,10 +1,10 @@
-import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks} from './wtp.mjs';
+import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,fxAccountIds,TransferValidationError} from './wtp.mjs';
 import {clone,prepareAIImport,today} from './ledger.mjs';
 import {rateRequirements} from './rates.mjs';
 import {createFXService} from './automatic-fx.mjs';
 // Resolve only validated currency/date dependencies. This provisional ledger is
 // disposable; opening a review never writes financial records or batch history.
-export async function prepareAIWithRates(ledger,text,{service}={}){
+export async function prepareAIWithRates(ledger,text,{service,scope}={}){
   const batch=parseWtp(text,{asOf:today(),ai:true});
   if(ledger.batches.some(row=>row.id===batch.batch_id))return prepareAIImport(ledger,text);
   const identity=new Map(ledger.records.map(row=>[row.id,row]));
@@ -23,6 +23,15 @@ export async function prepareAIWithRates(ledger,text,{service}={}){
     if(existing===undefined)proposed.records.push({id,entity:change.entity,revision:1,data:change.after});
     else proposed.records[existing]={...proposed.records[existing],data:change.after};
   });
+  const accounts=fxAccountIds(proposed.records);
+  const outside=diff.findIndex(change=>aiRecordModule({entity:change.entity,data:change.after},accounts)!=='fx');
+  if(scope==='fx'&&outside!==-1){
+    const change=diff[outside];
+    throw new TransferValidationError('$.operations['+outside+'].entity',
+      'FX Management accepts allocation, monthly projection, actual exchange, and snapshots of linked FX accounts. Open the matching module for other records.',
+      {entity:change.entity,recordId:change.record_id,label:change.after.description});
+  }
+  if(diff.length&&outside===-1)return prepareAIImport(ledger,text);
   service??=createFXService({getLedger:()=>ledger});
   const retrieval=await service.refresh({ledger:proposed});
   const prepared=await prepareAIImport(ledger,text);

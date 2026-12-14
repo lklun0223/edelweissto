@@ -36,10 +36,12 @@ const amount = {type:'money'};
 const currency = {type:'currency'};
 const date = {type:'date'};
 const optionalDate = {type:'date',nullable:true,optional:true};
+const optionalAmount={...amount,nullable:true,optional:true};
 const reference = {type:'string',maxLength:180,nullable:true,optional:true};
 const note = {type:'string',maxLength:2000,optional:true,allowEmpty:true};
 const cashScope = {balance_id:reference,after_balance:{type:'boolean',optional:true},voided:{type:'boolean',optional:true},account_id:reference};
 const payment = {description:text,amount,currency,date,...cashScope};
+export const paymentMethod={...enumerated(['CASH','DEBIT_CARD','CREDIT_CARD','BANK_TRANSFER','E_WALLET','OTHER']),optional:true,nullable:true};
 const settlementHkd={...amount,optional:true,nullable:true};
 const weeklyBalanceEffect={...enumerated(['BUDGET_ONLY','TRACKED']),optional:true,nullable:true};
 const budgetCategory=enumerated(CATEGORIES.map(({id})=>id));
@@ -61,7 +63,7 @@ export const schema = {
   expense:{
     description:{type:'string',maxLength:240}, amount:{type:'money'}, currency:{type:'currency'},
     date:{type:'date'}, type:enumerated(['GENERAL','SPECIAL']), fixed:{type:'boolean',optional:true},
-    payee:{...text,optional:true,nullable:true},
+    payee:{...text,optional:true,nullable:true},payment_method:paymentMethod,
     category:{...budgetCategory,optional:true,nullable:true},
     bill:{...enumerated(['rent','water','electricity','internet','phone','other']),nullable:true,optional:true},
     budget_item_id:reference,trip_id:reference,rule_id:reference,note,
@@ -75,7 +77,7 @@ export const schema = {
     expected_date:optionalDate,due_date:optionalDate,source:{...note},source_date:optionalDate,note},
   loan:{description:text,amount,currency,due_date:optionalDate,
     repayment_amount:{...amount,optional:true},repayment_frequency:{...enumerated(['MONTHLY','WEEKLY','ONCE']),optional:true},note},
-  cash_event:{...payment,kind:enumerated(['INCOME','REFUND','LOAN_DRAW','LOAN_REPAYMENT','INTEREST','SECURITY_PAYMENT']),
+  cash_event:{...payment,payment_method:paymentMethod,kind:enumerated(['INCOME','REFUND','LOAN_DRAW','LOAN_REPAYMENT','INTEREST','SECURITY_PAYMENT']),
     settlement_hkd:settlementHkd,weekly_balance_effect:weeklyBalanceEffect,
     ...weeklyEntry,
     related_id:reference,student_id:reference,work_income_id:reference,receipt_week:optionalDate,
@@ -107,7 +109,7 @@ export const schema = {
   fixed_bill_rule:{description:text,amount,currency,due_date:date,
     frequency:enumerated(['MONTHLY','WEEKLY','ONCE']),bill:enumerated(['rent','water','electricity','internet','phone','other']),
     end_date:optionalDate,active:{type:'boolean',optional:true},note},
-  bill_payment:{...payment,rule_id:{type:'string',maxLength:180},period_date:date,note},
+  bill_payment:{...payment,payment_method:paymentMethod,rule_id:{type:'string',maxLength:180},period_date:date,note},
   task:{description:text,due_date:optionalDate,done:{type:'boolean'},trip_id:reference,budget_item_id:reference,
     group:{...enumerated(['VISA','UNIVERSITY','COURSES','HOUSING','GRANT','INSURANCE','ARRIVAL','RETURN','PACKING','OTHER']),optional:true},
     source:{...note},source_date:optionalDate,note},
@@ -122,9 +124,17 @@ export const schema = {
     start_time:{type:'time'},duration:{type:'number',minimum:0.25,maximum:24},currency,
     effective_from:date,end_date:optionalDate,active:{type:'boolean'},time_zone:{type:'timezone',optional:true},
     rate_override:{...amount,optional:true,nullable:true},note},
-  account:{description:text,kind:enumerated(['CASH','BANK','EWALLET']),currency,note},
+  account:{description:text,kind:enumerated(['CASH','BANK','EWALLET','CREDIT_CARD']),currency,note},
   account_transfer:{description:text,amount,currency,date,
     from_account_id:{type:'string',maxLength:180},to_account_id:{type:'string',maxLength:180},note},
+  fx_plan:{description:text,start_date:date,cash_account_id:reference,bank_account_id:reference,from_account_id:reference,
+    cash_target:optionalAmount,bank_target:optionalAmount,reserved_hkd:optionalAmount,
+    cash_opening:optionalAmount,bank_opening:optionalAmount},
+  fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,cash_eur:optionalAmount,
+    bank_eur:optionalAmount,reserve_hkd:optionalAmount,reference_cost_hkd:optionalAmount,note},
+  fx_exchange:{description:text,date,hkd_paid:amount,eur_received:amount,
+    from_account_id:text,to_account_id:text,fee_hkd:optionalAmount,fee_expense_id:reference,
+    provider:{...text,optional:true,nullable:true},note},
   fx_quote:{description:text,currency,rate:{type:'number',minimum:0.00000001,maximum:1e9},date,source:text,
     retrieved:{type:'boolean',optional:true}},
   balance:{description:text,amount,currency,as_of:date,scope:{...enumerated(['EXCHANGE','ACCOUNT']),optional:true},account_id:reference},
@@ -139,23 +149,35 @@ export const schema = {
 };
 export const importModules=Object.freeze({
   budget:['budget_item'],trips:['trip','trip_budget_item','itinerary_stage'],
-  finance:['income_entry','expense','cash_event','grant','loan','savings_deposit','balance','account','account_transfer','fixed_bill_rule','bill_payment','fx_quote'],
+  finance:['income_entry','expense','cash_event','grant','loan','savings_deposit','balance','account','account_transfer','fixed_bill_rule','bill_payment','fx_quote','fx_plan','fx_projection','fx_exchange'],
   schedule:['student','lesson','lesson_series'],preparation:['task','course','housing_option','document'],
 });
 const relationships=new Set(['trip_id','student_id','budget_item_id','rule_id','account_id','from_account_id','to_account_id',
-  'balance_id','series_id','owner_id','source_id','related_id','work_income_id','included_in_general_id','included_work_ids']);
+  'cash_account_id','bank_account_id','fee_expense_id','balance_id','series_id','owner_id','source_id','related_id','work_income_id','included_in_general_id','included_work_ids']);
 export const importRegistry=Object.freeze(Object.fromEntries(Object.entries(importModules).flatMap(([module,entities])=>
   entities.map(entity=>[entity,Object.freeze({module,fields:schema[entity],
     references:Object.keys(schema[entity]).filter(field=>relationships.has(field))})]))));
 // Ordinary transfers, backup and sync retain the full record registry.
+const fxEntities=['fx_plan','fx_projection','fx_exchange'];
 export const aiImportModules=Object.freeze({
-  budget:importModules.budget,trips:importModules.trips,finance:importModules.finance,
+  budget:importModules.budget,trips:importModules.trips,
+  finance:importModules.finance.filter(entity=>!fxEntities.includes(entity)),
+  fx:[...fxEntities,'balance'],
 });
+export function fxAccountIds(records){
+  return new Set(records.flatMap(({entity,data})=>entity==='fx_plan'?[data.cash_account_id,data.bank_account_id,data.from_account_id]:
+    entity==='fx_exchange'?[data.from_account_id,data.to_account_id]:[]).filter(Boolean));
+}
+export function aiRecordModule(row,fxAccounts){
+  if(fxEntities.includes(row.entity)||row.entity==='balance'&&row.data.scope==='ACCOUNT'&&fxAccounts.has(row.data.account_id))return 'fx';
+  return aiImportRegistry[row.entity]?.module;
+}
+export const aiFxRules='FX targets use fx_plan. A monthly forecast is fx_projection with period YYYY-MM; match the saved record ID and revision if that forecast month exists. Patch only the requested fields; do not recalculate other months. reference_cost_hkd is historical reference only. An actual dated snapshot uses balance with scope ACCOUNT and the exact linked FX account_id; keep its original currency and as_of date. An actual transaction uses fx_exchange only after confirmation. The source is HKD, destination EUR, hkd_paid is total including any fee_hkd, and eur_received is the amount delivered. Keep the provider and existing fee_expense_id only when documented. Do not reconstruct transactions from snapshots or create expenses from FX records.';
 const tutoringFields={
   income_entry:new Set(['source_id']),
   cash_event:new Set(['student_id','work_income_id','included_work_ids','lesson_date','start_time','end_time','duration']),
 };
-export const aiImportRegistry=Object.freeze(Object.fromEntries(Object.values(aiImportModules).flat().map(entity=>{
+export const aiImportRegistry=Object.freeze(Object.fromEntries([...new Set(Object.values(aiImportModules).flat())].map(entity=>{
   const {module,fields,references}=importRegistry[entity];
   const allowed=Object.fromEntries(Object.entries(fields).filter(([key])=>!tutoringFields[entity]?.has(key)));
   return [entity,Object.freeze({module,fields:Object.freeze(allowed),
@@ -252,7 +274,7 @@ function validateFields(fields, entity, path, patch, asOf) {
       if (!validCurrency.has(value)) problem(where,'must be a supported ISO currency code');
     } else if (rule.type==='date') {
       if (!validDate(value)) problem(where,'must be a valid calendar date (YYYY-MM-DD)');
-      if (['date','as_of'].includes(key) && ['expense','savings_deposit','bill_payment','cash_event','balance','account_transfer'].includes(entity) && asOf && value>asOf) {
+      if (['date','as_of'].includes(key) && ['expense','savings_deposit','bill_payment','cash_event','balance','account_transfer','fx_exchange'].includes(entity) && asOf && value>asOf) {
         const week=weekOf(asOf);
         const isAggregate=entity==='expense'&&fields.type==='GENERAL'||entity==='cash_event'&&fields.kind==='INCOME';
         const period=fields.entry_week??(entity==='cash_event'?fields.receipt_week:null);

@@ -1,5 +1,5 @@
 import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
-  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError} from './wtp.mjs';
+  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiRecordModule,fxAccountIds} from './wtp.mjs';
 
 const date='2026-01-04';
 const money={amount:10,currency:'HKD'};
@@ -18,6 +18,11 @@ const samples={
   fixed_bill_rule:['Rent schedule',{...money,due_date:date,frequency:'MONTHLY',bill:'rent'},'bill'],
   bill_payment:['Confirmed rent payment',{...money,date,period_date:date,rule_id:'$ref:bill'},null,['fixed_bill_rule']],
   fx_quote:['Documented rate',{currency:'EUR',rate:8,date,source:'Synthetic reference'}],
+  fx_plan:['Example FX allocation',{start_date:date,from_account_id:'$ref:account',bank_account_id:'$ref:euro',bank_target:450},null,['account','euro']],
+  fx_projection:['Example monthly forecast',{period:'2027-01',planned_eur:100,cash_eur:40,bank_eur:150,reserve_hkd:1500}],
+  fx_exchange:['Example recorded conversion',{date,from_account_id:'$ref:account',to_account_id:'$ref:euro',
+    hkd_paid:860,eur_received:100,fee_hkd:6,provider:'Example exchange provider'},null,['account','euro']],
+  euro:['Example EUR account',{kind:'BANK',currency:'EUR'},'euro'],
   task:['Check travel options',{done:false,trip_id:'$ref:trip',group:'PACKING'},null,['trip']],
   course:['Example course',{credits:3,home_approval:'PENDING',host_approval:'PENDING'}],
   housing_option:['Example residence',{...money,security_deposit:null,status:'SHORTLISTED'}],
@@ -26,7 +31,7 @@ const samples={
 };
 export const importScopes=Object.freeze({
   all:'All eligible modules',budget:'Budget',trips:'Trips and planned costs',
-  finance:'Income, expenses and funding',subsidy:'Subsidies',
+  finance:'Income, expenses and funding',subsidy:'Subsidies',fx:'FX Management',
 });
 const scopeEntities=scope=>scope==='subsidy'?['grant']:aiImportModules[scope]??Object.keys(aiImportRegistry);
 
@@ -36,13 +41,13 @@ function sampleBatch(entities,batch_id) {
     if(operations.has(key))return;
     const [description,data,alias,dependencies=[]]=samples[key];
     for(const dependency of dependencies)add(dependency);
-    operations.set(key,{op:'ADD',entity:key==='other'?'account':key,...(alias?{local_ref:alias}:{}),data:{description,...data}});
+    operations.set(key,{op:'ADD',entity:['other','euro'].includes(key)?'account':key,...(alias?{local_ref:alias}:{}),data:{description,...data}});
   };
   for(const entity of entities)add(entity);
   return {protocol:'workie-transfer',version:1,batch_id,operations:[...operations.values()]};
 }
 export function transferExample(scope='all',batchId=crypto.randomUUID()) {
-  return JSON.stringify(sampleBatch(scopeEntities(scope),batchId),null,2);
+  return JSON.stringify(sampleBatch(scope==='fx'?['fx_projection']:scopeEntities(scope),batchId),null,2);
 }
 
 export const importIntents=Object.freeze({add:'Add new records',update:'Update existing records',both:'Add and update records'});
@@ -62,7 +67,8 @@ export function importContext(rows,inventory=rows) {
 }
 
 export function inventoryCoverage(eligible,context,complete) {
-  const inventory=(rows,module)=>rows.filter(row=>aiImportRegistry[row.entity]?.module===module);
+  const accounts=fxAccountIds(eligible);
+  const inventory=(rows,module)=>rows.filter(row=>aiRecordModule(row,accounts)===module);
   return Object.keys(aiImportModules).map(module=>{
     const total=inventory(eligible,module).length,included=inventory(context,module);
     return {module,count:included.length,coverage:complete||total===included.length&&included.length>0?
@@ -134,6 +140,7 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
     'A linked Budget payment always updates the Budget obligation. Set weekly_balance_effect to BUDGET_ONLY for other funds or a payment already counted in weekly expenses. '+
       'Use TRACKED only if the user confirms the payment came from tracked funds and is not counted elsewhere. Apply the same rule to refunds using whether the refund enters tracked funds. '+
       'New linked payments default to BUDGET_ONLY. On UPDATE omit the field to preserve existing behaviour. Standalone weekly expenses do not use this field.',
+    scope==='all'||scope==='fx'?aiFxRules:'',
     scope==='all'||scope==='finance'?'An unlinked General expense or weekly income total uses its Hong Kong week-ending Sunday. '+
       'Use Special for an individually dated expense, and the actual date for linked payments. Workie records creation metadata.':null,
     coverage?'Workie inventory coverage (eligible records only; no truncation; private fields and attachments excluded). '+

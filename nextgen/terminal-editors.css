@@ -129,26 +129,7 @@ dialog.ng-task-surface > .ng-scoped-apply { flex-wrap:wrap; }
 .p4-edit-stage :is(h4,output) { grid-column:1/-1; margin:0; font-size:.8rem; }
 .p4-edit-stage input { font-variant-numeric:tabular-nums; font-weight:700; }
 .p4-empty-payment { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; justify-content:space-between; }
-.ng-ai-selection-workspace .ng-ai-heading h3 { font:720 1.12rem/1.25 var(--ui-font); margin:0; }
-.ng-ai-selection-workspace .ng-ai-heading p { margin:.25rem 0; }
-.ng-ai-selection-workspace .ng-ai-intent { display:flex; width:max-content; max-width:100%; align-items:center; margin:.3rem 0 .5rem; gap:.5rem; }
-.ng-ai-selection-workspace .ng-ai-intent select { width:auto; min-height:44px; }
-.ng-ai-selection-workspace .ng-ai-filter { grid-template-columns:minmax(0,1fr) minmax(7.2rem,.58fr); align-items:start; gap:.45rem; }
-.ng-ai-selection-workspace .ng-ai-filter input[type=search] { min-height:44px; }
-.ng-ai-selector-tools .ng-ai-modules-control > span { position:absolute; clip-path:inset(50%); }
-.ng-ai-selector-tools .ng-ai-module-filter { margin:0; }
-.ng-ai-selection-workspace .ng-ai-selection-actions { display:flex; align-items:center; gap:.36rem; flex-wrap:wrap; margin:.12rem 0 .45rem; }
-.ng-ai-selection-actions :is(button,summary,.ng-check) {
-  display:flex; align-items:center; min-height:44px; font-size:.78rem; padding:.15rem .34rem;
-}
-.ng-ai-selection-actions button { background:transparent; border-color:transparent; }
-.ng-ai-selection-actions .ng-ai-bulk[open] { flex-basis:100%; display:block; border-top:1px solid var(--product-line); }
-.ng-ai-selection-actions .ng-ai-bulk summary { cursor:pointer; }
-.ng-ai-selection-workspace .ng-ai-export-summary { min-width:0; align-self:start; }
-.ng-ai-selection-workspace .ng-ai-export-summary > summary { min-height:44px; display:flex; align-items:center; font-weight:650; cursor:pointer; }
-.ng-ai-copy-context { flex:1 1 auto; min-width:0; }
-.ng-ai-copy-context p { margin:0; font-size:.78rem; }
-.ng-ai-import[data-ai-stage=prepare] .ng-ai-footer .primary { min-inline-size:max-content; white-space:normal; }
+
 body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
 #nextgen-workspace[data-stage-landing] :is(.ng-masthead,.ng-page-header,#ng-migration-choice,#ng-status) { display:none; }
 #nextgen-workspace .ng-terminal-landing {
@@ -327,13 +308,7 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
   .ng-equation-editor .ng-monetary-input :is(input,output) { font-size:1.08rem; }
   .ng-equation-symbol { align-self:center; margin-bottom:0; }
   .ng-week-line { padding:.42rem; gap:.34rem; grid-template-columns:minmax(0,1fr) auto minmax(3.6rem,auto) 18px; }
-  .ng-ai-selection-workspace .ng-ai-prepare-grid { gap:.45rem; }
-  .ng-ai-selection-workspace .ng-ai-export-summary { padding:.22rem .55rem; }
-  .ng-ai-import[data-ai-stage=prepare] .ng-ai-footer {
-    display:grid; grid-template-columns:max-content minmax(0,1fr); gap:.3rem .55rem; padding-block:.42rem;
-  }
-  .ng-ai-import[data-ai-stage=prepare] .ng-ai-copy-context { grid-column:1/-1; grid-row:1; }
-  .ng-ai-import[data-ai-stage=prepare] .ng-ai-footer .primary { inline-size:100%; min-inline-size:0; justify-content:center; }
+
 }
 
 /* Focused Home/Prep alignment on the existing workspace grid. */
@@ -348,11 +323,11 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
 .ng-prep-terminal .ng-week-savings-chart { order:1; }
 .ng-prep-terminal .ng-formula-records { order:2; }
 .ng-prep-terminal .ng-finance-subsidies { order:3; }
+.ng-prep-terminal .ng-prep-utilities { order:4; }
 #nextgen-workspace .ng-prep-terminal :is(.ng-week-heading,.ng-week-chart-head,.ng-finance-panel-heading) h2 { min-height:44px; align-content:center; margin:0; }
 .ng-prep-terminal .ng-finance-panel-heading p { margin:0; }
-.ng-prep-terminal .ng-week-record-actions { display:flex; align-items:center; gap:.3rem; }
+.ng-prep-terminal .ng-week-record-actions { display:flex; align-items:center; justify-content:end; flex-wrap:wrap; gap:.3rem; }
 .ng-prep-terminal .ng-week-record-group>header:has(.ng-week-record-actions) { grid-template-columns:minmax(0,1fr) auto; }
-.ng-prep-terminal .ng-week-source .workie-amount-placeholder { display:inline-block; width:4.5rem; height:.75rem; }
 .ng-prep-terminal .ng-selected-week-label { flex-basis:100%; color:var(--product-muted); }
 .ng-prep-terminal .ng-chart-viewing { color:var(--product-muted); margin-inline-start:auto; }
 .ng-prep-terminal .ng-sunday-range[open] .ng-button { display:block; margin-block-start:.4rem; }
@@ -361,3 +336,29 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
 }
 
 .ng-prep-terminal .ng-week-chart-column[aria-pressed=true] { background:var(--product-well); box-shadow:inset 0 0 0 1px var(--product-line); }
+
+/* Keep the selected record heading on a row with its own width. */
+#nextgen-workspace .p4-record-header{display:grid;grid-template-columns:minmax(0,1fr);gap:.36rem;}
+.p4-record-header .p4-detail-tools{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:.25rem .55rem;min-width:0;}
+.p4-record-header .p4-detail-actions{flex:1 1 auto;justify-content:flex-end;gap:.2rem;min-width:0;}
+.p4-record-header .p4-dossier-title{min-width:0;}
+#nextgen-workspace .p4-record-header :is(h2,.p4-record-route>span){overflow-wrap:anywhere;}
+#nextgen-workspace .p4-record-header .p4-back{display:inline-flex;}
+#nextgen-workspace .ng-prep-utilities{
+ display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ng-panel-gap);
+}
+#nextgen-workspace .ng-prep-utilities>.ng-button:first-child{grid-column:1/-1;}
+#nextgen-workspace .ng-prep-utilities>.ng-button{
+ justify-content:flex-start;text-align:start;min-block-size:44px;padding-inline:clamp(.45rem,2vw,.8rem);
+ border:1px solid var(--product-line);background:var(--product-surface);border-radius:var(--ng-panel-radius);
+}
+#nextgen-workspace .ng-prep-utilities>.ng-button:hover{background:var(--product-well);}
+#nextgen-workspace .ng-prep-utilities>.ng-button>span{overflow-wrap:anywhere;}
+#nextgen-workspace .ng-prep-utilities>.ng-button::after{
+ content:"";inline-size:.41rem;block-size:.41rem;margin-inline-start:auto;margin-inline-end:.35rem;
+ border:solid var(--product-muted);border-width:1.5px 1.5px 0 0;rotate:45deg;flex:none;
+}
+#nextgen-workspace .ng-undo-action:not(:empty){
+ position:relative;inset:auto;inline-size:auto;max-inline-size:100%;margin:0 0 .55rem;
+ min-block-size:40px;box-shadow:none;
+}

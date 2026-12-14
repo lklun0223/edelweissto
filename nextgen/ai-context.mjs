@@ -1,16 +1,19 @@
-import {aiImportModules,aiImportRegistry,aiBatchRules,aiUpdateRules,aiSequenceRules,aiTimeRules,refundableRules} from './wtp.mjs';
+import {aiImportModules,aiImportRegistry,aiBatchRules,aiUpdateRules,aiSequenceRules,aiTimeRules,refundableRules,aiFxRules,fxAccountIds,aiRecordModule} from './wtp.mjs';
 import {importContext} from './wtp-prompt.mjs';
 
-export const planningModules={budget:'Budget',trips:'Trips and itinerary',finance:'Finance'};
+export const planningModules={budget:'Budget',trips:'Trips and itinerary',finance:'Finance',fx:'FX Management'};
 const links=row=>aiImportRegistry[row.entity].references.flatMap(key=>row.data[key]??[]);
 const costTypes=new Set(['budget_item','trip_budget_item']);
 const actuals=new Set(['expense','bill_payment','cash_event','savings_deposit','account_transfer','balance']);
 
 export function conversationContext(records,{selected,modules,related=true,inventory='partial'}) {
   const eligible=records.filter(row=>Object.hasOwn(aiImportRegistry,row.entity));
-  const scoped=eligible.filter(row=>modules.has(aiImportRegistry[row.entity].module));
-  const explicit=eligible.filter(row=>selected.has(row.id));
-  const dependencies=new Set();
+  const accounts=fxAccountIds(records);
+  const moduleOf=row=>aiRecordModule(row,accounts);
+  const scoped=eligible.filter(row=>modules.has(moduleOf(row)));
+  const fxOnly=modules.size===1&&modules.has('fx');
+  const explicit=eligible.filter(row=>selected.has(row.id)&&(!fxOnly||moduleOf(row)==='fx'));
+  const dependencies=new Set(),fxReferences=new Set();
   if(related){
     const trips=new Set(explicit.filter(row=>row.entity==='trip').map(row=>row.id));
     const children=eligible.filter(row=>trips.has(row.data.trip_id)&&
@@ -24,22 +27,23 @@ export function conversationContext(records,{selected,modules,related=true,inven
     const refunds=eligible.filter(row=>row.entity==='cash_event'&&row.data.kind==='REFUND'&&paymentIds.has(row.data.related_id));
     for(const row of [...roots,...payments,...refunds]) {
       dependencies.add(row.id);
-      for(const id of links(row))dependencies.add(id);
+      for(const id of links(row))(moduleOf(row)==='fx'?fxReferences:dependencies).add(id);
     }
   }
   const explicitIds=new Set(explicit.map(row=>row.id));
   const references=eligible.filter(row=>!explicitIds.has(row.id)&&(dependencies.has(row.id)||
-    inventory==='details'&&modules.has(aiImportRegistry[row.entity].module)));
+    inventory==='details'&&modules.has(moduleOf(row))));
   const detailed=importContext([...explicit,...references],records);
   const detailedIds=new Set(detailed.map(row=>row.record_id));
-  const identities=inventory==='identities'?importContext(scoped.filter(row=>!detailedIds.has(row.id)),records)
+  const identities=importContext(eligible.filter(row=>!detailedIds.has(row.id)&&
+    (fxReferences.has(row.id)||inventory==='identities'&&modules.has(moduleOf(row)))),records)
     .map(({entity,record_id,expected_revision,data})=>({
       entity,record_id,expected_revision,name:data.description,
-      ...Object.fromEntries(['trip_id','budget_item_id','sequence','category','date'].filter(key=>data[key]!=null).map(key=>[key,data[key]])),
-    })):[];
+      ...Object.fromEntries(['trip_id','budget_item_id','sequence','category','date','period','as_of','currency','account_id'].filter(key=>data[key]!=null).map(key=>[key,data[key]])),
+    }));
   const identityIds=new Set(identities.map(row=>row.record_id));
   const coverage=Object.keys(planningModules).map(module=>{
-    const all=eligible.filter(row=>aiImportRegistry[row.entity].module===module);
+    const all=eligible.filter(row=>moduleOf(row)===module);
     const details=all.filter(row=>detailedIds.has(row.id)).length;
     const identityCount=details+all.filter(row=>identityIds.has(row.id)).length;
     return {module,eligible:all.length,details,identities:identityCount,
@@ -51,7 +55,7 @@ export function conversationContext(records,{selected,modules,related=true,inven
 }
 
 export function conversationEntities(modules,intent,selected) {
-  const scoped=[...modules].flatMap(module=>aiImportModules[module]??[]);
+  const scoped=[...new Set([...modules].flatMap(module=>aiImportModules[module]??[]))];
   if(intent!=='update')return scoped;
   return [...new Set(selected.map(row=>row.entity).filter(entity=>scoped.includes(entity)))];
 }
@@ -83,6 +87,7 @@ export function conversationInstructions({modules,intent,mode,context,rateContex
   const relationshipTargets={
     trip_id:'trip',budget_item_id:'budget_item or trip_budget_item',
     rule_id:'fixed_bill_rule',account_id:'account',from_account_id:'account',to_account_id:'account',
+    cash_account_id:'EUR cash account',bank_account_id:'EUR bank account',fee_expense_id:'existing matching HKD Special Expense',
     balance_id:'balance',included_in_general_id:'same-week General expense with matching currency, account and fixed-bill type',
   };
   const linkRules=Object.entries(relationshipTargets).filter(([key])=>relationshipFields.has(key))
@@ -117,6 +122,7 @@ export function conversationInstructions({modules,intent,mode,context,rateContex
     entities.some(entity=>costTypes.has(entity))?'Assign the financial category by type (insurance and general administration: OTHERS). Avoid counting both a lump sum and its breakdown. A Trip cost links by trip_id.':'',
     entities.includes('itinerary_stage')?'Each stage links to its Trip and has a unique active sequence. Link budget_item_id only to a cost of the same Trip. Use verified exact place names and countries, paired coordinates and sourced route geometry; omit unverified coordinates and geometry. Exact times need a location and IANA zone. Keep approximate duration separate and use local dates when exact times are unknown. Preserve planning and verified booking status independently. A stage does not create a payment.':'',
     entities.some(entity=>actuals.has(entity))?'Use actual dates for linked payments; never fabricate receipts. Linked Budget payments and their refunds default to BUDGET_ONLY. Use TRACKED only when explicitly confirmed and counted once. Preserve weekly_balance_effect on UPDATE unless instructed. Unlinked General weekly expenses and income totals use their Hong Kong week-ending Sunday.':'',
+    modules.has('fx')&&entities.some(entity=>aiImportModules.fx.includes(entity))?aiFxRules:'',
     entities.includes('fx_quote')?'Use positive HKD per unit, actual observation date and reliable source. Check existing quotes before adding; conflicting quotes require review.':'',
     money&&!entities.includes('fx_quote')?'If an exchange-rate record is required, ask for the relevant Finance schema or have the rate added in Workie.':'',
     full?'Discuss options before proposing changes. Distinguish approvals, tentative plans, verified bookings and settlements. Use unknown for unsupplied information rather than zero. Where supported, label estimates as ESTIMATE.':'',

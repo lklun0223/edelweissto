@@ -33,13 +33,13 @@ export function duration(minutes) {
   return [hours ? hours + 'h' : '', rest || !hours ? rest + 'm' : ''].filter(Boolean).join(' ');
 }
 const timeFormats = new Map();
-export function localTime(moment, place, withZone = false) {
+export function localTime(moment, place, withZone = false, locale = 'en-GB') {
   const zone=places[place]?.zone;
   if(!Number.isFinite(moment)||Math.abs(moment)>8.64e15||!zone)return 'Time unknown';
-  const key=zone+withZone;
+  const key=[locale,zone,withZone].join('|');
   if(!timeFormats.has(key)){
     try{
-      timeFormats.set(key,new Intl.DateTimeFormat('en-GB',{
+      timeFormats.set(key,new Intl.DateTimeFormat(locale,{
         timeZone:zone,day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit',hourCycle:'h23',
         ...(withZone?{timeZoneName:'shortOffset'}:{}),
       }));

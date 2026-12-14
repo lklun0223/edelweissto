@@ -1,7 +1,7 @@
 import {validateItinerary} from './itinerary.mjs';
 import {cachedReference,validReference} from './reference-cache.mjs';
 import {allocateWaterfall,expectedCoverage} from './coverage.mjs';
-import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,importRegistry,TransferValidationError,aiAddIds,resolveProposalLinks} from './wtp.mjs';
+import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,importRegistry,TransferValidationError,aiAddIds,resolveProposalLinks,fxAccountIds} from './wtp.mjs';
 import {calendarDay,lessonInterval,weekOf} from './lesson-time.mjs';
 import {migrateWorkDetails} from './legacy-work.mjs';
 import {validateJourney} from './exchange-progress.mjs';
@@ -23,7 +23,10 @@ function sum(values) {
   }
   return total;
 }
-export const fingerprint = row => JSON.stringify([row.entity,row.data]);
+export function fingerprint(row) {
+  const {payment_method,...financialData}=row.data;
+  return JSON.stringify([row.entity,financialData]);
+}
 export function emptyLedger() {
   return {version:2,revision:0,records:[],batches:[],audit:[],checkpoints:[],attachments:{},
     settings:{scenario:'Base',currency:'HKD'},legacy:null};
@@ -463,7 +466,7 @@ function plannedNative(data) {
 function accountMovements(ledger,id,asOf) {
   const details=includedExpenseDetails(ledger,asOf);
   return ledger.records.filter(row=>row.data.date<=asOf&&!row.data.voided&&
-    (row.entity==='account_transfer'&&(row.data.from_account_id===id||row.data.to_account_id===id) ||
+    (['account_transfer','fx_exchange'].includes(row.entity)&&(row.data.from_account_id===id||row.data.to_account_id===id) ||
       cashDirection(row)!==0&&row.data.account_id===id&&!details.has(row.id)));
 }
 export function accountBalances(ledger,asOf=today()) {
@@ -480,6 +483,10 @@ export function accountBalances(ledger,asOf=today()) {
         continue;
       }
       if(!base || row.data.date<=base.data.as_of) {known=false;continue;}
+      if(row.entity==='fx_exchange'){
+        values.push(row.data.to_account_id===account.id?cents(row.data.eur_received):-(cents(row.data.hkd_paid)-(row.data.fee_expense_id?cents(row.data.fee_hkd)??0:0)));
+        continue;
+      }
       const sign=row.entity==='account_transfer'?(row.data.to_account_id===account.id?1:-1):cashDirection(row);
       const value=paymentValue(ledger,row,account.data.currency);
       values.push(value===null?null:value*sign);
@@ -611,9 +618,10 @@ export function validateRelations(ledger, operations=new Map()) {
   if(records.size!==ledger.records.length) throw Error('Duplicate record identity.');
   const links={trip_id:['trip'],student_id:['student'],budget_item_id:['budget_item','trip_budget_item'],
     rule_id:['fixed_bill_rule'],account_id:['account'],from_account_id:['account'],to_account_id:['account'],
-    balance_id:['balance'],series_id:['lesson_series'],owner_id:Object.keys(schema)};
+    cash_account_id:['account'],bank_account_id:['account'],fee_expense_id:['expense'],balance_id:['balance'],series_id:['lesson_series'],owner_id:Object.keys(schema)};
   const payments=new Map(), refunds=new Map(), draws=new Map(),repayments=new Map(),loanChanges=new Map(),workReceipts=new Map();
-  const slots=[], weeklyAggregates=new Map();
+  const slots=[], weeklyAggregates=new Map(),fxMonths=new Map(),fxFees=new Map();
+  let fxPlan;
   for(const row of ledger.records) {
     if(!Object.hasOwn(schema,row.entity) || typeof row.id!=='string' || !Number.isSafeInteger(row.revision) || row.revision<1) {
       throw Error('Invalid record identity or type.');
@@ -658,6 +666,38 @@ export function validateRelations(ledger, operations=new Map()) {
     for(const [key,entities] of Object.entries(links)) {
       const id=row.data[key];
       if(id && !entities.includes(records.get(id)?.entity)) reject(row.data.description+' has an invalid '+key,key,row.id,id);
+    }
+    if(row.entity==='fx_plan'){
+      if(fxPlan)reject('Only one FX allocation plan can be saved.','description',row.id,fxPlan);
+      fxPlan=row.id;
+      const {cash_account_id:cash,bank_account_id:bank,from_account_id:from}=row.data;
+      if(cash&&(records.get(cash).data.currency!=='EUR'||records.get(cash).data.kind!=='CASH'))
+        reject('Choose a EUR cash account.','cash_account_id',row.id,cash);
+      if(bank&&(records.get(bank).data.currency!=='EUR'||records.get(bank).data.kind!=='BANK'))
+        reject('Choose a EUR bank account.','bank_account_id',row.id,bank);
+      if(from&&records.get(from).data.currency!=='HKD')reject('Choose an HKD funding account.','from_account_id',row.id,from);
+    }
+    if(row.entity==='fx_projection'){
+      const month=row.data.period;
+      if(fxMonths.has(month))reject('Edit the existing plan for this month.','period',row.id,fxMonths.get(month));
+      fxMonths.set(month,row.id);
+    }
+    if(row.entity==='fx_exchange'){
+      const {from_account_id:from,to_account_id:to,hkd_paid:hkd,eur_received:eur}=row.data;
+      if(records.get(from)?.data.currency!=='HKD')reject('Choose the HKD account that paid for this exchange.','from_account_id',row.id,from);
+      if(records.get(to)?.data.currency!=='EUR')reject('Choose the EUR account that received this exchange.','to_account_id',row.id,to);
+      if(cents(hkd)<=0)reject('Enter the HKD amount actually paid.','hkd_paid',row.id);
+      if(cents(eur)<=0)reject('Enter the EUR amount actually received.','eur_received',row.id);
+      const fee=cents(row.data.fee_hkd)??0,feeId=row.data.fee_expense_id;
+      if(fee>=cents(hkd))reject('Fees must be lower than the total paid.','fee_hkd',row.id);
+      if(feeId){
+        const expense=records.get(feeId),data=expense.data;
+        if(fxFees.has(feeId))reject('This fee expense is already linked to another exchange.','fee_expense_id',row.id,fxFees.get(feeId));
+        if(fee<=0||data.voided||data.currency!=='HKD'||data.account_id!==from||data.date!==row.data.date||
+          cents(data.amount)!==fee||data.included_in_general_id||data.type!=='SPECIAL')
+          reject('Choose a Special Expense for the same HKD fee, funding account and date.','fee_expense_id',row.id,feeId);
+        fxFees.set(feeId,row.id);
+      }
     }
     if(row.data.currency==='HKD'&&row.data.settlement_hkd!=null)
       reject('HKD payments already record the settled HKD amount. Clear the separate settlement amount.','settlement_hkd',row.id);
@@ -882,6 +922,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
     }
   }
   const next=clone(ledger);
+  const fxAccounts=fxAccountIds([...proposedRecords.values()]);
   diff.forEach((change,index)=>{
     const original=change.op==='ADD'?-1:next.records.findIndex(row=>row.id===change.record_id);
     if(change.entity==='expense'&&next.settings.legacy_expense_classes&&
@@ -897,9 +938,11 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
           change.after.completed_on||row.data.currency!==change.after.currency);
       const budgetBaseline=preservePlan?Object.fromEntries(['amount','currency','frequency','start_date','end_date','share','participants']
         .filter(key=>Object.hasOwn(row.data,key)).map(key=>[key,clone(row.data[key])])):row.budgetBaseline;
+      const sameFxSnapshot=aiImport&&row.entity==='balance'&&row.data.scope==='ACCOUNT'&&fxAccounts.has(row.data.account_id)&&
+        ['scope','account_id','currency','as_of'].every(key=>row.data[key]===change.after[key]);
       next.records[original]={...row,revision:row.revision+1,
         origin:row.origin?{...row.origin,edited:true}:null,
-        data:change.after,...(budgetBaseline?{budgetBaseline}:{}),...(change.entity==='balance'?{reconciliation:[]}:{} )};
+        data:change.after,...(budgetBaseline?{budgetBaseline}:{}),...(change.entity==='balance'&&!sameFxSnapshot?{reconciliation:[]}:{} )};
     }
   });
   const existingIds=new Set(next.records.map(row=>row.id));
@@ -908,8 +951,28 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   if(!aiImport)validateRelations(next,operations);
   if(aiImport) {
     const byId=new Map(next.records.map(row=>[row.id,row]));
+    function duplicateKey(entity,data){
+      if(!data)return null;
+      if(entity==='balance'&&data.scope==='ACCOUNT'&&fxAccounts.has(data.account_id))return JSON.stringify([entity,data.account_id,data.as_of]);
+      if(entity==='fx_exchange')return JSON.stringify([entity,...['date','from_account_id','to_account_id','hkd_paid','eur_received','fee_hkd','provider','note']
+        .map(key=>data[key]??null)]);
+      return null;
+    }
+    const keys=new Map();
+    for(const row of next.records){
+      const key=duplicateKey(row.entity,row.data);
+      if(key)keys.set(key,(keys.get(key)??0)+1);
+    }
     for(const [index,change] of diff.entries()) {
       const {trip_id,budget_item_id}=change.after;
+      const key=duplicateKey(change.entity,change.after);
+      if(key&&key!==duplicateKey(change.entity,change.before)&&keys.get(key)>1){
+        const field=change.entity==='balance'?'as_of':'date';
+        throw new TransferValidationError('$.operations['+index+'].'+(change.op==='ADD'?'data.':'changes.')+field,
+          change.entity==='balance'?'A snapshot already exists for this account and date. Update its existing record ID and revision.':
+            'An identical FX transaction already exists. Verify the transaction and update its existing record if needed.',
+          {entity:change.entity,recordId:change.record_id,label:change.after.description,value:change.after[field]});
+      }
       const fields=batch.operations[index].data??batch.operations[index].changes;
       for(const field of aiImportRegistry[change.entity].references.filter(key=>Object.hasOwn(fields,key))) {
         const values=Array.isArray(change.after[field])?change.after[field]:[change.after[field]];
@@ -943,7 +1006,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   const normalized=value=>String(value??'').normalize('NFKC').trim().toLocaleLowerCase().replace(/\s+/g,' ');
   for(const change of diff.filter(change=>change.op==='ADD')) {
     if(change.entity==='document') warnings.push('Attach the local file for '+change.after.description+' after importing its metadata.');
-    if(duplicateCandidates.some(row=>row.entity===change.entity&&(
+    if(!['fx_plan','fx_projection','fx_exchange'].includes(change.entity)&&duplicateCandidates.some(row=>row.entity===change.entity&&(
       normalized(row.data.description)===normalized(change.after.description)&&row.data.amount===change.after.amount&&row.data.currency===change.after.currency&&row.data.date===change.after.date||
       change.entity==='trip'&&normalized(row.data.destination)&&normalized(row.data.destination)===normalized(change.after.destination)&&row.data.start_date===change.after.start_date&&row.data.end_date===change.after.end_date))) warnings.push('Possible duplicate '+change.after.description);
     duplicateCandidates.push({entity:change.entity,data:change.after});
