@@ -1,3 +1,4 @@
+import {conversationContext,conversationInstructions,planningModules} from './ai-context.mjs';
 import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
   aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiRecordModule,fxAccountIds} from './wtp.mjs';
 
@@ -47,24 +48,13 @@ function sampleBatch(entities,batch_id) {
   return {protocol:'workie-transfer',version:1,batch_id,operations:[...operations.values()]};
 }
 export function transferExample(scope='all',batchId=crypto.randomUUID()) {
-  return JSON.stringify(sampleBatch(scope==='fx'?['fx_projection']:scopeEntities(scope),batchId),null,2);
+  const scopes=Array.isArray(scope)?scope:[scope];
+  const entities=scopes.flatMap(key=>key==='fx'?['fx_projection']:scopeEntities(key));
+  return JSON.stringify(sampleBatch(entities,batchId),null,2);
 }
 
 export const importIntents=Object.freeze({add:'Add new records',update:'Update existing records',both:'Add and update records'});
-const privateContextFields=new Set(['contact','address','location']);
-export function importContext(rows,inventory=rows) {
-  const excluded=new Set(inventory.filter(row=>!Object.hasOwn(aiImportRegistry,row.entity)).map(row=>row.id));
-  return rows.filter(row=>Object.hasOwn(aiImportRegistry,row.entity)).map(row=>{
-    const {fields,references}=aiImportRegistry[row.entity];
-    const linkedToTutoring=excluded.has(row.data.owner_id)||row.data.source_id||row.data.student_id||
-      row.data.work_income_id||row.data.included_work_ids?.length;
-    const data=Object.fromEntries(Object.entries(row.data).filter(([key,value])=>
-      Object.hasOwn(fields,key)&&!privateContextFields.has(key)&&!(linkedToTutoring&&['note','file_name'].includes(key))&&
-      !(references.includes(key)&&excluded.has(value))));
-    if(linkedToTutoring)data.description='Record with private Work context';
-    return {entity:row.entity,record_id:row.id,expected_revision:row.revision,data};
-  });
-}
+export {importContext} from './ai-context.mjs';
 
 export function inventoryCoverage(eligible,context,complete) {
   const accounts=fxAccountIds(eligible);
@@ -79,6 +69,15 @@ export function inventoryCoverage(eligible,context,complete) {
 }
 
 export function importInstructions(scope='all',{tripId=null,intent=null,context=[],coverage=null,rateContext=[]}={}) {
+  // Older callers supply serialized records. Apply the same scope boundary
+  // before generating any instructions, including coverage and linked records.
+  if(Object.hasOwn(planningModules,scope)){
+    const modules=new Set([scope]);
+    const records=context.map(row=>({id:row.record_id,revision:row.expected_revision,entity:row.entity,data:row.data}));
+    const scoped=conversationContext(records,{modules,selected:new Set(records.map(row=>row.id))});
+    scoped.coverage=coverage?.filter(item=>item.module===scope)??[{module:scope,coverage:'selected or partial context'}];
+    return conversationInstructions({modules,intent:intent??'both',mode:'new',context:scoped});
+  }
   const entities=scopeEntities(scope),batchId=crypto.randomUUID();
   const example=sampleBatch(entities,batchId);
   const described=[...new Set(example.operations.map(operation=>operation.entity))];

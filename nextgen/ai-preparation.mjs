@@ -4,7 +4,7 @@ import {rateRequirements} from './rates.mjs';
 import {createFXService} from './automatic-fx.mjs';
 // Resolve only validated currency/date dependencies. This provisional ledger is
 // disposable; opening a review never writes financial records or batch history.
-export async function prepareAIWithRates(ledger,text,{service,scope,modules=scope==='fx'?new Set(['fx']):null,intent='both',selection}={}){
+export async function prepareAIWithRates(ledger,text,{service,scope,modules=scope&&scope!=='all'?new Set([scope==='subsidy'?'finance':scope]):null,intent='both',selection}={}){
   const batch=parseWtp(text,{asOf:today(),ai:true});
   if(ledger.batches.some(row=>row.id===batch.batch_id))return prepareAIImport(ledger,text);
   const identity=new Map(ledger.records.map(row=>[row.id,row]));

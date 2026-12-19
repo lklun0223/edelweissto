@@ -1,5 +1,20 @@
 import {aiImportModules,aiImportRegistry,aiBatchRules,aiUpdateRules,aiSequenceRules,aiTimeRules,refundableRules,aiFxRules,fxAccountIds,aiRecordModule} from './wtp.mjs';
-import {importContext} from './wtp-prompt.mjs';
+
+const privateContextFields=new Set(['contact','address','location']);
+export function importContext(rows,inventory=rows) {
+  const excluded=new Set(inventory.filter(row=>!Object.hasOwn(aiImportRegistry,row.entity)).map(row=>row.id));
+  return rows.filter(row=>Object.hasOwn(aiImportRegistry,row.entity)).map(row=>{
+    const {fields,references}=aiImportRegistry[row.entity];
+    const linkedToTutoring=excluded.has(row.data.owner_id)||row.data.source_id||row.data.student_id||
+      row.data.work_income_id||row.data.included_work_ids?.length;
+    const data=Object.fromEntries(Object.entries(row.data).filter(([key,value])=>
+      Object.hasOwn(fields,key)&&!privateContextFields.has(key)&&!(linkedToTutoring&&['note','file_name'].includes(key))&&
+      !(references.includes(key)&&excluded.has(value))));
+    if(linkedToTutoring)data.description='Record with private Work context';
+    return {entity:row.entity,record_id:row.id,expected_revision:row.revision,data};
+  });
+}
+
 
 export const planningModules={budget:'Budget',trips:'Trips and itinerary',finance:'Finance',fx:'FX Management'};
 const links=row=>aiImportRegistry[row.entity].references.flatMap(key=>row.data[key]??[]);
@@ -51,7 +66,7 @@ export function conversationContext(records,{selected,modules,related=false,inve
     }));
   const identityIds=new Set(identities.map(row=>row.record_id));
   const coverage=[...modules].map(module=>{
-    const all=eligible.filter(row=>moduleOf(row)===module);
+    const all=scoped.filter(row=>moduleOf(row)===module);
     const details=all.filter(row=>detailedIds.has(row.id)).length;
     const identityCount=details+all.filter(row=>identityIds.has(row.id)).length;
     return {module,eligible:all.length,details,identities:identityCount,
@@ -107,7 +122,7 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     'Workie batch headers (add confirmed operations before exporting)\n'+json({protocol:'workie-transfer',version:1,batch_id:batchId}),
     'Planning scope: '+[...modules].map(module=>planningModules[module]).join(', ')+'.',
     'Only propose changes within this scope. Ignore earlier exports and selections. The Workie state below is current for this export. Ask only for specific missing records, revisions, links or field definitions. Never invent them.',
-    'After confirmation and the command “Export Workie Changes”, follow this importer contract.',
+    'After confirmation and the command “Export Workie Changes”, return exactly one JSON object without Markdown or commentary. Use this batch ID once.',
     'Allowed operations: '+(intent==='both'?'ADD and UPDATE':intent.toUpperCase())+'.',
     aiBatchRules,
     aiSequenceRules,
@@ -126,7 +141,7 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
         key+(rule.optional?'?':'')+(references.includes(key)?'*':'')+' '+ruleText(rule)).join('; ');
     }).join('\n'),
     [...types].map(type=>typeRules[type]).filter(Boolean).join('\n'),
-    money&&!modules.has('fx')?'Keep plans, estimates and actual payments separate. Do not convert original amounts, invent rates, or use a reference quote for settlement_hkd. The latter is only a verified HKD settlement. Preserve linked payments on edits unless the owner confirms otherwise.':'',
+    money&&!(modules.size===1&&modules.has('fx'))?'Keep plans, estimates and actual payments separate. Do not convert original amounts, invent rates, or use a reference quote for settlement_hkd. The latter is only a verified HKD settlement. Preserve linked payments on edits unless the owner confirms otherwise.':'',
     entities.some(entity=>costTypes.has(entity))?refundableRules:null,
     entities.some(entity=>costTypes.has(entity))?'Housing display order: use display_order only on HOUSING costs. Lower positive integers appear first, null restores default order. To reorder existing items, UPDATE only display_order using explicitly selected IDs and revisions. Never change amounts or add replacement records.':'',
     entities.some(entity=>costTypes.has(entity))?'Assign the financial category by type (insurance and general administration: OTHERS). Avoid counting both a lump sum and its breakdown. A Trip cost links by trip_id.':'',
@@ -134,7 +149,7 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     entities.some(entity=>actuals.has(entity)&&entity!=='balance')?'Use actual dates for linked payments; never fabricate receipts. Linked Budget payments and their refunds default to BUDGET_ONLY. Use TRACKED only when explicitly confirmed and counted once. Preserve weekly_balance_effect on UPDATE unless instructed. Unlinked General weekly expenses and income totals use their Hong Kong week-ending Sunday.':'',
     modules.has('fx')&&entities.some(entity=>aiImportModules.fx.includes(entity))?aiFxRules:'',
     entities.includes('fx_quote')?'Use positive HKD per unit, actual observation date and reliable source. Check existing quotes before adding; conflicting quotes require review.':'',
-    money&&!modules.has('fx')&&!entities.includes('fx_quote')?'If an exchange-rate record is required, ask for the relevant Finance schema or have the rate added in Workie.':'',
+    money&&modules.has('finance')&&!entities.includes('fx_quote')?'If an exchange-rate record is required, ask for the relevant Finance schema or have the rate added in Workie.':'',
     full?'Discuss options before proposing changes. Distinguish approvals, tentative plans, verified bookings and settlements. Use unknown for unsupplied information rather than zero. Where supported, label estimates as ESTIMATE.':'',
     full&&entities.includes('itinerary_stage')?'For a journey, check relevant connected Gmail booking confirmations or amendments if available. Confirm dates, locations and timing from the latest source. Workie plots known coordinates and resolves missing place coordinates when identifiable.':'',
     'Explicitly selected records'+(intent==='add'?' (linking context only)':'')+'\n'+json(targets),

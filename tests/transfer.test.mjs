@@ -72,3 +72,16 @@ test('Housing uses stable display order without changing IDs, amounts, or baseli
   await assert.rejects(prepareAIImport(next,batch(update(a,{display_order:1.5}))),/outside supported/);
   await assert.rejects(prepareAIImport(saved,batch(update(a,{display_order:2}))),/record changed/);
 });
+
+import {importContext,importInstructions,transferExample} from '../nextgen/wtp-prompt.mjs';
+test('legacy prompt and examples keep module boundaries',()=>{
+  const context=importContext(records);
+  const fxText=importInstructions('fx',{intent:'both',context});
+  assert.doesNotMatch(fxText,/budget_item:|ExpenseTitle|TripTitle|QuoteTitle|AccountTitleDescription/);
+  assert.match(fxText,/PlanTitle/);
+  const budgetText=importInstructions('budget',{intent:'both',context});
+  assert.match(budgetText,/BudgetTitle/);
+  assert.doesNotMatch(budgetText,/fx_plan:|PlanTitle|ExpenseTitle|TripTitle|QuoteTitle/);
+  const example=JSON.parse(transferExample(['fx','budget']));
+  assert.deepEqual(example.operations.map(op=>op.entity),['fx_projection','budget_item']);
+});

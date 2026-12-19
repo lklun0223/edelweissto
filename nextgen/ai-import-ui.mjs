@@ -338,7 +338,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       diagnostic,remedies,feedback,
       itineraryReviewSample?action('Review itinerary sample',()=>itineraryReviewSample({h,button,amount,setStage,back:()=>paste(),close})):null,
       h('details',{class:'ng-ai-example-disclosure'},h('summary',{},tr('Valid JSON example')),
-        h('pre',{class:'ng-ai-example'},transferExample(scopes.size===1?[...scopes][0]:'all'))));
+        h('pre',{class:'ng-ai-example'},transferExample([...scopes]))));
     const recopy=action('Copy Instructions again',event=>{
       const snapshot=generated;
       if(snapshot)void copyInstructions(snapshot,event.currentTarget,
@@ -356,8 +356,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const {errors,repair}=describeAIImportFailure(error,draft);
     const messages=errors.map(message=>h('p',{},message));
     if(host.lang==='zh-Hant'){
+      const reason=tr(error.expected);
       const fields=[...new Set(errors.flatMap(message=>message.match(/\$\.[\w.[\]]+/g)??[]))];
-      diagnostic.replaceChildren(caption('Review the marked fields, then check the proposal again.'),
+      diagnostic.replaceChildren(caption(reason&&reason!==error.expected?reason:'Review the marked fields, then check the proposal again.'),
         ...(fields.length?[h('p',{},fields.join(' · '))]:[]),
         h('details',{},h('summary',{},tr('Validation details')),h('div',{lang:'en'},...messages)));
     }else diagnostic.replaceChildren(...messages);
@@ -615,10 +616,11 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     finally{delete host.dataset.applying;saving=false;}
     draft='';writeDraft('');plan=null;
     const totals=counts(prepared.diff);
+    const accounts=fxAccountIds(prepared.next.records);
     const receipt=h('section',{class:'ng-ai-receipt'},heading('Import complete','Saved on this device. Check Sync and handoff for cloud status.'),
       overviewCounts(totals),h('h4',{},tr('View imported records')),
       h('ul',{class:'ng-ai-affected'},...prepared.diff.map(change=>h('li',{},action(change.after.description,
-        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(aiRecordModule({entity:change.entity,data:change.after},fxAccountIds(prepared.next.records))))))));
+        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(aiRecordModule({entity:change.entity,data:change.after},accounts)))))));
     setStage('done',receipt,footerGroups([],[action('Done',()=>void close(),'primary')]));
     onDone(current.revision);
   }
