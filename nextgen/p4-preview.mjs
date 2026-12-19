@@ -1,5 +1,5 @@
 import {translate} from './i18n.mjs';
-import {persistedItinerary,mappedStages} from './itinerary.mjs';
+import {persistedItinerary,mappedStages,stageHasMap} from './itinerary.mjs';
 import {itineraryLocations,needsLocationLookup,locationKey,locationResult,resolveLocation,chooseLocation} from './locations.mjs';
 import {displayMoney,displayPayment,displayMode} from './currency-display.mjs';
 import {itineraryForm,readItineraryForm} from './itinerary-editor.mjs';
@@ -481,7 +481,7 @@ function tripFinances(ledger,model,record,current){
       (entry?'<small>'+moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left</small><small>Paid · '+paidText(ledger,entry)+'</small>':
         '<small>Excluded from funding</small>')+'</div><div class="p4-cost-actions">'+
       (entry?button('Payment','trip-payment','Payment','','aria-label="Record payment for '+esc(item.data.description)+'" '+id):'')+
-      recordOptions('Cost actions',button('Edit cost','edit-cost','Pencil','',id)+button('Delete cost','delete-cost','','p4-danger',id))+'</div>'+refundableDetails(entry,ledger,{compact:true})+'</div>';
+      recordOptions('Cost actions',button('Edit cost','edit-cost','Pencil','',id)+button('Delete cost','delete-cost','','p4-danger',id),true)+'</div>'+refundableDetails(entry,ledger,{compact:true})+'</div>';
   }});
   return '<section class="p4-trip-costs"><header><h3>'+esc(translate('Trip finances',ledger.settings.language))+'</h3><dl><div><dt>Estimated total</dt><dd>'+fmt(value.total)+
     '</dd></div><div><dt>Paid so far</dt><dd>'+fmt(value.paid)+'</dd></div><div><dt>Still to pay</dt><dd>'+fmt(value.outstanding)+
@@ -683,7 +683,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       (itinerary?'<section class="p4-geography" aria-label="'+t('Geographical timeline')+'"><div class="p4-map" aria-label="'+t('Travel route')+'">'+
         '<span class="p4-map-label">'+esc(record.data.destination||record.data.description)+'</span>'+
         '<div class="p4-route-controls" hidden>'+button(t('Replay route'),'replay','Play')+
-        button(t('Skip'),'skip','','','disabled')+'</div></div><p class="p4-map-caption"><span>'+t('Schematic connections · supplied route geometry only where verified')+'</span>'+
+        button(t('Skip'),'skip','','','disabled')+'</div></div><p class="p4-map-caption"><span>'+t('Lines show saved routes only.')+'</span>'+
         '<span class="p4-map-sources"><a aria-label="Natural Earth mapping sources" href="./nextgen/p4-map/sources.html" target="_blank" rel="noopener">Natural Earth</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · Photon</a></span></p><div class="p4-location-resolution"></div>'+
         '<div class="p4-timeline-slot"></div></section><div class="p4-trip-stages"><section class="p4-stage" aria-label="'+t('Selected stage')+'"></section>'+
         '<section class="p4-itinerary" aria-label="'+t('Stage-by-stage itinerary')+'"></section></div>':
@@ -711,7 +711,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       [['departure',row.from],['arrival',row.to]].filter(([prefix,key])=>
         !row.data[prefix+'_location']&&!Number.isFinite(places[key]?.lat)).map(([prefix])=>({row,prefix})));
     const pending=items.filter(item=>needsLocationLookup(item));
-    frame.querySelector('.p4-route-controls').hidden=!mapped.some(row=>row.mode!=='stay');
+    frame.querySelector('.p4-route-controls').hidden=!mapped.some(row=>row.mode!=='stay'&&row.geometry?.length);
     if(geometry!==mapGeometry){
       mapGeometry=geometry;
       const focused=frame.contains(document.activeElement);
@@ -747,32 +747,40 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       const result=locationResult(item.name,item.country),key=locationKey(item.name,item.country),draft=drafts.get(key);
       const present=result?.selected;
       const finding=needsLocationLookup(item);
-      if(finding&&!draft?.open)continue;
+
       const choices=result?.candidates??[];
-      const label=present?'Change match':result?.failed?'Retry search':'Choose location';
+      const label=finding?'Finding locations…':present?'Change match':result?.failed?'Retry search':'Choose location';
       const value=draft?.query??item.name+(item.country&&!item.name.toLowerCase().endsWith(item.country.toLowerCase())?', '+item.country:'');
       const selection=choices.some(row=>locationCandidateKey(row)===draft?.choice)?draft.choice:'';
       const html='<details data-location-key="'+esc(key)+'"'+(draft?.open?' open':'')+'><summary>'+esc(item.name)+' · '+t(label)+'</summary>'+
         '<div class="p4-location-controls">'+(present?'<small>'+esc(present.label)+'</small>':'')+
         '<label>'+t('Place and country')+'<input aria-label="'+t('Place and country')+'" value="'+esc(value)+'"></label>'+
-        button(t('Search locations'),'find-location','','','data-location-key="'+esc(key)+'"')+
+        button(t('Search locations'),'find-location','','',(finding?'disabled ':'')+'data-location-key="'+esc(key)+'"')+
         (choices.length?'<label>'+t('Matching places')+'<select aria-label="'+t('Matching places')+'"><option value="">'+t('Select a place')+'</option>'+
           choices.map(row=>{
             const id=locationCandidateKey(row);
             return '<option value="'+esc(id)+'"'+(selection===id?' selected':'')+'>'+esc(row.label)+(locationTypeLabels[row.kind]?' · '+t(locationTypeLabels[row.kind]):'')+'</option>';
           }).join('')+'</select></label>'+button(t('Use location'),'choose-location','','',
-            'data-location-key="'+esc(key)+'"'+(selection?'':' disabled')):present?'':'<small>'+t('No verified match. Try an exact name and country.')+'</small>')+'</div></details>';
+            'data-location-key="'+esc(key)+'"'+(selection?'':' disabled')):present||finding?'':'<small>'+t('No verified match. Try an exact name and country.')+'</small>')+'</div></details>';
       (present?resolved:unresolved).push(html);
     }
     for(const {row,prefix} of missing)unresolved.push('<div class="p4-location-missing"><span>'+esc(stageName(row))+'</span>'+
       button(t(prefix==='departure'?'Add departure location':'Add arrival location'),'add-stage-location','Plus','',
         'data-missing-stage="'+esc(row.id)+'"')+'</div>');
-    panel.hidden=!items.length&&!missing.length;
+    const stagesOpen=panel.querySelector('.p4-map-check')?.open;
+    const checks=itinerary.stages.filter(row=>!row.cancelled).map(row=>{
+      const status=!stageHasMap(row)?'Location unresolved':row.mode==='stay'?'Known location':
+        row.geometry?.length?'Saved route':'Locations only · no route geometry';
+      return '<div class="p4-location-missing"><span>'+esc(stageName(row))+' · '+t(status)+'</span>'+
+        button(t('Edit locations'),'add-stage-location','Pencil','','data-missing-stage="'+esc(row.id)+'"')+'</div>';
+    });
+    panel.hidden=!checks.length;
     panel.innerHTML=(pending.length&&mapped.length?'<small role="status">'+t('Finding locations…')+'</small>':'')+
       (unresolved.length?'<details class="p4-unresolved-locations"'+(unresolvedOpen?' open':'')+'><summary>'+
         t('Review locations')+' <span>'+unresolved.length+'</span></summary>'+unresolved.join('')+'</details>':'')+
       (resolved.length?'<details class="p4-resolved-locations"'+(expanded?' open':'')+'><summary>'+t('Adjust resolved locations')+'</summary>'+
-        resolved.join('')+'</details>':'');
+        resolved.join('')+'</details>':'')+
+      (checks.length?'<details class="p4-map-check"'+(stagesOpen?' open':'')+'><summary>'+t('Locations by stage')+'</summary>'+checks.join('')+'</details>':'');
     for(const node of panel.querySelectorAll('details[data-location-key]')){
       const tag=drafts.get(node.dataset.locationKey)?.focused;
       if(tag&&['summary','input','select','button'].includes(tag))node.querySelector(tag)?.focus({preventScroll:true});
@@ -825,7 +833,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     });
   }
   let stageDraft=null;
-  function editStage(adding=false){
+  function editStage(adding=false,locations=false){
     if(!decide())return;
     const trip=get(),itinerary=persistedItinerary(ledger,trip);
     const selected=itinerary?.stages.find(row=>row.id===stageSelection[trip.id]);
@@ -833,7 +841,9 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const data=source?.data??{trip_id:trip.id,sequence:Math.max(-1,...(itinerary?.stages.map(row=>row.data.sequence)??[]))+1,mode:'unknown',timing:'UNKNOWN',booking_status:'UNVERIFIED',planning_status:'PROPOSED'};
     stageDraft=source;stageEditing=true;current.opened=true;outer.dataset.open='true';outer.setAttribute('data-stage-editing','');
     const target=detail.querySelector('.p4-stage');
-    morph(target,()=>{target.innerHTML=itineraryForm(data,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===trip.id),!source,language);},()=>target.querySelector('[name=description]'));
+    morph(target,()=>{target.innerHTML=itineraryForm(data,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===trip.id),!source,language);
+      if(locations)target.querySelector('details').open=true;
+    },()=>target.querySelector(locations?'[name=departure_location]':'[name=description]'));
   }
   function selectRecord(id){
     if(!decide())return;
@@ -932,7 +942,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     }
     if(action==='add-stage-location'&&decide()){
       const record=get();
-      if(record){stageSelection[record.id]=control.dataset.missingStage;editStage();}
+      if(record){stageSelection[record.id]=control.dataset.missingStage;editStage(false,true);}
       return;
     }
     if(action==='find-location'||action==='choose-location'){

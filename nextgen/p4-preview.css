@@ -550,3 +550,29 @@
  .p4-timeline>header{flex-wrap:wrap;}
  .p4-timeline>header dl{flex-wrap:wrap;}
 }
+
+/* The document owns vertical scrolling, including long itineraries. */
+.p4-trip-stages,.p4-trip-costs,.p4-detail{min-inline-size:0;}
+.p4-location-resolution .p4-map-check[open]{flex-basis:100%;}
+.p4-location-missing{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.3rem;padding-block:.35rem;border-bottom:1px solid var(--p4-line);font-size:.82rem;}
+.p4-location-missing span,.p4-location-resolution summary,.p4-stage,.p4-cost-row{overflow-wrap:anywhere;}
+.p4-cost-row>.p4-cost-actions{display:flex;align-items:center;}
+.p4-trip-costs header{flex-wrap:wrap;}
+@media(min-width:881px){
+ .p4-workspace[data-workspace=trips] .p4-split{grid-template-columns:clamp(17rem,26vw,23rem) minmax(0,1fr);}
+ .p4-workspace:not([data-stage-editing]) .p4-stage{position:sticky;top:var(--p4-follow-start);align-self:start;}
+ .p4-itinerary-header{position:sticky;top:var(--p4-follow-start);z-index:2;background:var(--p4-surface);}
+ .p4-itinerary li{scroll-margin-block-start:calc(var(--p4-follow-start) + 3.5rem);}
+}
+@media(max-width:600px),(min-width:881px) and (max-width:1060px){
+ .p4-cost-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}
+ .p4-cost-row>.p4-cost-actions{grid-column:1/-1;}
+ .p4-trip-costs header{display:block;}
+ .p4-trip-costs header dl{margin-top:.6rem!important;grid-template-columns:1fr;}
+ .p4-trip-costs header dl>div{display:flex;justify-content:space-between;gap:.5rem;}
+ .p4-trip-costs dd{white-space:normal;overflow-wrap:anywhere;text-align:end;}
+}
+@media(max-width:390px){
+ .p4-cost-row{grid-template-columns:minmax(0,1fr);}
+ .p4-cost-row>div:nth-child(2){text-align:start;}
+}

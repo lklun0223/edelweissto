@@ -113,7 +113,7 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
   const world=view==='milestone',t=key=>translate(key,language);
   const scene=svg('svg',{class:'cartography',role:'group','aria-label':world?'Hong Kong to Vienna route map':t('Geographic map of trip stages')});
   frame.prepend(scene);
-  const routes=stages.filter(stage=>stage.mode!=='stay');
+  const routes=stages.filter(stage=>stage.mode!=='stay'&&(!stage.persisted||stage.geometry?.length));
   const cities=[...new Set(stages.flatMap(stage=>[stage.from,stage.to]))];
   const placesByPoint=new Map();
   for(const id of cities){
