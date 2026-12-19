@@ -48,13 +48,14 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
   const position=fxPosition(ledger,openingRate),info=position.plan?.data??{};
   const accountName=id=>ledger.records.find(row=>row.id===id)?.data.description;
   const money=(value,currency)=>value===null?
-    h('span',{class:'workie-missing-value','aria-label':tr('Amount missing')},'—'):moneyText(value,currency,{native:true});
+    h('span',{class:'workie-missing-value'},tr('Not set')):moneyText(value,currency,{native:true});
   const group=(entries,className)=>h('dl',{class:className},...entries.map(([label,value,detail])=>
     h('div',{},h('dt',{},tr(label)),h('dd',{},value),detail?h('small',{},detail):null)));
   const periodLabel=month=>compactDate(month+'-01',{month:'long',year:'numeric'});
   const recordButton=(label,row)=>button(tr(label),()=>edit(row.entity,row),'tertiary');
   const rowActions=(label,row)=>h('div',{class:'ng-fx-row-actions'},recordButton(label,row),
-    button(tr('Delete'),()=>remove(row),'danger'));
+    h('details',{'data-action-menu':true},h('summary',{class:'ng-icon-action','aria-label':tr('More actions')+' · '+row.data.description},'…'),
+      h('div',{class:'workie-action-popup',popover:'manual'},button(tr('Delete'),()=>remove(row),'danger'))));
   const progress=position.target>0&&position.applied!==null?
     100*position.applied/position.target:null;
   const progressText=progress===null?null:new Intl.NumberFormat(ledger.settings.language==='zh-Hant'?'zh-HK':'en-HK',{
@@ -66,14 +67,17 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
     editAction(tr('Add balance snapshot')+' · '+tr(label),'Plus','balance',{
       description:accountName(id)??tr(label),scope:'ACCOUNT',account_id:id,currency,as_of:today(),
     })):null;
-  const balances=position.balance.map(row=>row?.asOf?tr('Snapshot')+' · '+compactDate(row.asOf):null);
+  const holding=(label,index,key)=>{
+    const snapshot=position.balance[index],opening=cents(info[key]);
+    return [label,money(snapshot?.cents??opening,'EUR'),labelSnapshot(snapshot)??(opening!==null?tr('Opening balance'):null)];
+  };
   const details=h('div',{class:'ng-fx-detail'});
   const build=host=>{
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-allocation'},
       h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Allocation settings')),
         position.plan?recordButton('Edit allocation',position.plan):
           editAction('Set allocation','Plus','fx_plan',{description:tr('FX allocation settings'),start_date:today()},{kind:'secondary'})),
-      group([
+      position.plan?group([
         ['Plan start',info.start_date?compactDate(info.start_date):'—'],
         ['EUR Cash target',money(cents(info.cash_target),'EUR'),accountName(info.cash_account_id)],
         ['Citi EUR target',money(cents(info.bank_target),'EUR'),accountName(info.bank_account_id)],
@@ -82,19 +86,19 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
         ['Opening EUR Cash',money(cents(info.cash_opening),'EUR')],
         ['Opening Citi EUR',money(cents(info.bank_opening),'EUR')],
         ['EUR exchanged',money(position.converted,'EUR')],
-      ],'ng-fx-summary'),
+      ],'ng-fx-summary'):h('p',{class:'ng-empty'},tr('Set an allocation or use AI Import to start.')),
       h('div',{class:'ng-actions ng-fx-account-actions'},
         editAction('Add EUR Cash account','Plus','account',{description:'EUR Cash',currency:'EUR',kind:'CASH'}),
         editAction('Add Citi EUR account','Plus','account',{description:'Citi EUR',currency:'EUR',kind:'BANK'}),
         editAction('Add HKD account','Plus','account',{description:'HKD Reserved Funds',currency:'HKD',kind:'BANK'})),
-      h('div',{class:'ng-fx-account-actions'},
+      position.plan?h('div',{class:'ng-fx-account-actions'},
         snapshotActions('EUR Cash',info.cash_account_id,'EUR',position.balance[0]),
         snapshotActions('Citi EUR',info.bank_account_id,'EUR',position.balance[1]),
-        snapshotActions('HKD Reserved Funds',info.from_account_id,'HKD',position.reserveSnapshot))));
+        snapshotActions('HKD Reserved Funds',info.from_account_id,'HKD',position.reserveSnapshot)):null));
     const table=(label,headers,rows)=>h('div',{class:'ng-fx-table-wrap',tabindex:'0','aria-label':tr(label)},
       h('table',{class:'ng-fx-table'},h('thead',{},h('tr',{},...headers.map(text=>h('th',{scope:'col'},tr(text))))),
         h('tbody',{},...rows.map(cells=>h('tr',{},...cells.map((cell,i)=>h(i===0?'th':'td',i===0?{scope:'row'}:{},cell)))))));
-    const actual=position.knownOn.length?position.knownOn.map(row=>row?.cents??null):null;
+    const actual=position.knownOn.some(Boolean)?position.knownOn.map(row=>row?.cents??null):null;
     const months=position.projections.map(item=>item.row.data);
     const points=[];
     for(const data of months){
@@ -127,7 +131,8 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
       const reference=data.reference_cost_hkd!=null;
       return [periodLabel(data.period),tr(reference?'Historical reference':'Forecast'),money(cents(data.planned_eur),'EUR'),
         money(cents(data.cash_eur),'EUR'),money(cents(data.bank_eur),'EUR'),
-        reference?['−',money(cents(data.reference_cost_hkd),'HKD'),data.note?' · '+data.note:null]:money(cents(data.reserve_hkd),'HKD'),
+        h('span',{},money(cents(data.reserve_hkd),'HKD'),reference?h('small',{},tr('Historical reference')+' · ',
+          money(cents(data.reference_cost_hkd),'HKD'),data.note?' · '+data.note:null):null),
         rowActions('Edit month',row)];
     });
     if(actual){
@@ -136,13 +141,13 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
         tr('Actual snapshot'),money(sum(actual.slice(0,2)),'EUR'),money(actual[0],'EUR'),money(actual[1],'EUR'),money(actual[2],'HKD'),'—']);
     }
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-monthly'},
-      h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Monthly projections')),
+      h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Monthly Funding Projection')),
         editAction('Add month','Plus','fx_projection',{description:tr('Monthly exchange plan'),period:today().slice(0,7)})),
-      points.length?h('div',{class:'ng-fx-trends'},trend('EUR holdings trend','EUR',values=>sum(values.slice(0,2))),
+      months.length?h('div',{class:'ng-fx-trends'},trend('EUR holdings trend','EUR',values=>sum(values.slice(0,2))),
         trend('HKD reserve trend','HKD',values=>values[2])):null,
       openingRate?h('p',{class:'ng-caption'},tr('Planning reference')+' · '+openingRate.rate+' HKD / EUR · '+compactDate(openingRate.date)):
         position.projections.some(item=>item.total>0)?button(tr('Add EUR/HKD rate'),rateRecovery,'secondary'):null,
-      monthlyRows.length?table('Monthly projections',['Month','Status','Planned new FX','EUR Cash','Citi EUR','HKD Reserved Funds','Actions'],monthlyRows):
+      monthlyRows.length?table('Monthly Funding Projection',['Month','Status','Planned new FX','EUR Cash','Citi EUR','HKD Reserved Funds','Actions'],monthlyRows):
         h('p',{class:'ng-empty'},tr('No monthly exchanges planned.'))));
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-history'},
       h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('FX transaction history')),
@@ -161,15 +166,16 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
   build(details);
   return h('section',{class:'ng-finance-panel ng-fx-panel','aria-labelledby':'ng-fx-heading'},
     h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-fx-heading'},tr('FX Management'))),
-    group([
-      ['EUR Cash',money(position.balance[0]?.cents??null,'EUR'),balances[0]],
-      ['Citi EUR',money(position.balance[1]?.cents??null,'EUR'),balances[1]],
-      ['HKD Reserved Funds',money(position.reserveSnapshot?.cents??null,'HKD'),labelSnapshot(position.reserveSnapshot)],
-      ['Remaining Planned FX',money(position.remaining,'EUR')],
-      ['FX progress',progress===null?'—':h('span',{class:'ng-fx-progress'},progressText,
+    position.plan||position.projections.length?group([
+      holding('EUR Cash',0,'cash_opening'),holding('Citi EUR',1,'bank_opening'),
+      ['HKD Reserved Funds',money(position.reserveSnapshot?.cents??position.reserved,'HKD'),
+        labelSnapshot(position.reserveSnapshot)??(position.reserved!==null?tr('Allocation settings'):null)],
+      ['Remaining Planned FX',money(position.remaining??cents(info.remaining_eur),'EUR'),
+        position.remaining===null&&info.remaining_eur!=null?tr('Planning reference'):null],
+      ['FX progress',progress===null?tr('Not set'):h('span',{class:'ng-fx-progress'},progressText,
         h('progress',{value:progress,max:100,'aria-label':tr('FX progress')}))],
-      ['Next planned exchange',position.next?h('span',{},periodLabel(position.next.row.data.period),' · ',tr('Month-end'),' · ',money(position.next.total,'EUR')):'—'],
-    ],'ng-fx-summary'),details);
+      ['Next planned exchange',position.next?h('span',{},periodLabel(position.next.row.data.period),' · ',tr('Month-end'),' · ',money(position.next.total,'EUR')):tr('Not set')],
+    ],'ng-fx-summary'):null,details);
 }
 
 

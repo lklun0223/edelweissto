@@ -32,3 +32,13 @@
 .ng-fx-table th,.ng-fx-table td{white-space:normal;}
 .ng-fx-detail .ng-fx-group{min-inline-size:0;}
 @media(max-width:490px){.ng-fx-panel{padding:.7rem;}}
+.ng-fx-panel .ng-fx-summary>div{display:block;min-width:0;}
+.ng-fx-panel .ng-fx-summary dd{text-align:start;margin-block-start:.25rem;}
+.ng-fx-panel .ng-fx-summary dd .ng-money{white-space:normal;}
+.ng-fx-panel .workie-missing-value{font-size:.8rem;font-weight:450;}
+.ng-fx-panel .ng-empty{margin:0;padding:.45rem 0;}
+.ng-fx-panel .ng-finance-panel-heading{flex-wrap:wrap;gap:.4rem;}
+.ng-fx-row-actions{align-items:center;white-space:nowrap;}
+.ng-fx-table :is(td,th){min-inline-size:6rem;}
+.ng-fx-trends:empty{display:none;}
+@media(max-width:490px){.ng-fx-trends{grid-template-columns:1fr;}}

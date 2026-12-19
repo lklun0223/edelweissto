@@ -40,7 +40,7 @@ const names={
   course:'Course approval',housing_option:'Housing option',
 };
 const optionLabels={
-  DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',
+  CARD:'Card',DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',
   BUDGET_ONLY:'Budget only',TRACKED:'Affects weekly balance',
   TRANSPORT:'Transport',HOUSING:'Housing',FOOD:'Food',LEISURE:'Leisure',
   OTHERS:'Others',
@@ -588,7 +588,7 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   related_id:'Original record',budget_item_id:'Budget item',rule_id:'Bill rule',trip_id:'Journey',
   included_in_general_id:'Included in General total',
   payment_method:'Payment Method',account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'Citi EUR account',
-  cash_target:'EUR Cash target',bank_target:'Citi EUR target',reserved_hkd:'HKD Reserved Funds',cash_eur:'EUR Cash allocation',
+  remaining_eur:'Remaining Planned FX (EUR reference)',cash_target:'EUR Cash target',bank_target:'Citi EUR target',reserved_hkd:'HKD Reserved Funds',cash_eur:'EUR Cash allocation',
   bank_eur:'Projected Citi EUR balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening Citi EUR',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
@@ -606,7 +606,7 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   const rule=schema[entity]?.[key];
   if(typeof value==='boolean')return tr(value?'Yes':'No');
   if(key==='settlement_hkd'||['hkd_paid','reserved_hkd','fee_hkd','reserve_hkd','reference_cost_hkd'].includes(key))return amount(cents(value),'HKD');
-  if(['eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
+  if(['remaining_eur','eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
   if((key==='amount'||rule?.type==='money')&&record.currency)return amount(cents(value),record.currency,['expense','cash_event','income_entry','savings_deposit','bill_payment','account_transfer'].includes(entity)&&key==='amount'?{...options,hkd:paymentValue(ledger,{data:record}),approx:record.settlement_hkd==null}:options);
   if(rule?.enum)return tr(optionLabels[value]??value);
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});

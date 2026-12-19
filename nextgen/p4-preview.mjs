@@ -30,7 +30,7 @@ const icon=name=>'<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="t
   '" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const modeIcon=stage=>icon(({flight:'Flight',train:'Train',bus:'Coach',stay:'Stay'})[stage.mode]??'Map');
 const categories=Object.fromEntries(CATEGORIES.map(({id,name})=>[id,name]));
-const paymentLabels={CASH:'Cash',DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',OTHER:'Other'};
+const paymentLabels={CASH:'Cash',CARD:'Card',DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',OTHER:'Other'};
 const statusNames={DRAFT:'Draft',PLANNED:'Planned',CONFIRMED:'Reserved',CANCELLED:'Cancelled',COMPLETED:'Completed'};
 const state={
   Budget:{selection:'flight',filter:'all',sort:'category',opened:false,payments:false,notes:false},
