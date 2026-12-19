@@ -290,3 +290,6 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   .ng-expenditure-metrics > div:first-child { grid-column:1/-1; }
   .ng-expenditure-metrics > div:first-child dd { font-size:1.25rem; }
 }
+
+.workie-home-reference,.workie-home-reference-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .65rem;}
+.workie-home-reference-actions[hidden]{display:none;}

@@ -1,4 +1,15 @@
 export const translations={
+  'Recommended payment methods':'建議支付方式','Add payment recommendation':'新增建議支付方式',
+  'Add method':'新增方式','Remove method':'移除','Payment abbreviation':'支付方式簡稱',
+  'Use short names like Citi GW, WeWa, Revolut or Cash.':'請使用簡稱，例如 Citi GW、WeWa、Revolut 或 Cash。',
+  'Use short names with at most 18 characters and three words each.':'請使用簡稱，每個最多 18 個字元及 3 個詞。',
+  'Use each recommended payment method only once.':'每種建議支付方式只可輸入一次。',
+  'Add stay location':'新增停留地點','Retry':'重試',
+  'Reference unavailable · retry available':'暫時未能取得參考匯率，可重試',
+  'Cached references · retry available':'正使用快取參考匯率，可重試',
+  'Offline · cached references':'離線 · 使用快取參考匯率',
+  'Refreshing automatically…':'正在自動更新匯率…','Automatic references up to date':'參考匯率已更新',
+
   'Trip sections':'旅程導覽','Planned connection':'規劃行程連接',
   'Export summary':'匯出摘要',
   'No existing records. You can still import new records.':'目前未有記錄，仍可匯入新記錄。',

@@ -1,3 +1,4 @@
+import {knownMapPlace} from './p4-map/model.js';
 import cities from './p4-map/assets/geonames-cities.mjs';
 import airports from './p4-map/assets/ourairports-hubs.mjs';
 import stations from './p4-map/assets/trainline-hubs.mjs';
@@ -301,7 +302,9 @@ export function itineraryLocations(stages){
  const found=new Map();
  for(const row of stages??[]){
   if(row.cancelled)continue;
+  const stayKnown=row.mode==='stay'&&[row.from,row.to].some(knownMapPlace);
   for(const prefix of ['departure','arrival']){
+   if(stayKnown&&!knownMapPlace(prefix==='departure'?row.from:row.to))continue;
    const d=row.data,name=d[prefix+'_location'],country=itineraryLocationCountry(d,prefix);
    if(!name||Number.isFinite(d[prefix+'_lat'])&&Number.isFinite(d[prefix+'_lon'])||d.route_geometry?.length)continue;
    found.set(locationKey(name,country),{name,country});

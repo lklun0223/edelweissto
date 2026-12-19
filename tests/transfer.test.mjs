@@ -85,3 +85,46 @@ test('legacy prompt and examples keep module boundaries',()=>{
   const example=JSON.parse(transferExample(['fx','budget']));
   assert.deepEqual(example.operations.map(op=>op.entity),['fx_projection','budget_item']);
 });
+
+test('recommendations use short ordered labels and explicit clearing on existing cost IDs',async()=>{
+  const modules=new Set(['budget','trips']);
+  const options={modules};
+  const budget={description:'Synthetic rail fare',amount:100,currency:'HKD',category:'TRANSPORT',priority:'MEDIUM',due_date:null};
+  const methods=['Citi GW','WeWa','Octopus'];
+  const seed=await prepareAIWithRates(emptyLedger(),batch(
+    {...add('trip',{description:'Synthetic weekend'}),local_ref:'weekend'},
+    add('trip_budget_item',{...budget,trip_id:'$ref:weekend',recommended_payment_methods:methods}),
+    add('budget_item',budget)),options);
+  const [trip,cost,item]=seed.next.records;
+  assert.equal(trip.entity,'trip');
+  assert(!Object.hasOwn(item.data,'recommended_payment_methods'));
+  assert.deepEqual(cost.data.recommended_payment_methods,methods);
+  const selection=new Set([item.id,cost.id]);
+  const result=await prepareAIWithRates(seed.next,batch(
+    update(item,{recommended_payment_methods:['Revolut','Cash']}),
+    update(cost,{note:'Notes preserve the recommendation'})),{...options,selection});
+  const updatedCost=result.next.records.find(row=>row.id===cost.id);
+  const updatedItem=result.next.records.find(row=>row.id===item.id);
+  assert.deepEqual(updatedCost.data.recommended_payment_methods,methods);
+  assert.equal(updatedItem.id,item.id);
+  assert.equal(updatedItem.data.amount,item.data.amount);
+  const scopes=conversationContext(result.next.records,{selected:selection,modules});
+  const prompt=conversationInstructions({modules,context:scopes,intent:'both',mode:'existing'});
+  assert.match(prompt,/short payment-method abbreviations/);
+  assert.match(prompt,/use the complete ordered list|send the complete ordered list/);
+  assert.deepEqual(scopes.selected.find(row=>row.record_id===item.id).data.recommended_payment_methods,['Revolut','Cash']);
+  const payment=await prepareAIImport(result.next,batch(add('expense',{
+    description:'Actual synthetic rail payment',amount:100,currency:'HKD',date:'2025-01-01',
+    type:'SPECIAL',budget_item_id:item.id,payment_method:'BANK_TRANSFER',
+  })));
+  assert.equal(payment.next.records.at(-1).data.payment_method,'BANK_TRANSFER');
+  assert.deepEqual(payment.next.records.find(row=>row.id===item.id).data.recommended_payment_methods,['Revolut','Cash']);
+  const clear=await prepareAIWithRates(result.next,batch(update(updatedItem,{recommended_payment_methods:[]})),{...options,selection});
+  assert.deepEqual(clear.next.records.find(row=>row.id===item.id).data.recommended_payment_methods,[]);
+  for(const bad of [['Citi Global Wallet'],['WeWa Credit Card'],['Cash','cash'],['Use the card for points'],null,'Cash']){
+    await assert.rejects(prepareAIWithRates(seed.next,batch(update(item,{recommended_payment_methods:bad})),
+      {...options,selection}),/recommended_payment_methods/);
+  }
+  await assert.rejects(prepareAIWithRates(seed.next,batch(update(cost,{recommended_payment_methods:[]})),
+    {modules:new Set(['budget']),selection}),/outside/);
+});

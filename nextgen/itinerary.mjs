@@ -1,6 +1,6 @@
 import {isUtcInstant,utcInstantFormat} from './wtp.mjs';
 import {itineraryLocationCountry,locationResult} from './locations.mjs';
-import {places} from './p4-map/model.js';
+import {places,knownMapPlace} from './p4-map/model.js';
 export function validateItinerary(records,reject=(message)=>{throw Error(message)}){
   const rows=records.filter(row=>row.entity==='itinerary_stage');
   const active=new Map();
@@ -74,7 +74,11 @@ export function persistedItinerary(ledger,trip){
   });
   return {name:trip.data.description,start:null,stages};
 }
-export const stageHasMap=stage=>!stage.cancelled&&[stage.from,stage.to].every(key=>Number.isFinite(places[key]?.lat)&&Number.isFinite(places[key]?.lon));
+export function stageHasMap(stage){
+  if(stage.cancelled)return false;
+  const ends=[stage.from,stage.to];
+  return stage.mode==='stay'?ends.some(knownMapPlace):ends.every(knownMapPlace);
+}
 export function localInput(instant,zone){
   if(!isUtcInstant(instant)||typeof zone!=='string'||!zone)return '';
   try{
@@ -107,8 +111,9 @@ export function instantFromLocal(local,zone){
 // A known endpoint remains useful without pretending the missing endpoint exists.
 export function mappedStages(stages){
  return stages.filter(row=>!row.cancelled).flatMap(row=>{
-  if(stageHasMap(row))return [row];
-  const known=[row.from,row.to].find(key=>Number.isFinite(places[key]?.lat)&&Number.isFinite(places[key]?.lon));
-  return known?[{...row,from:known,to:known,mode:'stay',geometry:null,mapPointOnly:true}]:[];
+  if([row.from,row.to].every(knownMapPlace))return [row];
+  const known=[row.from,row.to].find(knownMapPlace);
+  if(!known)return [];
+  return [{...row,from:known,to:known,mode:'stay',geometry:null,mapPointOnly:row.mode!=='stay'}];
  });
 }

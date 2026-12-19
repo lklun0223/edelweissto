@@ -1,4 +1,4 @@
-const CACHE = 'workie-p53-interaction-v46';
+const CACHE = 'workie-p531-review-v47';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
@@ -74,6 +74,7 @@ const SHELL_PATHS = [
   "nextgen/fx-management.css",
   "nextgen/wtp-prompt.mjs",
   "nextgen/wtp.mjs",
+  "nextgen/payment-recommendations.mjs",
   "nextgen/p4-map/map.js",
   "nextgen/p4-map/model.js",
   "nextgen/p4-map/assets/geography.js",

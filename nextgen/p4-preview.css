@@ -606,3 +606,18 @@
 .workie-housing-order li button{min-width:2.25rem;}
 .workie-housing-order>button{margin-block:.45rem;}
 .workie-housing-order [role=alert]:empty{display:none;}
+
+.p4-record-states,.p4-payment-state,.p4-recommendations{display:flex;align-items:center;flex-wrap:wrap;min-inline-size:0;}
+.p4-payment-state,.p4-recommendations{gap:.2rem .38rem;}
+.p4-row-meta>.p4-payment-state{margin-block-start:.08rem;}
+.p4-recommendations span{font-size:.73rem;font-weight:560;color:var(--product-muted);overflow-wrap:anywhere;}
+.p4-recommendations span+span::before{content:"·";margin-inline-end:.38rem;}
+.workie-recommendation-editor{display:grid;gap:.35rem;min-inline-size:0;margin:.6rem 0;padding:.5rem;border:1px solid var(--product-line);}
+.workie-recommendation-editor legend{font-size:.85rem;font-weight:600;}
+.workie-recommendation-editor small{color:var(--product-muted);}
+.workie-recommendation-editor>.ng-button{justify-self:start;}
+.workie-recommendation-rows{display:grid;gap:.3rem;}
+.workie-recommendation-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto auto;gap:.25rem;}
+.workie-recommendation-row input{min-inline-size:0;width:100%;}
+#nextgen-workspace .workie-recommendation-row .ng-button{padding:.25rem .42rem;font-size:.75rem;min-inline-size:2rem;}
+.p4-property-list [data-recommendation-editor]{grid-column:1/-1;min-inline-size:0;}

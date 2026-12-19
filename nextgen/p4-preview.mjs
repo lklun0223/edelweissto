@@ -1,3 +1,4 @@
+import {recommendationField,recommendationTitle,recommendationLabels,recommendationEditor,readPaymentRecommendations} from './payment-recommendations.mjs';
 import {housingOrder,housingOrderEditor} from './housing-order.mjs';
 import {translate} from './i18n.mjs';
 import {persistedItinerary,mappedStages,stageHasMap} from './itinerary.mjs';
@@ -10,7 +11,7 @@ import {CATEGORIES} from './coverage.mjs';
 import {difference, expenditureSummary, planPosition, refundableMetrics, sumKnown, travelFunding, tripSpending} from './product-finance.mjs';
 import {paymentValue, weeklyBalanceEffect, today} from './ledger.mjs';
 import {mountMap} from './p4-map/map.js';
-import {duration,localTime,modeLabels,places,schedule,stageName} from './p4-map/model.js';
+import {duration,localTime,modeLabels,places,knownMapPlace,schedule,stageName} from './p4-map/model.js';
 import {flipNumber} from './flip-number.mjs';
 import {move,permitsMotion,slideMotion,stopMotion} from './interaction.mjs';
 
@@ -251,6 +252,12 @@ function pill(text,display=text){
     ['Partly paid','Estimated','Needs review'].includes(text)?'warning':'neutral';
   return '<span class="p4-pill" data-tone="'+theme+'">'+esc(display)+'</span>';
 }
+function paymentStateMarkup(record,status,language){
+  const labels=recommendationLabels(record.data[recommendationField]);
+  const recommendations=labels.length?'<span class="p4-recommendations" role="group" aria-label="'+
+    esc(translate(recommendationTitle,language))+'">'+labels.map(label=>'<span>'+esc(label)+'</span>').join('')+'</span>':'';
+  return '<span class="p4-payment-state">'+pill(status,translate(status,language))+recommendations+'</span>';
+}
 function board(model,ledger,isTrip,empty){
   const t=key=>esc(translate(key,ledger.settings.language));
   const trips=ledger.records.filter(row=>row.entity==='trip');
@@ -301,7 +308,7 @@ function attachBoardMotion(root,route){
 const remainingText=(value,ledger)=>ledger.settings.language==='zh-Hant'?'尚欠 '+value:value+' left';
 function lineItem(record,amount,subtitle,status,second,language){
   return '<button type="button" class="p4-row" data-record="'+esc(record.id)+'"><span class="p4-row-meta">'+
-    '<strong>'+esc(record.data.description)+'</strong>'+(subtitle?'<span>'+esc(subtitle)+'</span>':'')+pill(status,translate(status,language))+
+    '<strong>'+esc(record.data.description)+'</strong>'+(subtitle?'<span>'+esc(subtitle)+'</span>':'')+paymentStateMarkup(record,status,language)+
     '</span><span class="p4-row-values"><b>'+esc(amount)+'</b>'+(second?'<span>'+esc(second)+'</span>':'')+'</span>'+
     '<span class="p4-row-arrow">'+icon('ChevronRight')+'</span></button>';
 }
@@ -513,11 +520,11 @@ function timelineMarkup(sc,selected,language){
     '</div><div class="p4-strip" role="group" aria-label="'+t('Proportional hourly scale')+'">'+measured.map(row=>
       '<button type="button" data-stage="'+esc(row.id)+'" aria-label="'+esc(stageName(row))+' · '+fmt(row.minutes)+
       '" data-mode="'+row.mode+'" aria-pressed="'+String(row.id===selected)+'" style="--fraction:'+row.minutes/sc.total+'">'+
-      (row.minutes/sc.total>.14?'<span>'+esc(places[row.to].name)+'</span><b>'+fmt(row.minutes)+'</b>':'')+'</button>').join('')+'</div>':'';
+      (row.minutes/sc.total>.14?'<span>'+esc(row.mode==='stay'?stageName(row):places[row.to].name)+'</span><b>'+fmt(row.minutes)+'</b>':'')+'</button>').join('')+'</div>':'';
   const sequence=!scale&&stages.length?
     '<div class="p4-sequence"><p>'+t('Stage order · not to scale')+'</p><ol>'+stages.map((row,i)=>
       '<li><button type="button" data-stage="'+esc(row.id)+'" aria-pressed="'+String(row.id===selected)+'" aria-label="'+
-      esc(stageName(row))+' · '+(row.minutes===null?t('Duration pending'):fmt(row.minutes))+'" data-mode="'+row.mode+'" data-duration-kind="'+(row.mode==='stay'?'stay':'transport')+'"><span class="p4-sequence-index">'+(i+1)+'</span>'+modeIcon(row)+'<span>'+esc(places[row.to].name)+
+      esc(stageName(row))+' · '+(row.minutes===null?t('Duration pending'):fmt(row.minutes))+'" data-mode="'+row.mode+'" data-duration-kind="'+(row.mode==='stay'?'stay':'transport')+'"><span class="p4-sequence-index">'+(i+1)+'</span>'+modeIcon(row)+'<span>'+esc(row.mode==='stay'?stageName(row):places[row.to].name)+
       '</span><small>'+ (row.minutes===null?'—':fmt(row.minutes))+'</small></button></li>').join('')+'</ol></div>':'';
   const hasStay=stages.some(row=>row.mode==='stay'),hasTransport=stages.some(row=>row.mode!=='stay');
   return '<section class="p4-timeline" aria-label="'+t('Time Strip')+'" data-time-layout="'+(scale?'hourly':timed.length?'partial':'sequence')+'">'+
@@ -576,11 +583,13 @@ function tripFinances(ledger,model,record,current){
   const costs=ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===record.id);
   const linked=expenseGroups(costs,byId,{ledger,scope:'Trip:'+record.id,renderRow:item=>{
     const entry=byId.get(item.id),id='data-cost="'+esc(item.id)+'"';
+    const status=entry?payState(entry):'Excluded from funding';
+    const hasDetails=entry&&(status!=='Unpaid'||entry.complete||entry.paymentIds.length||entry.refundIds.length||
+      entry.remaining!==entry.required||entry.cents!==entry.planned);
     return '<div class="p4-cost-row"><div><strong>'+esc(item.data.description)+'</strong><small>'+
-      esc([categories[item.data.category],isRefundable(item)?translate('Refundable',ledger.settings.language):null].filter(Boolean).join(' · '))+'</small></div><div><b>'+
+      esc([categories[item.data.category],isRefundable(item)?translate('Refundable',ledger.settings.language):null].filter(Boolean).join(' · '))+'</small>'+paymentStateMarkup(item,status,ledger.settings.language)+'</div><div><b>'+
       (entry?moneyText(ledger,entry.required,entry.currency,entry.planned):fmt(Math.round(item.data.amount*100),item.data.currency))+'</b>'+
-      (entry?'<small>'+remainingText(moneyText(ledger,entry.remaining,entry.currency,entry.cents),ledger)+'</small><small>'+t('Recorded payment')+' · '+paidText(ledger,entry)+'</small>':
-        '<small>Excluded from funding</small>')+'</div><div class="p4-cost-actions">'+
+      (hasDetails?'<small>'+remainingText(moneyText(ledger,entry.remaining,entry.currency,entry.cents),ledger)+'</small><small>'+t('Recorded payment')+' · '+paidText(ledger,entry)+'</small>':'')+'</div><div class="p4-cost-actions">'+
       (entry?button(t('Payment'),'trip-payment','Payment','','aria-label="Record payment for '+esc(item.data.description)+'" '+id):'')+
       recordOptions(t('Cost actions'),button(t('Edit cost'),'edit-cost','Pencil','',id)+button(t('Delete cost'),'delete-cost','','p4-danger',id),true)+'</div>'+refundableDetails(entry,ledger,{compact:true})+'</div>';
   }});
@@ -639,7 +648,7 @@ function editForm(record,isTrip,language){
     property('Closed on','completed_on',data.completed_on)+
     '<div class="p4-refund-editor"><label>Refundability<select name="kind">'+options(budgetKinds,kind)+'</select></label>'+
     '<div data-refund-input'+(kind==='SECURITY_DEPOSIT'?'':' hidden')+'>'+field('Refundable part','refundable_amount',data.refundable_amount,'type="number" min="0" step=".01" inputmode="decimal" aria-describedby="p4-refund-part-hint"')+
-    '<small id="p4-refund-part-hint">Leave blank if the full amount is refundable.</small></div></div>'+notes+'</div>';
+    '<small id="p4-refund-part-hint">Leave blank if the full amount is refundable.</small></div></div><div data-recommendation-editor></div>'+notes+'</div>';
   return '<form class="p4-record-form p4-composer">'+identity+fields+
     '<p class="p4-form-error" role="alert"></p><div class="p4-form-actions">'+button('Cancel','cancel')+
     '<button type="submit" class="p4-btn p4-emphasis">'+t(record?'Save changes':isTrip?'Create record':'Add item')+'</button></div></form>';
@@ -760,6 +769,8 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       detail.innerHTML='<header class="p4-detail-head p4-edit-heading"><h2 tabindex="-1">'+
         t(source?(isTrip?'Edit trip':'Edit item'):(isTrip?'New trip':'New item'))+
         '</h2></header>'+editForm(source,isTrip,language);
+      if(!isTrip)detail.querySelector('[data-recommendation-editor]').append(
+        recommendationEditor(source?.data[recommendationField],key=>translate(key,language)));
     }else if(!record){
       detail.dataset.state='empty';
       detail.innerHTML='<header class="p4-detail-head"><h2>'+(isTrip?'Trip dossier':'Item details')+'</h2></header>'+
@@ -772,7 +783,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     else {
       const entry=model.obligations.find(value=>value.id===record.id);
       detail.dataset.state=!entry||entry.paid===null||entry.remaining===null?'partial':'complete';
-      detail.innerHTML=layoutTitle(record,false,pill(entry?payState(entry):'Excluded from funding',t(entry?payState(entry):'Excluded from funding'))+
+      detail.innerHTML=layoutTitle(record,false,paymentStateMarkup(record,entry?payState(entry):'Excluded from funding',language)+
         (isRefundable(record)?pill(translate('Refundable',ledger.settings.language)):'')+
         (entry?.complete?'<span>'+t('Closed in plan')+'</span>':''),null,language)
         +(entry?financialFlow(entry,ledger)+refundableDetails(entry,ledger)+disclosures(ledger,[entry],record.data.note,current):'');
@@ -819,9 +830,15 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const mapped=mappedStages(itinerary.stages),active=stageSelection[record.id];
     const geometry=JSON.stringify(mapped.map(({id,mode,from,to,geometry})=>[id,mode,from,to,geometry]));
     const items=itineraryLocations(itinerary.stages);
-    const missing=itinerary.stages.flatMap(row=>row.cancelled?[]:
-      [['departure',row.from],['arrival',row.to]].filter(([prefix,key])=>
-        !row.data[prefix+'_location']&&!Number.isFinite(places[key]?.lat)).map(([prefix])=>({row,prefix})));
+    const missing=itinerary.stages.flatMap(row=>{
+      if(row.cancelled)return [];
+      const endpoints=[['departure',row.from],['arrival',row.to]];
+      if(row.mode==='stay'){
+        return endpoints.some(([prefix,key])=>row.data[prefix+'_location']||knownMapPlace(key))?[]:
+          [{row,prefix:'arrival'}];
+      }
+      return endpoints.filter(([prefix,key])=>!row.data[prefix+'_location']&&!knownMapPlace(key)).map(([prefix])=>({row,prefix}));
+    });
     const locations=items.map(item=>{
       const result=locationResult(item.name,item.country);
       const state=result?.selected?'resolved':needsLocationLookup(item)?'pending':
@@ -888,7 +905,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       (present?resolved:finding||state==='unavailable'?unavailableRows:unresolved).push(html);
     }
     for(const {row,prefix} of missing)unresolved.push('<div class="p4-location-missing"><span>'+esc(stageName(row))+'</span>'+
-      button(t(prefix==='departure'?'Add departure location':'Add arrival location'),'add-stage-location','Plus','',
+      button(t(row.mode==='stay'?'Add stay location':prefix==='departure'?'Add departure location':'Add arrival location'),'add-stage-location','Plus','',
         'data-missing-stage="'+esc(row.id)+'"')+'</div>');
     const stagesOpen=panel.querySelector('.p4-map-check')?.open;
     const checks=itinerary.stages.filter(row=>!row.cancelled).map(row=>{
@@ -1246,6 +1263,10 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     }
     for(const key of ['start_date','end_date','due_date','completed_on'])if(fields[key]==='')fields[key]=null;
     if(!isTrip){
+      try{
+        const values=readPaymentRecommendations(form,source?.data[recommendationField],key=>translate(key,language));
+        if(values!==undefined)fields[recommendationField]=values;
+      }catch(problem){error.textContent=problem.message;return;}
       fields.amount=Number(fields.amount);
       fields.currency=fields.currency.toUpperCase();
       fields.refundable_amount=fields.kind==='SECURITY_DEPOSIT'&&fields.refundable_amount!==''?Number(fields.refundable_amount):null;
@@ -1259,7 +1280,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const target=source?next.records.find(row=>row.id===source.id):{
       id:crypto.randomUUID(),entity:isTrip?'trip':'budget_item',revision:0,data:isTrip?{currency:'HKD'}:{currency:'HKD',priority:'MEDIUM'},
     };
-    if(!isTrip&&!target.budgetBaseline&&source)target.budgetBaseline={amount:target.data.amount,currency:target.data.currency};
+    if(!isTrip&&!target.budgetBaseline&&source&&(fields.amount!==source.data.amount||fields.currency!==source.data.currency))target.budgetBaseline={amount:target.data.amount,currency:target.data.currency};
     Object.assign(target.data,fields);
     target.revision++;
     if(!source)next.records.push(target);

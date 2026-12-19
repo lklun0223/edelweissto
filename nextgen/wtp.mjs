@@ -2,6 +2,7 @@
 // this preview under the same transaction used to write records and batch history.
 import {calendarDay,weekOf} from './lesson-time.mjs';
 import {CATEGORIES} from './coverage.mjs';
+import {recommendationError,recommendationRules} from './payment-recommendations.mjs';
 const protocol = 'workie-transfer';
 const version = 1;
 const maxBytes = 128 * 1024;
@@ -49,6 +50,7 @@ const weeklyEntry = {entry_week:optionalDate,entry_created_at:{type:'string',max
 const displayOrder={type:'number',integer:true,minimum:1,maximum:1000000,optional:true,nullable:true};
 const budgetFields={
   display_order:displayOrder,
+  recommended_payment_methods:{type:'payment-recommendations',optional:true},
   description:{type:'string',maxLength:240},amount,currency,
   category:budgetCategory,
   due_date:optionalDate,priority:enumerated(['HIGH','MEDIUM','LOW']),
@@ -298,6 +300,9 @@ function validateFields(fields, entity, path, patch, asOf) {
     } else if (rule.type==='coordinates') {
       if(!Array.isArray(value)||value.length<2||value.length>500||value.some(point=>!Array.isArray(point)||point.length!==2||
         !Number.isFinite(point[0])||point[0]<-180||point[0]>180||!Number.isFinite(point[1])||point[1]<-90||point[1]>90))problem(where,'expected 2–500 real [longitude, latitude] points');
+    } else if (rule.type==='payment-recommendations') {
+      const error=recommendationError(value);
+      if(error)problem(where,error);
     } else if (rule.type==='references') {
       if(!Array.isArray(value)||value.length>100||new Set(value).size!==value.length||
         value.some(id=>typeof id!=='string'||!id.trim()||id.length>180))problem(where,'expected up to 100 distinct record IDs');
@@ -538,9 +543,10 @@ export const schemaForPrompt = (entities=null,{ai=false}={}) => {
     date:'Valid YYYY-MM-DD calendar date. Null is permitted only for fields marked nullable.',
     references:'Copy existing immutable IDs from selected record context. Do not invent a reference.',
     income_entry:'Reporting income summary. Actual exchange cash is reconciled separately through balances, savings deposits and cash events.',
-    itinerary_stage:'One ordered transport stage or destination stay linked to a Trip. UTC instants require the exact local location and IANA zone. Omit unknown times; duration_minutes may be a labelled estimate. departure_date/arrival_date can retain dates with unknown times. booking_status and planning_status are separate. budget_item_id links an existing Trip cost without creating payments. Use exact departure_location/arrival_location names and departure_country/arrival_country. Verified departure_lat/departure_lon and arrival_lat/arrival_lon are decimal degrees, supplied as pairs. route_geometry contains only verified actual route [longitude, latitude] points, never a guessed line. Missing coordinates are geocoded from place names and countries; ambiguous results require selection.',
+    itinerary_stage:'One ordered transport stage or destination stay linked to a Trip. UTC instants require the exact local location and IANA zone. Omit unknown times; duration_minutes may be a labelled estimate. departure_date/arrival_date can retain dates with unknown times. booking_status and planning_status are separate. budget_item_id links an existing Trip cost without creating payments. For transport use both departure and arrival locations. A Stay needs only one known location. Use exact place and country names. Verified departure_lat/departure_lon and arrival_lat/arrival_lon are decimal degrees, supplied as pairs. route_geometry contains only verified actual route [longitude, latitude] points, never a guessed line. Missing coordinates are geocoded from place names and countries; ambiguous results require selection.',
     fx_quote:'rate is HKD per one unit of currency, with a recorded date and source.',
     refundable_amount:refundableRules,
+    ...(supported.some(entity=>schema[entity].recommended_payment_methods)?{recommended_payment_methods:recommendationRules}:{}),
     weekly_balance_effect:'For linked Budget payments and their refunds only. BUDGET_ONLY excludes the movement from weekly funds; TRACKED includes it once. New payments default to BUDGET_ONLY. Omit on UPDATE to preserve the existing treatment.',
     shares:'participants is an array of {name, share, self}. share ranges from 0 to 1, totals 1, and exactly one participant has self:true.',
   },

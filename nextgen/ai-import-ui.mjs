@@ -1,3 +1,4 @@
+import {recommendationField,recommendationEditor,readPaymentRecommendations} from './payment-recommendations.mjs';
 import {prepareAIWithRates,referenceFingerprint} from './ai-preparation.mjs';
 import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits,aiRecordModule,fxAccountIds} from './wtp.mjs';
 import {importScopes,transferExample,describeAIImportFailure} from './wtp-prompt.mjs';
@@ -166,7 +167,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       }));
   }
   function prepare() {
-    const list=h('div',{class:'ng-ai-records',id:'ng-ai-record-list'});
+    const list=h('div',{class:'ng-ai-records',id:'ng-ai-record-list',role:'region','aria-labelledby':'ng-ai-records-heading',tabindex:'0'});
     const status=h('p',{class:'ng-ai-copy-status',role:'status'});
     const totals=h('p',{class:'ng-ai-selection-total',role:'status'});
     const shownCount=h('small',{class:'ng-ai-visible-count'});
@@ -246,12 +247,12 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         h('label',{class:'ng-ai-intent'},h('span',{},tr('Allowed changes')),requested)),
       h('div',{class:'ng-ai-scope-line'},planning,caption('Only selected modules are shared.')),
       h('div',{class:'ng-ai-prepare-grid'},
+        h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},
+          h('h3',{id:'ng-ai-export-heading'},tr('Export summary')),summaryModules,instructionsSummary,included,emptyModules,exportPreview),
         h('section',{class:'ng-ai-selection-column','aria-labelledby':'ng-ai-records-heading'},
           h('header',{class:'ng-ai-record-heading'},h('h3',{id:'ng-ai-records-heading',tabindex:'-1'},tr('Select records')),shownCount),
           h('div',{class:'ng-ai-selection-actions'},
-            h('label',{class:'ng-check'},only,h('span',{},tr('Selected only'))),bulk,clear),list),
-        h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},
-          h('h3',{id:'ng-ai-export-heading'},tr('Export summary')),summaryModules,instructionsSummary,included,emptyModules,exportPreview)));
+            h('label',{class:'ng-check'},only,h('span',{},tr('Selected only'))),bulk,clear),list)));
     includedDetails.addEventListener('toggle',()=>{if(includedDetails.open)renderSummary();});
     exact.addEventListener('toggle',()=>{if(exact.open)renderSummary();});
     function changed(){
@@ -477,8 +478,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(pageCount)go(0,false);
     const accounts=fxAccountIds(after.records);
     const fxOnly=changes.length>0&&changes.every(change=>aiRecordModule({entity:change.entity,data:change.after},accounts)==='fx');
-    const moneyChanges=!fxOnly&&(changes.some(row=>row.entity==='fx_quote'||row.after.amount!=null&&row.entity!=='trip')||
-      changes.some(row=>row.entity==='trip'&&row.op==='UPDATE'));
+    const moneyChanges=!fxOnly&&changes.some(row=>row.entity==='fx_quote'||row.entity==='trip'&&row.op==='UPDATE'||
+      row.after.amount!=null&&row.entity!=='trip'&&(row.op==='ADD'||changedFields(row).some(key=>key!==recommendationField)));
     const financial=moneyChanges?financialProjection(current,after,changes):[];
     const readMoney=value=>{
       if(typeof value==='number')return amount(value,'HKD');
@@ -524,7 +525,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(update&&data.amount!=null&&change.before.amount!=null&&all.includes('currency')&&!all.includes('amount'))all.unshift('amount');
     const relationships=aiImportRegistry[change.entity].references.filter(key=>data[key])
       .map(key=>tr(fieldLabel(key,change.entity))+' · '+textValue(change.entity,data,key,records));
-    const fields=update?all:all.filter(key=>['display_order','payment_method','remaining_eur','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
+    const fields=update?all:all.filter(key=>['display_order','payment_method',recommendationField,'remaining_eur','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
     const remaining=Object.keys(data).filter(key=>own(aiImportRegistry[change.entity].fields,key)&&
       !fields.includes(key)&&key!=='entry_created_at'&&key!=='description');
     const before=getLedger();
@@ -592,6 +593,11 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const panel=h('div',{class:'ng-ai-field-editor'});
     const note=h('p',{role:'status',class:'ng-caption'});
     panel.append(...Object.entries(original).map(([key,value])=>{
+      if(key===recommendationField){
+        const editor=recommendationEditor(value,tr);
+        fields.set(key,editor);
+        return editor;
+      }
       const rule=schema[op.entity][key];
       const input=rule.enum?h('select',{},...rule.enum.map(id=>h('option',{value:id},
         fieldValue(op.entity,{[key]:id},key)))):h('input',{type:rule.type==='boolean'?'checkbox':'text'});
@@ -605,6 +611,10 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       try{
         const revised=structuredClone(batch),target=revised.operations[index].data??revised.operations[index].changes;
         for(const [key,input] of fields){
+          if(key===recommendationField){
+            target[key]=readPaymentRecommendations(input,original[key],tr);
+            continue;
+          }
           const rule=schema[op.entity][key],value=input.value;
           target[key]=rule.type==='boolean'?input.checked:value===''&&rule.nullable?null:
             ['shares','references','coordinates'].includes(rule.type)?JSON.parse(value):
