@@ -13,7 +13,7 @@ concurrency:
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/workie/cloud-handoff-20261219' && vars.WORKIE_STAGING_REPOSITORY != ''
+    if: github.ref == 'refs/heads/workie/cloud-handoff-20261219'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
@@ -21,6 +21,6 @@ jobs:
         run: node staging/build.mjs
       - name: Publish to the isolated Pages repository
         env:
-          STAGING_REPOSITORY: ${{ vars.WORKIE_STAGING_REPOSITORY }}
+          STAGING_REPOSITORY: edelweisso/edelweissto-preview
           GH_TOKEN: ${{ secrets.WORKIE_STAGING_TOKEN }}
         run: bash staging/publish-pages.sh
