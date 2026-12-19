@@ -1,3 +1,4 @@
+import {conversationContext,conversationInstructions,planningModules} from './ai-context.mjs';
 import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
   aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiRecordModule,fxAccountIds} from './wtp.mjs';
 
@@ -47,24 +48,13 @@ function sampleBatch(entities,batch_id) {
   return {protocol:'workie-transfer',version:1,batch_id,operations:[...operations.values()]};
 }
 export function transferExample(scope='all',batchId=crypto.randomUUID()) {
-  return JSON.stringify(sampleBatch(scope==='fx'?['fx_projection']:scopeEntities(scope),batchId),null,2);
+  const scopes=Array.isArray(scope)?scope:[scope];
+  const entities=scopes.flatMap(key=>key==='fx'?['fx_projection']:scopeEntities(key));
+  return JSON.stringify(sampleBatch(entities,batchId),null,2);
 }
 
 export const importIntents=Object.freeze({add:'Add new records',update:'Update existing records',both:'Add and update records'});
-const privateContextFields=new Set(['contact','address','location']);
-export function importContext(rows,inventory=rows) {
-  const excluded=new Set(inventory.filter(row=>!Object.hasOwn(aiImportRegistry,row.entity)).map(row=>row.id));
-  return rows.filter(row=>Object.hasOwn(aiImportRegistry,row.entity)).map(row=>{
-    const {fields,references}=aiImportRegistry[row.entity];
-    const linkedToTutoring=excluded.has(row.data.owner_id)||row.data.source_id||row.data.student_id||
-      row.data.work_income_id||row.data.included_work_ids?.length;
-    const data=Object.fromEntries(Object.entries(row.data).filter(([key,value])=>
-      Object.hasOwn(fields,key)&&!privateContextFields.has(key)&&!(linkedToTutoring&&['note','file_name'].includes(key))&&
-      !(references.includes(key)&&excluded.has(value))));
-    if(linkedToTutoring)data.description='Record with private Work context';
-    return {entity:row.entity,record_id:row.id,expected_revision:row.revision,data};
-  });
-}
+export {importContext} from './ai-context.mjs';
 
 export function inventoryCoverage(eligible,context,complete) {
   const accounts=fxAccountIds(eligible);
@@ -79,6 +69,15 @@ export function inventoryCoverage(eligible,context,complete) {
 }
 
 export function importInstructions(scope='all',{tripId=null,intent=null,context=[],coverage=null,rateContext=[]}={}) {
+  // Older callers supply serialized records. Apply the same scope boundary
+  // before generating any instructions, including coverage and linked records.
+  if(Object.hasOwn(planningModules,scope)){
+    const modules=new Set([scope]);
+    const records=context.map(row=>({id:row.record_id,revision:row.expected_revision,entity:row.entity,data:row.data}));
+    const scoped=conversationContext(records,{modules,selected:new Set(records.map(row=>row.id))});
+    scoped.coverage=coverage?.filter(item=>item.module===scope)??[{module:scope,coverage:'selected or partial context'}];
+    return conversationInstructions({modules,intent:intent??'both',mode:'new',context:scoped});
+  }
   const entities=scopeEntities(scope),batchId=crypto.randomUUID();
   const example=sampleBatch(entities,batchId);
   const described=[...new Set(example.operations.map(operation=>operation.entity))];
@@ -109,7 +108,7 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
       'Never infer exact times from approximate durations. Keep planning_status APPROVED separate from booking_status CONFIRMED. '+
       'Include operator, service_number, accommodation, transfer and important operational Notes where known. '+
       'Link budget_item_id only to an existing cost for the same Trip. A stage or booking does not create a payment or duplicate a flight/rail cost. '+
-      'Research and request verified geographical coordinates, exact city/station/airport names and countries. Use departure_country/arrival_country, departure_lat/departure_lon and arrival_lat/arrival_lon (decimal degrees, complete pairs). Cite the geographical source in source. If coordinates cannot be verified, omit them and retain exact names and countries for automatic geocoding. Example verified location: arrival_location: Brno, arrival_country: Czechia, arrival_lat: 49.1922443, arrival_lon: 16.6113382, source: OpenStreetMap relation 438171 via Photon. route_geometry must be a verified transport route as [longitude,latitude] pairs; omit it when unknown. Workie draws schematic connections between saved locations, not verified transport geometry. Workie generates its map and hourly Time Strip from these records.',
+      'Research and request verified geographical coordinates, exact city/station/airport names and countries. Use departure_country/arrival_country, departure_lat/departure_lon and arrival_lat/arrival_lon (decimal degrees, complete pairs). Cite the geographical source in source. If coordinates cannot be verified, omit them and retain exact names and countries for automatic geocoding. Example verified location: arrival_location: Brno, arrival_country: Czechia, arrival_lat: 49.1922443, arrival_lon: 16.6113382, source: OpenStreetMap relation 438171 via Photon. route_geometry must be a verified transport route as [longitude,latitude] pairs; omit it when unknown. Workie shows known points independently and draws only supplied route geometry. Workie generates its map and hourly Time Strip from these records.',
     'When planning or updating an existing journey, inspect relevant connected Gmail booking confirmations, amendments and cancellations if access is available. '+
       'Prioritize the latest verified operational information. If booking evidence is inaccessible, identify the missing verification; do not invent bookings, times or cancellations. '+
       'This is the existing external AI-assisted workflow, not a Gmail connector inside Workie.',

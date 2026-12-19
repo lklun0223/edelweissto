@@ -66,7 +66,13 @@ details[data-action-menu][open]::details-content{opacity:1;translate:0 0}
 .p4-record-options>div>.p4-danger:first-of-type{margin-block-start:.15rem;}
 .p4-overflow>summary svg path{stroke-linecap:round;stroke-width:2.85;}
 #nextgen-workspace .p4-commands{border:0;border-radius:9px;padding:.22rem;gap:.16rem;}
-#nextgen-workspace .p4-route-controls button{--action-ink:#e7e2fa;--action-face:#20283ae8;--action-hover:#38435e;--action-pressed:#495674;}
+#nextgen-workspace .p4-route-controls button,
+#nextgen-workspace .p4-detail-actions .p4-payment-action{
+ --action-face:var(--product-elevated);--action-hover:var(--product-selected);
+ --action-pressed:color-mix(in srgb,var(--product-selected) 85%,var(--product-ink));
+ box-shadow:inset 0 0 0 1px var(--product-line);
+}
+#nextgen-workspace .p4-detail-actions .p4-payment-action{font-weight:710;}
 @media(max-width:720px),(pointer:coarse){
  :is(#nextgen-workspace,#ng-editor,.ng-search-dialog,.ng-workie-surface,.workie-inline-editor)
  :is(button.ng-button,button.p4-btn,details[data-action-menu]>summary):not(:where([data-ng-view])){min-block-size:var(--workie-action-touch);}

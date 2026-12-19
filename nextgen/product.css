@@ -1,34 +1,7 @@
 /* The five destinations share one functional control layer and a quiet,
    responsive reading surface. Accent color identifies actions and data. */
-:root {
-  --product-paper:#f4f3f7;
-  --product-surface:#fff;
-  --product-ink:#242432;
-  --product-muted:#5a5a70;
-  --product-action:#42467c;
-  --product-on-action:#fff;
-  --product-line:#d3d1df;
-  --product-well:#ecebf4;
-  --product-glow:#e6e6f5;
-  --product-danger:#9b3544;
-  --product-shadow:0 1px 0 #fff inset,0 1px 2px #2a255313,0 14px 36px #32274712;
-  --product-max:1400px;
-  --product-control-edge:#87839f;
-}
-:root.dark {
-  --product-paper:#1a1a24;
-  --product-surface:#242434;
-  --product-ink:#f6f2f9;
-  --product-muted:#c5c2d5;
-  --product-action:#c1c2f8;
-  --product-on-action:#2c305a;
-  --product-line:#54536d;
-  --product-control-edge:#8c88a3;
-  --product-well:#33334a;
-  --product-glow:#343452;
-  --product-danger:#ffabb7;
-  --product-shadow:0 1px 0 #e3d8ff18 inset,0 2px 4px #08081164,0 16px 36px #08081142;
-}
+:root {--product-max:1400px;--product-danger:#9b3544;}
+:root.dark {--product-danger:#ffabb7;}
 body.ng-active:has(#nextgen-workspace[data-route]) {
   --v3-rim:var(--product-line);
   --v3-control:var(--product-surface);
@@ -109,16 +82,32 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 }
 .v3-chart-category:hover { background:color-mix(in srgb,var(--product-well) 60%,transparent); }
 .v3-chart-category[aria-pressed="true"] { background:var(--product-well); }
-.v3-chart-block { border-radius:6px; background:var(--product-glow); box-shadow:inset 0 0 0 1px var(--product-line); }
-.v3-chart-category[aria-pressed="true"] .v3-chart-block { box-shadow:0 2px 7px #27266024,inset 0 0 0 1px var(--product-line); }
+.v3-instrument {
+  /* Series colours are independent of the workspace accent and selection. */
+  --v3-paid:#357B67;
+  --v3-grant:#9D7038;
+  --v3-grant-stripe:#7D5628;
+  --v3-cash:#61799C;
+  --v3-unfunded:#6E6C67;
+  --v3-grant-pattern:repeating-linear-gradient(135deg,var(--v3-grant-stripe) 0 1px,transparent 1px 5px);
+}
+:root.dark .v3-instrument {
+  --v3-paid:#5BA88F;
+  --v3-grant:#DFB77D;
+  --v3-grant-stripe:#AA8350;
+  --v3-cash:#8598B9;
+  --v3-unfunded:#A09D97;
+}
+.v3-chart-block { border-radius:6px; background:var(--v3-unfunded); box-shadow:none; }
+.v3-chart-block[data-known="false"] {
+  background:repeating-linear-gradient(135deg,var(--product-control-edge) 0 1px,transparent 1px 5px);
+}
+.v3-chart-category[aria-pressed="true"] .v3-chart-block { box-shadow:none; }
 .v3-chart-link { border-color:var(--product-muted); opacity:.65; }
-.v3-chart-covered { background:linear-gradient(148deg,#9697da,#6268b8 70%,#535aa5); box-shadow:0 1px 0 #f6f5ff55 inset; }
-.v3-chart-expected { background:repeating-linear-gradient(135deg,#78502c 0 1px,transparent 1px 5px),#edc99d; }
-.v3-chart-paid { background:linear-gradient(145deg,#4a957c,#2d755f); }
-.v3-chart-legend i { background:#676cb8; }
-.v3-chart-legend i[data-swatch="1"] { background:repeating-linear-gradient(135deg,#78502c 0 1px,#edc99d 1px 5px); }
-.v3-chart-legend i[data-swatch="2"] { background:var(--product-glow); border-color:var(--product-line); }
-.v3-chart-legend i[data-swatch="3"] { background:#39836b; }
+.v3-chart-covered,.v3-chart-legend i[data-swatch="0"] { background:var(--v3-cash); box-shadow:none; }
+.v3-chart-expected,.v3-chart-legend i[data-swatch="1"] { background:var(--v3-grant-pattern),var(--v3-grant); }
+.v3-chart-legend i[data-swatch="2"] { background:var(--v3-unfunded); border:0; }
+.v3-chart-paid,.v3-chart-legend i[data-swatch="3"] { background:var(--v3-paid); }
 .v3-chart-caption b,.v3-insight-name>span { color:var(--product-action); }
 .v3-insight { background:var(--product-well); box-shadow:none; }
 .v3-insight-name small { color:var(--product-muted); }
@@ -269,8 +258,8 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .ng-trip-row:hover { background:var(--product-well); }
 .ng-period-dashboard { padding:.5rem 0 1.1rem; }
 .ng-period-chart { background:var(--product-surface); border-radius:15px; padding:.28rem; }
-.ng-period-point i { background:#676cb8; }
-.ng-period-point i[data-kind="spending"] { background:#a85c72; }
+.ng-period-point i { background:var(--product-action); }
+.ng-period-point i[data-kind="spending"] { background:#9F7448; }
 .ng-settings-grid>.ng-surface { background:var(--product-surface); border:0; border-radius:17px; box-shadow:var(--product-shadow); }
 .ng-budget-transfer-dialog .ng-button.primary {
   background:var(--product-action); color:var(--product-on-action); box-shadow:none;

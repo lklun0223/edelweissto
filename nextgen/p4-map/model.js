@@ -57,7 +57,8 @@ export const stageName = stage => stage.mode === 'stay' ? places[stage.to].name 
 export function routePoints(stage) {
   const {lon:a,lat:b}=places[stage.from], {lon:c,lat:d}=places[stage.to];
   if(stage.geometry)return stage.geometry;
-  if (stage.persisted||stage.mode !== 'flight') return [[a,b],[c,d]];
+  if(stage.persisted)return [];
+  if (stage.mode !== 'flight') return [[a,b],[c,d]];
   const radians=Math.PI/180;
   const vector=(lon,lat)=>[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];
   const from=vector(a*radians,b*radians),to=vector(c*radians,d*radians);

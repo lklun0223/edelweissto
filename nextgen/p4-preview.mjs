@@ -1,5 +1,6 @@
+import {housingOrder,housingOrderEditor} from './housing-order.mjs';
 import {translate} from './i18n.mjs';
-import {persistedItinerary,mappedStages} from './itinerary.mjs';
+import {persistedItinerary,mappedStages,stageHasMap} from './itinerary.mjs';
 import {itineraryLocations,needsLocationLookup,locationKey,locationResult,resolveLocation,chooseLocation} from './locations.mjs';
 import {displayMoney,displayPayment,displayMode} from './currency-display.mjs';
 import {itineraryForm,readItineraryForm} from './itinerary-editor.mjs';
@@ -30,7 +31,7 @@ const icon=name=>'<svg width="17" height="17" viewBox="0 0 24 24" aria-hidden="t
   '" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const modeIcon=stage=>icon(({flight:'Flight',train:'Train',bus:'Coach',stay:'Stay'})[stage.mode]??'Map');
 const categories=Object.fromEntries(CATEGORIES.map(({id,name})=>[id,name]));
-const paymentLabels={CASH:'Cash',DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',OTHER:'Other'};
+const paymentLabels={CASH:'Cash',CARD:'Card',DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',OTHER:'Other'};
 const statusNames={DRAFT:'Draft',PLANNED:'Planned',CONFIRMED:'Reserved',CANCELLED:'Cancelled',COMPLETED:'Completed'};
 const state={
   Budget:{selection:'flight',filter:'all',sort:'category',opened:false,payments:false,notes:false},
@@ -173,6 +174,7 @@ function pill(text,display=text){
   return '<span class="p4-pill" data-tone="'+theme+'">'+esc(display)+'</span>';
 }
 function board(model,ledger,isTrip,empty){
+  const t=key=>esc(translate(key,ledger.settings.language));
   const trips=ledger.records.filter(row=>row.entity==='trip');
   const plan=planPosition(model);
   const capacity=travelFunding(model,trips);
@@ -184,8 +186,8 @@ function board(model,ledger,isTrip,empty){
   const totals=expenditureSummary(paid.paid,isTrip?capacity.tripsOutstanding:plan.total);
   const available=isTrip?capacity.expected:model.expected;
   const balance=isTrip?capacity.expectedAfter:plan.expectedPosition;
-  const valuePanel=(list,name,summary)=>'<section class="p4-board-side"><header><h2>'+name+'</h2>'+summary+'</header><dl>'+
-    list.map(([key,label,value,reference])=>'<div><dt>'+label+'</dt><dd'+negative(value)+'>'+
+  const valuePanel=(list,name,summary)=>'<section class="p4-board-side"><header><h2>'+t(name)+'</h2>'+summary+'</header><dl>'+
+    list.map(([key,label,value,reference])=>'<div><dt>'+t(label)+'</dt><dd'+negative(value)+'>'+
       (empty||value==null?'<span class="workie-missing-value" aria-label="'+(empty?'No saved amount':'Amount unavailable')+'">—</span>':
         '<span class="p4-money" data-board-number="'+key+'" data-cents="'+value+'">'+approxText(reference)+
         esc(fmt(value).replace(/^HKD /,''))+'</span>')+'</dd></div>').join('')+'</dl></section>';
@@ -218,9 +220,10 @@ function attachBoardMotion(root,route){
     component.set(format.formatToParts(value/100));
   }
 }
-function lineItem(record,amount,subtitle,status,second){
+const remainingText=(value,ledger)=>ledger.settings.language==='zh-Hant'?'尚欠 '+value:value+' left';
+function lineItem(record,amount,subtitle,status,second,language){
   return '<button type="button" class="p4-row" data-record="'+esc(record.id)+'"><span class="p4-row-meta">'+
-    '<strong>'+esc(record.data.description)+'</strong>'+(subtitle?'<span>'+esc(subtitle)+'</span>':'')+pill(status)+
+    '<strong>'+esc(record.data.description)+'</strong>'+(subtitle?'<span>'+esc(subtitle)+'</span>':'')+pill(status,translate(status,language))+
     '</span><span class="p4-row-values"><b>'+esc(amount)+'</b>'+(second?'<span>'+esc(second)+'</span>':'')+'</span>'+
     '<span class="p4-row-arrow">'+icon('ChevronRight')+'</span></button>';
 }
@@ -239,6 +242,9 @@ function expenseGroups(records,indexed,{ledger,scope,renderRow,sort='category'})
   if(!records.length)return '';
   const groups=[...CATEGORIES,{id:'UNCLASSIFIED',name:'Unclassified'}].map(category=>({...category,
     rows:records.filter(row=>(categories[row.data.category]?row.data.category:'UNCLASSIFIED')===category.id)})).filter(group=>group.rows.length);
+  if(sort==='category')for(const group of groups){
+    if(group.id==='HOUSING')group.rows=housingOrder(group.rows);
+  }
   if(sort==='cost-desc')groups.sort((a,b)=>{
     const av=sumKnown(a.rows.map(row=>indexed.get(row.id)?.planned??null)),bv=sumKnown(b.rows.map(row=>indexed.get(row.id)?.planned??null));
     return av===null?bv===null?0:1:bv===null?-1:bv-av;
@@ -247,12 +253,13 @@ function expenseGroups(records,indexed,{ledger,scope,renderRow,sort='category'})
     button('Collapse all','collapse-groups','','','data-group-scope="'+esc(scope)+'"')+'</div>')+groups.map(group=>{
     const key=scope+':'+group.id,open=expenseExpansion.get(key)!==false;
     return '<details class="p4-expense-group" data-expense-group="'+esc(key)+'" data-group-scope="'+esc(scope)+'"'+(open?' open':'')+'><summary>'+
-      '<span class="p4-category-icon">'+icon(categorySymbols[group.id]??'Note')+'</span><span class="p4-category-name">'+esc(group.name)+
+      '<span class="p4-category-icon">'+icon(categorySymbols[group.id]??'Note')+'</span><span class="p4-category-name">'+esc(translate(group.name,ledger.settings.language))+
       ' <small>'+group.rows.length+'</small></span><span class="p4-category-subtotal" aria-label="Planned subtotal">'+groupSubtotal(group.rows,indexed,ledger)+
       '</span><span class="p4-category-chevron" aria-hidden="true">⌄</span></summary><div class="p4-category-records">'+group.rows.map(renderRow).join('')+'</div></details>';
   }).join('');
 }
 function budgetList(records,model,current,ledger){
+  const t=key=>esc(translate(key,ledger.settings.language));
   const indexed=new Map(model.obligations.map(value=>[value.id,value]));
   const filtered=records.filter(row=>row.entity==='trip_budget_item'?current.filter==='REFUNDABLE'&&isRefundable(row):
     current.filter==='all'||current.filter==='REFUNDABLE'&&isRefundable(row)||row.data.category===current.filter);
@@ -264,7 +271,7 @@ function budgetList(records,model,current,ledger){
     const meta=[current.sort==='category'?'':categories[row.data.category]??'Unclassified',badge].filter(Boolean).join(' · ');
     if(!entry)return lineItem(row,fmt(Math.round(row.data.amount*100),row.data.currency),meta,'Excluded from funding','');
     return lineItem(row,moneyText(ledger,entry.required,entry.currency,entry.planned),meta,payState(entry),
-      entry.complete?'Closed in plan':entry.remaining>0&&entry.remaining!==entry.required?moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left':'');
+      entry.complete?t('Closed in plan'):entry.remaining>0&&entry.remaining!==entry.required?remainingText(moneyText(ledger,entry.remaining,entry.currency,entry.cents),ledger):'',ledger.settings.language);
   };
   if(!filtered.length)return '<p class="p4-empty">No items in this category.</p>';
   return expenseGroups(filtered,indexed,{ledger,scope:'Budget',renderRow:itemHTML,sort:current.sort});
@@ -291,16 +298,17 @@ function tripList(records,model,ledger,current,tripPlanningExamples){
   return filtered.map(([row,value])=>{
     const saved=persistedItinerary(ledger,row),measure=saved&&schedule(saved);
     return lineItem(row,fmt(value.total),[row.data.destination,tripDateLabel(row,tripPlanningExamples,ledger.settings.language)].filter(Boolean).join(' · '),
-      translate(statusNames[row.data.status]??row.data.status,ledger.settings.language),row.data.status==='CANCELLED'?'Excluded from funding':
-        fmt(value.outstanding)+' left'+(measure&&!measure.untimed?' · '+duration(measure.total):''));
+      statusNames[row.data.status]??row.data.status,row.data.status==='CANCELLED'?translate('Excluded from funding',ledger.settings.language):
+        remainingText(fmt(value.outstanding),ledger)+(measure&&!measure.untimed?' · '+durationText(measure.total,ledger.settings.language):''),ledger.settings.language);
   }).join('');
 }
 
 function paymentHistory(ledger,entries){
+  const t=key=>esc(translate(key,ledger.settings.language));
   const lookup=new Map(ledger.records.map(row=>[row.id,row]));
   const ids=[...new Set(entries.flatMap(value=>[...value.paymentIds,...value.refundIds]))];
   const records=ids.map(id=>lookup.get(id)).filter(Boolean).sort((a,b)=>(b.data.date??'').localeCompare(a.data.date??''));
-  if(!records.length)return '<div class="p4-empty p4-empty-payment">No payments</div>';
+  if(!records.length)return '<div class="p4-empty p4-empty-payment">'+t('No payments')+'</div>';
   return '<div class="p4-ledger">'+records.map(record=>{
     const data=record.data, native=Math.round(data.amount*100)*(data.kind==='REFUND'?-1:1);
     const value=paymentValue(ledger,record);
@@ -308,32 +316,33 @@ function paymentHistory(ledger,entries){
     const metadata=[paymentLabels[data.payment_method]?translate(paymentLabels[data.payment_method],ledger.settings.language):null,
       lookup.get(data.account_id)?.data.description].filter(Boolean).join(' · ');
     const effect=weeklyBalanceEffect(record,lookup)==='BUDGET_ONLY'?'Budget only':data.kind==='REFUND'?'Adds to balance':'Deducts from balance';
-    return '<div class="p4-payment" data-record-id="'+esc(record.id)+'"><div><strong>'+esc(data.description)+'</strong><small>'+prettyDate(data.date)+' · '+effect+'</small>'+(metadata?'<small>'+esc(metadata)+'</small>':'')+
+    return '<div class="p4-payment" data-record-id="'+esc(record.id)+'"><div><strong>'+esc(data.description)+'</strong><small>'+prettyDate(data.date)+' · '+t(effect)+'</small>'+(metadata?'<small>'+esc(metadata)+'</small>':'')+
       (foreign?'<small>'+(data.settlement_hkd==null?(value==null?'No dated valuation':'≈ '+fmt(value)+' historical reference')+
-        ' · Settlement unconfirmed':'Confirmed '+fmt(value))+'</small>':'')+'</div><b>'+paymentText(ledger,record)+'</b><div class="p4-payment-actions">'+button('Edit payment','edit-payment','Pencil','p4-icon-button','aria-label="Edit '+esc(data.description)+'" title="Edit payment" data-payment="'+esc(record.id)+'"')+
-      (data.kind==='REFUND'||isSnapshotSettlement(record)?'':button('Record refund','refund-payment','','','data-payment="'+esc(record.id)+'" data-cost="'+
+        ' · Settlement unconfirmed':'Confirmed '+fmt(value))+'</small>':'')+'</div><b>'+paymentText(ledger,record)+'</b><div class="p4-payment-actions">'+button(t('Edit payment'),'edit-payment','Pencil','p4-icon-button','aria-label="Edit '+esc(data.description)+'" title="Edit payment" data-payment="'+esc(record.id)+'"')+
+      (data.kind==='REFUND'||isSnapshotSettlement(record)?'':button(t('Record refund'),'refund-payment','','','data-payment="'+esc(record.id)+'" data-cost="'+
         esc(entries.find(entry=>entry.paymentIds.includes(record.id))?.id)+'"'))+'</div></div>';
   }).join('')+'</div>';
 }
 function disclosures(ledger,entries,note,current){
+  const t=key=>esc(translate(key,ledger.settings.language));
   const count=new Set(entries.flatMap(value=>[...value.paymentIds,...value.refundIds])).size;
   return '<div class="p4-disclosures"><details data-disclose="payments"'+(current.payments&&count?' open':'')+'><summary>'+icon('Payment')+
-    'Payment history <span>'+count+'</span></summary>'+paymentHistory(ledger,entries)+'</details>'+
+    t('Payment history')+' <span>'+count+'</span></summary>'+paymentHistory(ledger,entries)+'</details>'+
     '<details data-disclose="notes"'+(current.notes?' open':'')+'><summary>'+icon('Note')+
-    'Notes'+(note?'<span class="p4-note-preview">'+esc(note.slice(0,100))+'</span>':button('Add note','note-edit','Plus','p4-note-add'))+
-    '</summary>'+(note?'<p class="p4-note">'+esc(note)+'</p>'+button('Edit note','note-edit','Pencil'):'')+'</details></div>';
+    t('Notes')+(note?'<span class="p4-note-preview">'+esc(note.slice(0,100))+'</span>':button(t('Add note'),'note-edit','Plus','p4-note-add'))+
+    '</summary>'+(note?'<p class="p4-note">'+esc(note)+'</p>'+button(t('Edit note'),'note-edit','Pencil'):'')+'</details></div>';
 }
 function layoutTitle(record,isTrip,summary,tripPlanningExamples,language){
   const data=record.data;
-  const context=isTrip?esc(tripDateLabel(record,tripPlanningExamples,language)):esc(categories[data.category]??'Budget item');
+  const context=isTrip?esc(tripDateLabel(record,tripPlanningExamples,language)):esc(translate(categories[data.category]??'Budget item',language));
   const desc=isTrip?'<div class="p4-record-route"><span>'+icon('Map')+' '+esc(data.destination)+'</span>'+summary+'</div>':
     '<div class="p4-record-states">'+summary+'</div>';
   const t=key=>esc(translate(key,language));
   const actions=isTrip?recordOptions(t('More trip actions'),
-    button(t('Edit trip'),'edit','Pencil')+button(t('Import from AI'),'planning-ai','Note')+
+    button(t('Edit trip'),'edit','Pencil')+button(t('AI Import'),'planning-ai','Note')+
     (data.status!=='CANCELLED'?button(t('Cancel trip'),'cancel-trip','','p4-danger'):'')+
     button(t('Delete trip'),'delete','Trash','p4-danger'),true,true):
-    button('Edit item','edit','Pencil')+button('Record payment','payment','Payment')+
+    button(t('Edit'),'edit','Pencil')+button(t('Record payment'),'payment','Payment','p4-payment-action')+
     recordOptions(t('Item actions'),button(t('Delete item'),'delete','Trash','p4-danger'),true);
   return '<header class="p4-detail-head p4-record-header'+(isTrip?' p4-dossier-head':'')+'"><div class="p4-detail-tools">'+
     button(t(isTrip?'All trips':'All items'),'back','ArrowLeft','p4-back')+
@@ -355,24 +364,25 @@ function paidText(ledger,entry){
  return buckets.size?[...buckets].map(([code,value])=>fmt(value,code)).join(' · ')+(displayMode(ledger)==='HKD'?' · Dated rate needed':''):fmt(0,entry.currency);
 }
 function financialFlow(entry,ledger){
+  const t=key=>esc(translate(key,ledger.settings.language));
   const numbers=[entry.original,entry.planned,entry.paid];
   const comparable=numbers.every(value=>value!==null&&value>=0);
   const top=comparable?Math.max(...numbers):0;
   const scaleRows=[
     ['original','Original plan',entry.originalNative,entry.originalCurrency,entry.original],
-    ['planned','Current estimate',entry.required,entry.currency,entry.planned],
+    ['planned','Current budget',entry.required,entry.currency,entry.planned],
     ['paid','Recorded payment',entry.paidNative,entry.currency,entry.paid],
   ];
-  return '<section class="p4-flow" aria-labelledby="p4-flow-title"><header><div><h3 id="p4-flow-title">Financial flow</h3>'+
-    '<p>'+(top?'Shared HKD scale':'Currency valuation needed for comparison')+'</p></div>'+
+  return '<section class="p4-flow" aria-labelledby="p4-flow-title"><header><div><h3 id="p4-flow-title">'+t('Financial flow')+'</h3>'+
+    '<p>'+t(top?'Shared HKD scale':'Currency valuation needed for comparison')+'</p></div>'+
     '</header>'+
     '<div class="p4-flow-rows">'+scaleRows.map(([kind,label,native,currency,converted])=>
-      '<div class="p4-flow-row" data-flow="'+kind+'"><span><i aria-hidden="true"></i>'+label+'</span><div class="p4-flow-track" aria-hidden="true">'+
+      '<div class="p4-flow-row" data-flow="'+kind+'"><span><i aria-hidden="true"></i>'+t(label)+'</span><div class="p4-flow-track" aria-hidden="true">'+
       (top?'<i style="--bar:'+100*converted/top+'%"></i>':'')+'</div><div class="p4-flow-value"><b'+(kind==='planned'?' data-motion-anchor="money"':'')+'>'+(kind==='paid'?paidText(ledger,entry):moneyText(ledger,native,currency,converted))+'</b>'+'</div></div>').join('')+'</div>'+
-    '<div class="p4-flow-result"><div><span>Outstanding obligation</span><strong>'+moneyText(ledger,entry.remaining,entry.currency,entry.cents)+'</strong>'+
-    (entry.complete?'<small>The plan is closed. The unpaid portion is no longer an obligation.</small>':'')+'</div>'+
-    (entry.complete&&entry.original!==null&&entry.paid!==null?'<div><span>Difference from original estimate</span><strong>≈ '+
-      fmt(difference(entry.original,entry.paid))+'</strong><small>Reference comparison · settlement may differ</small></div>':'')+'</div></section>';
+    '<div class="p4-flow-result"><div><span>'+t('Outstanding obligation')+'</span><strong>'+moneyText(ledger,entry.remaining,entry.currency,entry.cents)+'</strong>'+
+    (entry.complete?'<small>'+t('The plan is closed. The unpaid portion is no longer an obligation.')+'</small>':'')+'</div>'+
+    (entry.complete&&entry.original!==null&&entry.paid!==null?'<div><span>'+t('Difference from original estimate')+'</span><strong>≈ '+
+      fmt(difference(entry.original,entry.paid))+'</strong><small>'+t('Reference comparison · settlement may differ')+'</small></div>':'')+'</div></section>';
 }
 function refundableDetails(entry,ledger,{compact=false}={}){
   if(!entry?.refundable)return '';
@@ -385,7 +395,7 @@ function refundableDetails(entry,ledger,{compact=false}={}){
 }
 const pendingDuration=(t,showLabel=false)=>'<span class="p4-duration-pending" aria-label="'+t('Duration has not been recorded')+'">'+
   (showLabel?t('Duration pending'):'—')+'</span>';
-const timeSkeleton=(label,kind='duration')=>'<span class="workie-amount-placeholder p4-time-skeleton" data-time-missing="'+kind+'" role="img" aria-label="'+label+'"></span>';
+const missingTime=(label,kind='duration')=>'<span class="workie-missing-value" data-time-missing="'+kind+'" aria-label="'+label+'">—</span>';
 function durationText(minutes,language){
   if(language!=='zh-Hant')return duration(minutes);
   const hours=Math.floor(minutes/60),remaining=minutes%60;
@@ -437,9 +447,9 @@ function stageDetails(row,editing=false,language){
   const clock=(moment,place,date,kind)=>{
     const value=localTime(moment,place,true,language==='zh-Hant'?'zh-HK':'en-GB');
     return (Number.isFinite(moment)&&value!=='Time unknown'?esc(value):
-      (date?'<span>'+esc(date)+'</span>':'')+timeSkeleton(t(kind==='departure'?'Departure time has not been recorded':'Arrival time has not been recorded'),kind));
+      (date?'<span>'+esc(date)+'</span>':'')+missingTime(t(kind==='departure'?'Departure time has not been recorded':'Arrival time has not been recorded'),kind));
   };
-  return '<div class="p4-stage-title"'+(editing?'':' data-stage-summary')+'><div><p>'+modeIcon(row)+' '+t(modeLabels[row.mode])+' '+pill(t(row.status))+'</p>'+
+  return '<div class="p4-stage-title"'+(editing?'':' data-stage-summary')+'><div><p>'+modeIcon(row)+' '+t(modeLabels[row.mode])+' '+pill(row.status,t(row.status))+'</p>'+
     '<h3>'+esc(stageName(row))+'</h3></div><div class="p4-stage-time"><small>'+t('Time')+'</small><strong>'+
     (row.minutes===null?pendingDuration(t,true):fmt(row.minutes))+'</strong></div></div>'+
     '<dl class="p4-local-times"'+(editing?'':' data-stage-summary')+'><div><dt>'+t(stay?'Arrive':'Depart')+'</dt><dd>'+
@@ -469,6 +479,7 @@ function itineraryRows(sc,active,language){
       (row.minutes===null?pendingDuration(t):esc(durationText(row.minutes,language)))+'</b></span></button></li>').join('')+'</ol>';
 }
 function tripFinances(ledger,model,record,current){
+  const t=key=>esc(translate(key,ledger.settings.language));
   const value=tripValues(ledger,model,record);
   const obligations=value.plan.obligations;
   const byId=new Map(obligations.map(entry=>[entry.id,entry]));
@@ -478,13 +489,13 @@ function tripFinances(ledger,model,record,current){
     return '<div class="p4-cost-row"><div><strong>'+esc(item.data.description)+'</strong><small>'+
       esc([categories[item.data.category],isRefundable(item)?translate('Refundable',ledger.settings.language):null].filter(Boolean).join(' · '))+'</small></div><div><b>'+
       (entry?moneyText(ledger,entry.required,entry.currency,entry.planned):fmt(Math.round(item.data.amount*100),item.data.currency))+'</b>'+
-      (entry?'<small>'+moneyText(ledger,entry.remaining,entry.currency,entry.cents)+' left</small><small>Paid · '+paidText(ledger,entry)+'</small>':
+      (entry?'<small>'+remainingText(moneyText(ledger,entry.remaining,entry.currency,entry.cents),ledger)+'</small><small>'+t('Recorded payment')+' · '+paidText(ledger,entry)+'</small>':
         '<small>Excluded from funding</small>')+'</div><div class="p4-cost-actions">'+
-      (entry?button('Payment','trip-payment','Payment','','aria-label="Record payment for '+esc(item.data.description)+'" '+id):'')+
-      recordOptions('Cost actions',button('Edit cost','edit-cost','Pencil','',id)+button('Delete cost','delete-cost','','p4-danger',id))+'</div>'+refundableDetails(entry,ledger,{compact:true})+'</div>';
+      (entry?button(t('Payment'),'trip-payment','Payment','','aria-label="Record payment for '+esc(item.data.description)+'" '+id):'')+
+      recordOptions(t('Cost actions'),button(t('Edit cost'),'edit-cost','Pencil','',id)+button(t('Delete cost'),'delete-cost','','p4-danger',id),true)+'</div>'+refundableDetails(entry,ledger,{compact:true})+'</div>';
   }});
-  return '<section class="p4-trip-costs"><header><h3>'+esc(translate('Trip finances',ledger.settings.language))+'</h3><dl><div><dt>Estimated total</dt><dd>'+fmt(value.total)+
-    '</dd></div><div><dt>Paid so far</dt><dd>'+fmt(value.paid)+'</dd></div><div><dt>Still to pay</dt><dd>'+fmt(value.outstanding)+
+  return '<section class="p4-trip-costs"><header><h3>'+esc(translate('Trip finances',ledger.settings.language))+'</h3><dl><div><dt>'+t('Estimated total')+'</dt><dd>'+fmt(value.total)+
+    '</dd></div><div><dt>'+t('Paid so far')+'</dt><dd>'+fmt(value.paid)+'</dd></div><div><dt>'+t('Still to pay')+'</dt><dd>'+fmt(value.outstanding)+
     '</dd></div></dl></header>'+(linked?'<div class="p4-cost-list"><h4>'+esc(translate('Linked costs',ledger.settings.language))+'</h4>'+linked+'</div>':'')+
     disclosures(ledger,obligations,record.data.note,current)+'</section>';
 }
@@ -566,12 +577,12 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
   header.append(tools);
   const create=()=>changeEdit('create');
   tools.querySelector('[data-act=add]').onclick=create;
-  outer.innerHTML=board(model,ledger,isTrip,!records.length)+'<div class="p4-split"><aside class="p4-list" aria-label="'+(isTrip?t('Trips'):'Budget items')+
-    '"><header><div><h2>'+(isTrip?t('Trip plans'):'Budget items')+'</h2><span>'+records.length+'</span></div>'+
-    '<div class="p4-list-toolbar"><details class="p4-list-tools" data-action-menu><summary aria-label="'+t('Sort & filter')+'" title="'+t('Sort & filter')+'">'+icon('Filter')+'<span>'+t('Sort & filter')+'</span></summary><div class="p4-list-controls workie-action-popup" popover="manual" data-align="end"><label><span>Filter</span><select data-filter aria-label="'+(isTrip?t('Filter trips'):'Filter categories')+'">'+
-    options(isTrip?Object.fromEntries(Object.entries(filtersTrips).map(([key,label])=>[key,translate(label,language)])):filtersBudget,current.filter)+'</select></label><label><span>Sort</span><select data-sort aria-label="Sort records">'+
+  outer.innerHTML=board(model,ledger,isTrip,!records.length)+'<div class="p4-split"><aside class="p4-list" aria-label="'+(t(isTrip?'Trips':'Budget items'))+
+    '"><header><div><h2>'+(t(isTrip?'Trip plans':'Budget items'))+'</h2><span>'+records.length+'</span></div>'+
+    '<div class="p4-list-toolbar"><details class="p4-list-tools" data-action-menu><summary aria-label="'+t('Sort & filter')+'" title="'+t('Sort & filter')+'">'+icon('Filter')+'<span>'+t('Sort & filter')+'</span></summary><div class="p4-list-controls workie-action-popup" popover="manual" data-align="end"><label><span>'+t('Filter')+'</span><select data-filter aria-label="'+(isTrip?t('Filter trips'):'Filter categories')+'">'+
+    options(isTrip?Object.fromEntries(Object.entries(filtersTrips).map(([key,label])=>[key,translate(label,language)])):filtersBudget,current.filter)+'</select></label><label><span>'+t('Sort')+'</span><select data-sort aria-label="Sort records">'+
     options(isTrip?Object.fromEntries(Object.entries(sortsTrips).map(([key,label])=>[key,translate(label,language)])):sortsBudget,current.sort)+'</select></label>'+(!isTrip?'<div class="p4-menu-group-actions">'+button('Expand all','expand-groups','','','data-group-scope="Budget"')+button('Collapse all','collapse-groups','','','data-group-scope="Budget"')+'</div>':'')+'</div></details></div></header><div class="p4-rows" role="region" aria-label="'+t(isTrip?'Trip plans':'Budget items')+'"></div></aside>'+
-    '<article class="p4-detail" aria-label="'+(isTrip?'Trip details':'Budget item details')+'"></article></div>';
+    '<article class="p4-detail" aria-label="'+t(isTrip?'Trip details':'Budget item details')+'"></article></div>';
   content.append(outer);
   if(prerequisite)outer.querySelector('.p4-board').append(prerequisite);
   attachBoardMotion(outer,view);
@@ -610,6 +621,12 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     pendingLists.delete(view);
     animateRows(pending.bounds,pending.added);
   }
+  function mountHousingOrder(host,rows){
+    const group=host.querySelector('[data-expense-group$=":HOUSING"]>.p4-category-records');
+    if(!group)return;
+    const housing=rows.filter(row=>row.data.category==='HOUSING');
+    if(housing.length>1)group.prepend(housingOrderEditor(ledger,housing,save));
+  }
   function drawList(reflow=false){
     if(!records.length){
       list.innerHTML='<div class="p4-empty workie-empty-records"><strong>'+(isTrip?'Plan a trip':'Plan your costs')+'</strong>'+
@@ -618,6 +635,8 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     }
     const previous=reflow&&permitsMotion()?measureList():null;
     list.innerHTML=isTrip?tripList(records,model,ledger,current,tripPlanningExamples):budgetList(records,model,current,ledger);
+    if(!isTrip&&current.sort==='category'&&current.filter!=='REFUNDABLE')
+      mountHousingOrder(list,records.filter(row=>row.entity==='budget_item'));
     for(const row of list.querySelectorAll('[data-record]')){
       row.setAttribute('aria-pressed',String(row.dataset.record===current.selection));
     }
@@ -661,9 +680,9 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     else {
       const entry=model.obligations.find(value=>value.id===record.id);
       detail.dataset.state=!entry||entry.paid===null||entry.remaining===null?'partial':'complete';
-      detail.innerHTML=layoutTitle(record,false,pill(entry?payState(entry):'Excluded from funding')+
+      detail.innerHTML=layoutTitle(record,false,pill(entry?payState(entry):'Excluded from funding',t(entry?payState(entry):'Excluded from funding'))+
         (isRefundable(record)?pill(translate('Refundable',ledger.settings.language)):'')+
-        (entry?.complete?'<span>Closed in plan</span>':''))
+        (entry?.complete?'<span>'+t('Closed in plan')+'</span>':''),null,language)
         +(entry?financialFlow(entry,ledger)+refundableDetails(entry,ledger)+disclosures(ledger,[entry],record.data.note,current):'');
       const needed=entry&&prerequisiteFor([entry]);
       if(needed)detail.querySelector('.p4-flow').append(needed);
@@ -678,17 +697,18 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     detail.dataset.maturity=maturity;
     detail.dataset.state=itinerary?'complete':'partial';
     const status=statusNames[record.data.status]??record.data.status;
-    detail.innerHTML=layoutTitle(record,true,pill(t(status))+
+    detail.innerHTML=layoutTitle(record,true,pill(status,t(status))+
       '<span class="p4-plan-state">'+t(maturity)+'</span>',tripPlanningExamples,language)+
       (itinerary?'<section class="p4-geography" aria-label="'+t('Geographical timeline')+'"><div class="p4-map" aria-label="'+t('Travel route')+'">'+
         '<span class="p4-map-label">'+esc(record.data.destination||record.data.description)+'</span>'+
         '<div class="p4-route-controls" hidden>'+button(t('Replay route'),'replay','Play')+
-        button(t('Skip'),'skip','','','disabled')+'</div></div><p class="p4-map-caption"><span>'+t('Schematic connections · supplied route geometry only where verified')+'</span>'+
+        button(t('Skip'),'skip','','','disabled')+'</div></div><p class="p4-map-caption"><span>'+t('Lines show saved routes only.')+'</span>'+
         '<span class="p4-map-sources"><a aria-label="Natural Earth mapping sources" href="./nextgen/p4-map/sources.html" target="_blank" rel="noopener">Natural Earth</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · Photon</a></span></p><div class="p4-location-resolution"></div>'+
         '<div class="p4-timeline-slot"></div></section><div class="p4-trip-stages"><section class="p4-stage" aria-label="'+t('Selected stage')+'"></section>'+
         '<section class="p4-itinerary" aria-label="'+t('Stage-by-stage itinerary')+'"></section></div>':
         planningOverview(tripValues(ledger,model,record),example,maturity,language)+'<div class="p4-trip-stages"><section class="p4-stage"></section><section class="p4-itinerary"><header class="p4-itinerary-header"><h3>'+t('Itinerary')+'</h3>'+button(t('Add stage'),'add-stage','Plus')+'</header></section></div>')+
       tripFinances(ledger,model,record,current);
+    mountHousingOrder(detail,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===record.id));
     const primary=tripAction?.(record);
     if(primary)detail.querySelector('.p4-detail-actions').prepend(primary);
     else if(['DRAFT','PLANNED'].includes(record.data.status)){
@@ -711,7 +731,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       [['departure',row.from],['arrival',row.to]].filter(([prefix,key])=>
         !row.data[prefix+'_location']&&!Number.isFinite(places[key]?.lat)).map(([prefix])=>({row,prefix})));
     const pending=items.filter(item=>needsLocationLookup(item));
-    frame.querySelector('.p4-route-controls').hidden=!mapped.some(row=>row.mode!=='stay');
+    frame.querySelector('.p4-route-controls').hidden=!mapped.some(row=>row.mode!=='stay'&&row.geometry?.length);
     if(geometry!==mapGeometry){
       mapGeometry=geometry;
       const focused=frame.contains(document.activeElement);
@@ -747,32 +767,40 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       const result=locationResult(item.name,item.country),key=locationKey(item.name,item.country),draft=drafts.get(key);
       const present=result?.selected;
       const finding=needsLocationLookup(item);
-      if(finding&&!draft?.open)continue;
+
       const choices=result?.candidates??[];
-      const label=present?'Change match':result?.failed?'Retry search':'Choose location';
+      const label=finding?'Finding locations…':present?'Change match':result?.failed?'Retry search':'Choose location';
       const value=draft?.query??item.name+(item.country&&!item.name.toLowerCase().endsWith(item.country.toLowerCase())?', '+item.country:'');
       const selection=choices.some(row=>locationCandidateKey(row)===draft?.choice)?draft.choice:'';
       const html='<details data-location-key="'+esc(key)+'"'+(draft?.open?' open':'')+'><summary>'+esc(item.name)+' · '+t(label)+'</summary>'+
         '<div class="p4-location-controls">'+(present?'<small>'+esc(present.label)+'</small>':'')+
         '<label>'+t('Place and country')+'<input aria-label="'+t('Place and country')+'" value="'+esc(value)+'"></label>'+
-        button(t('Search locations'),'find-location','','','data-location-key="'+esc(key)+'"')+
+        button(t('Search locations'),'find-location','','',(finding?'disabled ':'')+'data-location-key="'+esc(key)+'"')+
         (choices.length?'<label>'+t('Matching places')+'<select aria-label="'+t('Matching places')+'"><option value="">'+t('Select a place')+'</option>'+
           choices.map(row=>{
             const id=locationCandidateKey(row);
             return '<option value="'+esc(id)+'"'+(selection===id?' selected':'')+'>'+esc(row.label)+(locationTypeLabels[row.kind]?' · '+t(locationTypeLabels[row.kind]):'')+'</option>';
           }).join('')+'</select></label>'+button(t('Use location'),'choose-location','','',
-            'data-location-key="'+esc(key)+'"'+(selection?'':' disabled')):present?'':'<small>'+t('No verified match. Try an exact name and country.')+'</small>')+'</div></details>';
+            'data-location-key="'+esc(key)+'"'+(selection?'':' disabled')):present||finding?'':'<small>'+t('No verified match. Try an exact name and country.')+'</small>')+'</div></details>';
       (present?resolved:unresolved).push(html);
     }
     for(const {row,prefix} of missing)unresolved.push('<div class="p4-location-missing"><span>'+esc(stageName(row))+'</span>'+
       button(t(prefix==='departure'?'Add departure location':'Add arrival location'),'add-stage-location','Plus','',
         'data-missing-stage="'+esc(row.id)+'"')+'</div>');
-    panel.hidden=!items.length&&!missing.length;
+    const stagesOpen=panel.querySelector('.p4-map-check')?.open;
+    const checks=itinerary.stages.filter(row=>!row.cancelled).map(row=>{
+      const status=!stageHasMap(row)?'Location unresolved':row.mode==='stay'?'Known location':
+        row.geometry?.length?'Saved route':'Locations only · no route geometry';
+      return '<div class="p4-location-missing"><span>'+esc(stageName(row))+' · '+t(status)+'</span>'+
+        button(t('Edit locations'),'add-stage-location','Pencil','','data-missing-stage="'+esc(row.id)+'"')+'</div>';
+    });
+    panel.hidden=!checks.length;
     panel.innerHTML=(pending.length&&mapped.length?'<small role="status">'+t('Finding locations…')+'</small>':'')+
       (unresolved.length?'<details class="p4-unresolved-locations"'+(unresolvedOpen?' open':'')+'><summary>'+
         t('Review locations')+' <span>'+unresolved.length+'</span></summary>'+unresolved.join('')+'</details>':'')+
       (resolved.length?'<details class="p4-resolved-locations"'+(expanded?' open':'')+'><summary>'+t('Adjust resolved locations')+'</summary>'+
-        resolved.join('')+'</details>':'');
+        resolved.join('')+'</details>':'')+
+      (checks.length?'<details class="p4-map-check"'+(stagesOpen?' open':'')+'><summary>'+t('Locations by stage')+'</summary>'+checks.join('')+'</details>':'');
     for(const node of panel.querySelectorAll('details[data-location-key]')){
       const tag=drafts.get(node.dataset.locationKey)?.focused;
       if(tag&&['summary','input','select','button'].includes(tag))node.querySelector(tag)?.focus({preventScroll:true});
@@ -825,7 +853,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     });
   }
   let stageDraft=null;
-  function editStage(adding=false){
+  function editStage(adding=false,locations=false){
     if(!decide())return;
     const trip=get(),itinerary=persistedItinerary(ledger,trip);
     const selected=itinerary?.stages.find(row=>row.id===stageSelection[trip.id]);
@@ -833,7 +861,9 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const data=source?.data??{trip_id:trip.id,sequence:Math.max(-1,...(itinerary?.stages.map(row=>row.data.sequence)??[]))+1,mode:'unknown',timing:'UNKNOWN',booking_status:'UNVERIFIED',planning_status:'PROPOSED'};
     stageDraft=source;stageEditing=true;current.opened=true;outer.dataset.open='true';outer.setAttribute('data-stage-editing','');
     const target=detail.querySelector('.p4-stage');
-    morph(target,()=>{target.innerHTML=itineraryForm(data,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===trip.id),!source,language);},()=>target.querySelector('[name=description]'));
+    morph(target,()=>{target.innerHTML=itineraryForm(data,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===trip.id),!source,language);
+      if(locations)target.querySelector('details').open=true;
+    },()=>target.querySelector(locations?'[name=departure_location]':'[name=description]'));
   }
   function selectRecord(id){
     if(!decide())return;
@@ -932,7 +962,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     }
     if(action==='add-stage-location'&&decide()){
       const record=get();
-      if(record){stageSelection[record.id]=control.dataset.missingStage;editStage();}
+      if(record){stageSelection[record.id]=control.dataset.missingStage;editStage(false,true);}
       return;
     }
     if(action==='find-location'||action==='choose-location'){

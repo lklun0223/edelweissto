@@ -1,3 +1,4 @@
+import {housingOrderEditor} from './housing-order.mjs';
 import {planningDeletion,preparePlanningDeletion} from './planning-deletion.mjs';
 import {displayMoney,displayMode} from './currency-display.mjs';
 import {cachedReference} from './reference-cache.mjs';
@@ -40,7 +41,7 @@ const names={
   course:'Course approval',housing_option:'Housing option',
 };
 const optionLabels={
-  DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',
+  CARD:'Card',DEBIT_CARD:'Debit card',CREDIT_CARD:'Credit card',BANK_TRANSFER:'Bank transfer',E_WALLET:'E-wallet',
   BUDGET_ONLY:'Budget only',TRACKED:'Affects weekly balance',
   TRANSPORT:'Transport',HOUSING:'Housing',FOOD:'Food',LEISURE:'Leisure',
   OTHERS:'Others',
@@ -587,8 +588,8 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   lesson_date:'Lesson date (optional)',end_time:'End time',rate_override:'Hourly rate override',
   related_id:'Original record',budget_item_id:'Budget item',rule_id:'Bill rule',trip_id:'Journey',
   included_in_general_id:'Included in General total',
-  payment_method:'Payment Method',account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'Citi EUR account',
-  cash_target:'EUR Cash target',bank_target:'Citi EUR target',reserved_hkd:'HKD Reserved Funds',cash_eur:'EUR Cash allocation',
+  display_order:'Housing order',payment_method:'Payment Method',account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'Citi EUR account',
+  remaining_eur:'Remaining Planned FX (EUR reference)',cash_target:'EUR Cash target',bank_target:'Citi EUR target',reserved_hkd:'HKD Reserved Funds',cash_eur:'EUR Cash allocation',
   bank_eur:'Projected Citi EUR balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening Citi EUR',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
@@ -606,7 +607,7 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   const rule=schema[entity]?.[key];
   if(typeof value==='boolean')return tr(value?'Yes':'No');
   if(key==='settlement_hkd'||['hkd_paid','reserved_hkd','fee_hkd','reserve_hkd','reference_cost_hkd'].includes(key))return amount(cents(value),'HKD');
-  if(['eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
+  if(['remaining_eur','eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
   if((key==='amount'||rule?.type==='money')&&record.currency)return amount(cents(value),record.currency,['expense','cash_event','income_entry','savings_deposit','bill_payment','account_transfer'].includes(entity)&&key==='amount'?{...options,hkd:paymentValue(ledger,{data:record}),approx:record.settlement_hkd==null}:options);
   if(rule?.enum)return tr(optionLabels[value]??value);
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});
@@ -819,7 +820,7 @@ function applyTheme(theme) {
   document.documentElement.classList.toggle('dark',theme==='dark');
   document.documentElement.classList.toggle('light',theme==='light');
   document.documentElement.style.colorScheme=theme;
-  document.querySelector('meta[name="theme-color"]').content=theme==='dark'?'#12131c':'#f1f3f9';
+  document.querySelector('meta[name="theme-color"]').content=getComputedStyle(document.documentElement).getPropertyValue('--product-paper').trim();
   document.querySelector('#ng-theme')?.setAttribute('aria-pressed',String(theme==='dark'));
   try {localStorage.setItem('workie_nextgen_theme',theme);} catch {}
 }
@@ -936,7 +937,7 @@ function overview() {
   const projected=planned?difference(model.expected,funding.total):null;
   const entrance=homeArrivalPending;homeArrivalPending=false;
   const figures=new Map(),animations=[],reveals=[];
-  const previous=pendingHomeFigures;
+  const previous=pendingHomeFigures??lastHomeFigures;
   const previousChart=pendingHomeChart;
   pendingHomeFigures=null;
   pendingHomeChart=null;
@@ -946,7 +947,7 @@ function overview() {
   const flip=(key,parts,currencyContext=false)=>{
     const component=flipNumber(parts,{live:true,currencyContext});
     if(currencyContext)longest=Math.max(longest,Number(component.element.dataset.length));
-    figures.set(key,parts);reveals.push({component,key});
+    figures.set(key,parts);reveals.push(component);
     const old=previous?.get(key);
     if(old&&old.map(part=>part.value).join('')!==parts.map(part=>part.value).join(''))animations.push({component,old,parts});
     return component.element;
@@ -1033,7 +1034,7 @@ function overview() {
     prerequisite:financialPrerequisites(model.obligations)});
   content.append(h('div',{class:'ng-terminal-layout','data-state':empty?'empty':
     model.missing||model.available==null||!planned?'partial':'complete'},h('div',{class:'ng-terminal-left'},board,homeMilestones()),instrument));
-  if(entrance){reveals.forEach(({component,key},index)=>component.reveal({delay:key==='coverage'?140:Math.min(index,5)*76}));waterfallArrival(instrument);}
+  if(entrance){reveals.forEach(component=>component.reveal());waterfallArrival(instrument);}
   lastHomeFigures=figures;
   lastHomeChart=chart;
   const animate=()=>{
@@ -1270,7 +1271,7 @@ function setupPlanning(step) {
             edit(budget?'budget_item':'grant',null,budget?{priority:'MEDIUM',currency:'HKD'}:
               {status:'可申請',currency:'HKD'},{onClose:resume});
           },'primary'),
-          button(tr('Import from AI'),async()=>{await close();openAIImport(scope,{onDismiss:resume});})));
+          button(tr('AI Import'),async()=>{await close();openAIImport(scope,{onDismiss:resume});})));
       if(count)modal.append(h('p',{role:'status'},String(count)+' '+tr(count===1?'record':'records')));
     }
     const label=finish?'Enter Workie':budget&&count===0?'Add a budget later':!budget&&count===0?'I have no subsidy information yet':'Continue';
@@ -2060,7 +2061,7 @@ function budgetWorkspace(trip=null,host=content) {
   const miscellaneous=trip?[]:records.filter(row=>row.data.category!=='OTHERS'&&row.data.category!=='HOUSING'&&
     row.data.kind!=='SECURITY_DEPOSIT'&&miscellaneousSubcategories.has(row.data.subcategory?.trim().toLowerCase()));
   const commands=h('div',{class:'ng-actions ng-budget-command'},actionButton('Add budget item','budget',()=>add(trip?undefined:filterCategory||undefined),{kind:'primary',display:'Add item'}),
-      aiImportAction(trip?'trips':'budget',{tripId:trip?.id,display:'AI import'}),
+      aiImportAction(trip?'trips':'budget',{tripId:trip?.id,display:'AI Import'}),
       commandMenu(tr('More budget actions'),h('div',{},
         actionButton('Print budget','Printer',()=>window.print(),{display:'Print'}),
         miscellaneous.length?actionButton('Review miscellaneous costs','ListFilter',()=>classifyBudget(miscellaneous,true)):null)));
@@ -2344,7 +2345,7 @@ function tripWorkspace() {
   if(!trips.length)list.append(h('p',{class:'ng-empty'},tr('Add a trip to give it a separate budget.')));
   headerActions().append(h('div',{class:'ng-actions ng-budget-command'},
     actionButton('Add trip','trip',()=>edit('trip',null,{status:'PLANNED'}),{kind:'primary'}),
-    aiImportAction('trips',{display:'AI import'})));
+    aiImportAction('trips',{display:'AI Import'})));
   const master=h('section',{class:'ng-trips-portfolio'},
     h('div',{class:'ng-master-toolbar'},h('h2',{},tr('Trip plans'))),
     list);
@@ -3011,7 +3012,7 @@ function edit(entity,row=null,defaults={},options={}) {
       row.data[key]??fallback[key]:effective??row?.data[key]??defaults[key]??fallback[key];
     const linkedFields=entity==='expense'?['budget_item_id','trip_id','category']:['related_id','kind'];
     const tutoringField=['student_id','lesson_date','start_time','end_time','duration'].includes(key);
-    if(['entry_week','entry_created_at','retrieved'].includes(key)||row?.data.entry_week&&['date','type'].includes(key)||
+    if(['entry_week','entry_created_at','retrieved','display_order'].includes(key)||row?.data.entry_week&&['date','type'].includes(key)||
       key==='settlement_hkd'&&weeklyIncomeWeek||key==='scenario'||paymentFor&&linkedFields.includes(key)||
       ['lesson','lesson_series'].includes(entity)&&['time_zone','start_at'].includes(key)||
       entity==='cash_event'&&(['work_income_id','receipt_week','included_work_ids'].includes(key)||!weeklyIncomeWeek&&tutoringField||
@@ -3367,13 +3368,13 @@ function transferDialog(title,body,{quick=false,onDismiss,inlineHost=null}={}) {
   document.body.append(modal);openDialog(modal);
 }
 function aiImportAction(scope='all',{display,...options}={}) {
-  return actionButton('Import from AI','import',()=>openAIImport(scope,options),{display});
+  return actionButton('AI Import','import',()=>openAIImport(scope,options),{display});
 }
 function openAIImport(scope='all',{onDismiss,tripId,startAt}={}) {
   if(migrationRequired){say('Review existing records before importing AI changes.',true);return;}
   const reviewDate=(date,options)=> /^\d{4}-\d{2}-\d{2}$/.test(date??'')&&Number.isFinite(Date.parse(date))?
     compactDate(date,options):tr('Date pending');
-  transferDialog(tr('Import from AI'),(modal,close)=>mountAIImport(modal,close,{
+  transferDialog(tr('AI Import'),(modal,close)=>mountAIImport(modal,close,{
     h,button,icon,tr,names,fieldLabel,fieldValue:(entity,data,key,map)=>schema[entity]?.[key]?.type==='date'&&data?.[key]!=null?
       reviewDate(data[key],{day:'numeric',month:'short',year:'numeric'}):fieldValue(entity,data,key,map,{native:true}),amount:(value,code)=>amount(value,code,{native:true}),dateLabel:reviewDate,
     getLedger:()=>ledger,readDraft:()=>transferDraft,writeDraft:value=>{transferDraft=value;},
@@ -4208,7 +4209,7 @@ function render({preserveUndo=false}={}) {
   }
   else if(view==='Pre-departure') preDeparture();
   else renderStageZero({view,content,header:headerActions(),ledger,model:renderedModel,tripPlanningExamples:sampleAssets?.tripPlanningExamples,
-    save:next=>save(next,'Save isolated P4 preview record'),openPayment:openBudgetPayment,editPayment:record=>edit(record.entity,record),
+    save:(next,reason)=>save(next,reason??'Save planning record'),openPayment:openBudgetPayment,editPayment:record=>edit(record.entity,record),
     deleteRecord:confirmPlanningDeletion,
     editCost:record=>edit(record.entity,record),
     cancelTrip:async record=>{
@@ -4223,7 +4224,7 @@ function render({preserveUndo=false}={}) {
     beforeRecordChange:leaveInlineEditor,
     prerequisite:financialPrerequisites(view==='Budget'?planPosition(renderedModel).obligations:renderedModel.obligations),
     prerequisiteFor:financialPrerequisites,
-    aiAction:()=>aiImportAction(view==='Trips'?'trips':'budget',{display:'AI import'})});
+    aiAction:()=>aiImportAction(view==='Trips'?'trips':'budget',{display:'AI Import'})});
   if(inlineWeekly&&!inlineWeekly.panel.isConnected&&inlineWeekly.panel.dataset.applying!=='true'){
     const host=content.querySelector(inlineWeekly.selector);
     if(host){inlineWeekly.host=host;inlineWeekly.children=[...host.childNodes];host.replaceChildren(inlineWeekly.panel);}
@@ -5321,7 +5322,7 @@ function preDeparture() {
       if(!ledger.records.some(row=>row.entity==='fx_plan')){
         headerActions().append(actionButton('Import FX starting plan','import',importFxPlan));
       }
-      headerActions().append(aiImportAction('fx',{display:'AI import'}));
+      headerActions().append(aiImportAction('fx',{display:'AI Import'}));
       content.append(fxManagement({ledger,openingRate:displayQuote(ledger,'EUR'),h,tr,moneyText,compactDate,
         editAction,button,edit,remove,rateRecovery:()=>showSection('Settings','exchange-rates')}));
     }
@@ -5346,6 +5347,8 @@ function preDeparture() {
   work.dataset.prepTool='work';
   transactions.dataset.prepTool='transactions';
   const tools=h('nav',{class:'ng-prep-utilities','aria-label':tr('Preparation tools')},fx,work,transactions);
+  const housing=ledger.records.filter(row=>row.entity==='housing_option');
+  if(housing.length>1)tools.append(housingOrderEditor(ledger,housing,save));
   const trends=h('div',{class:'ng-pre-finances'},weeklyChart(end,history),subsidyPanel(),tools);
   content.append(h('div',{class:'ng-prep-terminal'},h('div',{class:'ng-pre-layout'},finances,trends)));
 }
@@ -5710,7 +5713,6 @@ function navigate(name,context=viewState.get(name)) {
   if(!leaveInlineWeekly())return;
   if(!tabs.includes(name))return;
   const previous=view;
-  if(name==='Home'&&previous!=='Home')homeArrivalPending=true;
   viewState.set(view,{query,filterEntity,filterCategory,trip:currentTrip,prepTool,settingsDetail,scroll:window.scrollY});
   settingsDetail=name==='Settings'?context?.settingsDetail??null:null;
   if(name==='Pre-departure') {

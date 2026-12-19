@@ -1,14 +1,13 @@
 import {prepareAIWithRates,referenceFingerprint} from './ai-preparation.mjs';
-import {displayQuote,rateRequirements} from './rates.mjs';
 import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits,aiRecordModule,fxAccountIds} from './wtp.mjs';
 import {importScopes,transferExample,describeAIImportFailure} from './wtp-prompt.mjs';
 import {cents,paymentValue,prepareAIImport,today,weeklyBalanceEffect} from './ledger.mjs';
 import {budgetBreakdown,planPosition,planningModel,refundableMetrics,travelCapacity} from './product-finance.mjs';
 import {valuationLedger} from './rates.mjs';
 import {sundayHistory} from './weekly-settlement.mjs';
-import {replaceMotion,move} from './interaction.mjs';
+import {replaceMotion,stopMotion} from './interaction.mjs';
 import {conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
-import {selectionIndicator} from './live-motion.mjs';
+import {selectionIndicator,dialogTransform} from './live-motion.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
 const movementTypes=new Set(['cash_event','savings_deposit','account_transfer','fx_exchange']);
@@ -28,18 +27,6 @@ const counts=changes=>({
 });
 const changedFields=({before,after})=>[...new Set([...Object.keys(before??{}),...Object.keys(after)])]
   .filter(key=>key!=='entry_created_at'&&JSON.stringify(before?.[key])!==JSON.stringify(after[key]));
-function rateContext(ledger,selected){
-  const selectedTrips=new Set(selected.filter(row=>row.entity==='trip').map(row=>row.id));
-  const relevant=ledger.records.filter(row=>selectedTrips.has(row.data.trip_id));
-  const currencies=new Set([...selected,...relevant].map(row=>row.data.currency).filter(code=>code&&code!=='HKD'));
-  const requirements=rateRequirements({...ledger,records:ledger.records.filter(row=>selected.includes(row)||row.entity==='fx_quote')});
-  const rates=ledger.records.filter(row=>row.entity==='fx_quote'&&requirements.some(item=>
-    item.currency===row.data.currency&&item.rate?.date===row.data.date&&item.rate?.rate===row.data.rate));
-  const fields=rate=>Object.fromEntries(['currency','rate','date','source','retrieved'].filter(key=>Object.hasOwn(rate,key)).map(key=>[key,rate[key]]));
-  const saved=rates.map(row=>({record_id:row.id,expected_revision:row.revision,...fields(row.data)}));
-  for(const currency of currencies){const rate=displayQuote(ledger,currency);if(rate&&!saved.some(item=>item.currency===currency&&item.date===rate.date&&item.rate===rate.rate))saved.push({...fields(rate),currency});}
-  return saved;
-}
 const projected=ledger=>planningModel(ledger,sundayHistory(ledger.settings).at(-1),today(),valuationLedger(ledger));
 
 function financialProjection(current,after,changes) {
@@ -84,24 +71,13 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const area=h('div',{class:'ng-ai-flow'});
   const footer=h('footer',{class:'ng-scoped-apply ng-ai-footer'});
   const steps=h('ol',{class:'ng-import-steps','aria-label':tr('Import stages')},
-    ...['Prepare instructions','Paste AI response','Review & apply'].map(label=>h('li',{},tr(label))));
+    ...['Instructions','Paste response','Review'].map(label=>h('li',{},tr(label))));
   let run=0,stage='',draft=readDraft(),plan,confirm,saving=false;
-  let intent='add';
-  const preference=contextPreference();
-  let mode=preference.mode==='new'?'new':'existing';
-  let related=preference.related!==false;
-  let inventory=['identities','details'].includes(preference.inventory)?preference.inventory:'partial';
-  const defaultModules=initialScope==='all'?Object.keys(planningModules):[initialScope==='subsidy'?'finance':initialScope];
-  const scopes=new Set((Array.isArray(preference.scopes?.[initialScope])?preference.scopes[initialScope]:defaultModules)
-    .filter(key=>own(planningModules,key)&&(initialScope!=='fx'||key==='fx')));
-  const savedSelection=initialScope==='fx'?preference.fxSelection:preference.selection;
-  const selection=new Set(Array.isArray(savedSelection)?savedSelection:[]);
-  if(tripId)selection.add(tripId);
-  function persistContext() {
-    const previous=contextPreference();
-    saveContextPreference({...previous,mode,related,inventory,scopes:{...previous.scopes,[initialScope]:[...scopes]},
-      [initialScope==='fx'?'fxSelection':'selection']:[...selection]});
-  }
+  let intent='both';
+  let mode=contextPreference().mode==='new'?'new':'existing';
+  let related=false,inventory='partial';
+  const scopes=new Set(initialScope==='all'?Object.keys(planningModules):[initialScope==='subsidy'?'finance':initialScope]);
+  const selection=new Set(tripId?[tripId]:[]);
   let source,diagnostic,remedies,check,feedback;
   const caption=text=>h('p',{class:'ng-caption'},tr(text));
   const heading=(label,detail)=>h('div',{class:'ng-ai-heading'},h('h3',{tabindex:'-1'},tr(label)),caption(detail));
@@ -111,10 +87,13 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const visibleName=row=>row?.data.description||tr(names[row?.entity]??'Record');
   const textValue=(entity,data,key,map)=>data?.[key]==null||data[key]===''?tr('Not set'):fieldValue(entity,data,key,map,{native:true});
   function setStage(value,body,actions,{focus=true}={}) {
+    const previous=stage;
+    const from=host.open&&previous?host.getBoundingClientRect():null;
+    stopMotion(host,'morph');
     stage=value;run++;
     host.dataset.aiStage=value;
     const title=host.querySelector(':scope > header h2');
-    if(title)title.textContent=tr('Import from AI');
+    if(title)title.textContent=tr('AI Import');
     const index={prepare:0,paste:1,review:2,done:3}[value]??-1;
     [...steps.querySelectorAll('li')].forEach((step,number)=>{
       step.dataset.complete=String(number<index);
@@ -125,34 +104,31 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const scroll=host.querySelector('.ng-sheet-body');
     if(scroll)scroll.scrollTop=0;
     if(focus)(body.querySelector('h3')??title)?.focus({preventScroll:true});
-    move(body,'navigate',[{translate:'0 20px',clipPath:'inset(0 0 8% 0)'},{translate:'none',clipPath:'inset(0)'}]);
+    if(from&&(previous==='choice'||value==='choice')){
+      dialogTransform(host,from);
+    }else if(previous!==value)replaceMotion(body);
     if(index>=0&&index<3)selectionIndicator(steps,steps.querySelector('[aria-current=step]'),'workie-step-indicator');
   }
   function choices() {
     const box=h('section',{class:'ng-ai-choices','aria-label':tr('AI import actions')},
       ...[
-        ['Prepare for AI','Choose records and copy instructions.',prepare,'ClipboardList'],
-        ['Paste AI response','Paste and review proposed changes.',()=>paste(),'ClipboardPaste'],
+        ['Prepare for AI','Choose what to share.',prepare,'ClipboardList'],
+        ['Paste response','Paste and review proposed changes.',()=>paste(),'ClipboardPaste'],
       ].map(([name,detail,go,image],index)=>h('button',{type:'button',class:'ng-ai-choice',onclick:go,
         'aria-label':tr(name),'aria-describedby':'ng-ai-choice-'+index},
         icon(image),h('span',{},h('strong',{},tr(name)),h('small',{id:'ng-ai-choice-'+index},tr(detail))),icon('ChevronRight'))));
     setStage('choice',box,[],{focus:false});
   }
 
-  let generated,exported,copiedSignature;
+  let generated;
   let onlySelected=false,sharingOpen=false,previewOpen=matchMedia('(min-width: 761px)').matches;
   const recordModules=initialScope==='fx'?['fx']:Object.keys(planningModules);
-  const visibleModules=new Set(defaultModules);
   const rows=()=>getLedger().records.filter(row=>own(aiImportRegistry,row.entity));
   const buildContext=()=>conversationContext(getLedger().records,{selected:selection,modules:scopes,inventory,related});
   function prompt(context=buildContext()) {
-    const ledger=getLedger();
-    const included=new Set([...context.selected,...context.references].map(row=>row.record_id));
-    const rates=rateContext(ledger,ledger.records.filter(row=>included.has(row.id)));
-    const signature=JSON.stringify([[...scopes],intent,mode,context,rates]);
-    if(exported?.signature===signature)return exported;
+    const signature=JSON.stringify([[...scopes],intent,mode,context]);
     if(generated?.signature!==signature)generated={signature,text:conversationInstructions({
-      modules:scopes,intent,mode,context,rateContext:rates,
+      modules:scopes,intent,mode,context,
     })};
     return generated;
   }
@@ -168,9 +144,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const ticket=run;
     try{
       await navigator.clipboard.writeText(snapshot.text);
-      exported=snapshot;
-      copiedSignature=snapshot.signature;
-      if(ticket===run&&!host.dataset.closing)success();
+      if(ticket===run&&!host.dataset.closing&&snapshot===generated)success();
     }catch{
       if(ticket===run&&!host.dataset.closing)failure();
     }finally{
@@ -181,26 +155,15 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const footerGroups=(left,right)=>[
     h('div',{class:'ng-ai-footer-context'},...left),h('div',{class:'ng-ai-footer-actions'},...right),
   ];
-  function modulePicker(label,options,choices,onchange,attributes){
-    const value=h('span',{class:'ng-ai-picker-value'});
-    const menu=h('details',{class:'ng-ai-picker','data-action-menu':true},
-      h('summary',{},h('span',{},tr(label)),value,icon('ChevronDown')));
-    const controls=new Map();
-    const update=()=>{
-      for(const [key,input] of controls)input.checked=choices.has(key);
-      value.textContent=choices.size===1?tr(planningModules[[...choices][0]]):choices.size===options.length?tr('All modules'):
-        labelCount('{count} modules',choices.size);
-    };
-    menu.append(h('div',{class:'ng-ai-picker-options workie-action-popup',popover:'manual','data-align':'start'},...options.map(key=>{
-      const input=h('input',{type:'checkbox',[attributes]:key,onchange:()=>{
-        if(input.checked)choices.add(key);else choices.delete(key);
-        update();onchange();
-      }});
-      controls.set(key,input);
-      return h('label',{},input,tr(planningModules[key]));
-    })));
-    update();
-    return menu;
+  function modulePicker(onchange){
+    return h('div',{class:'ng-ai-picker-options',role:'group','aria-label':tr('Planning scope')},
+      ...recordModules.map(key=>{
+        const input=h('input',{type:'checkbox','data-planning-scope':key,checked:scopes.has(key),onchange:()=>{
+          if(input.checked)scopes.add(key);else scopes.delete(key);
+          onchange();
+        }});
+        return h('label',{},input,tr(planningModules[key]));
+      }));
   }
   function prepare() {
     const list=h('div',{class:'ng-ai-records',id:'ng-ai-record-list'});
@@ -214,17 +177,16 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const instructions=h('textarea',{readonly:true,rows:9,lang:'en','aria-label':tr('Exact instructions and context')});
     const exact=h('details',{class:'ng-ai-exact'},h('summary',{},tr('Exact instructions and context')),instructions);
     const includedDetails=h('details',{},h('summary',{},tr('Which records are included?')),includedList);
-    const settings=h('details',{class:'ng-ai-sharing',open:sharingOpen},h('summary',{},tr('Data sharing')));
+    const settings=h('details',{class:'ng-ai-sharing',open:sharingOpen},h('summary',{},tr('Advanced sharing')));
     const only=h('input',{type:'checkbox',checked:onlySelected,onchange:()=>{
       onlySelected=only.checked;renderList();
     },'aria-controls':'ng-ai-record-list'});
-    const download=action('Download instructions as TXT',()=>{
-      const result=prompt();exported=result;downloadInstructions(result);
+    const download=action('Download TXT',()=>{
+      downloadInstructions(prompt());
     },'tertiary');
-    const copy=action('Copy instructions',event=>void copyInstructions(prompt(),event.currentTarget,()=>{
-      status.textContent=tr('Instructions copied.');
-      renderSummary();
-      continueAfterCopy.focus({preventScroll:true});
+    const copy=action('Copy Instructions',event=>void copyInstructions(prompt(),event.currentTarget,()=>{
+      paste();
+      feedback.textContent=tr('Instructions copied. Continue in your AI chat, then paste the JSON here.');
     },()=>{
       exact.open=true;instructions.value=prompt().text;instructions.focus();instructions.select();
       status.textContent=tr('Clipboard access failed. Download the complete TXT file or copy the selected text.');
@@ -233,14 +195,13 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       h('summary',{class:'ng-icon-action','aria-label':tr('Instruction export options'),title:tr('Instruction export options')},icon('ChevronDown')),
       h('div',{class:'workie-action-popup',popover:'manual'},download));
     const split=h('div',{class:'workie-split'},copy,options);
-    const continueAfterCopy=action('Paste AI response',()=>paste(),'primary');
-    const direct=action('Paste AI response',()=>paste(),'secondary');
+    const direct=action('Paste response',()=>paste(),'secondary');
     const footerLeft=h('div',{class:'ng-ai-footer-note'},totals,status);
-    const requested=h('select',{'aria-label':tr('Requested intent'),onchange:event=>{
+    const requested=h('select',{'aria-label':tr('Allowed changes'),onchange:event=>{
       intent=event.target.value;changed();
     }},...Object.entries({add:'Add records',update:'Update records',both:'Add or update'}).map(([key,name])=>h('option',{value:key},tr(name))));
     requested.value=intent;
-    const conversation=h('select',{'aria-label':tr('Conversation context'),onchange:event=>{
+    const conversation=h('select',{'aria-label':tr('Chat'),onchange:event=>{
       mode=event.target.value;changed();
     }},h('option',{value:'existing'},tr('Existing chat')),h('option',{value:'new'},tr('New chat')));
     conversation.value=mode;
@@ -257,8 +218,14 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       h('label',{class:'ng-field'},h('span',{},tr('Inventory to include')),inventorySelect),
       caption('Student records, tutoring schedules, private Work links and attachments stay on this device. Check the included records before sharing.')));
     settings.addEventListener('toggle',()=>{if(settings.isConnected)sharingOpen=settings.open;});
-    const viewFilter=modulePicker('Show modules',recordModules,visibleModules,renderList,'data-module-filter');
-    const planning=modulePicker('Planning scope',recordModules,scopes,changed,'data-planning-scope');
+    const planning=modulePicker(()=>{
+      const records=rows(),accounts=fxAccountIds(records);
+      const allowed=new Set(records.filter(row=>scopes.has(aiRecordModule(row,accounts))).map(row=>row.id));
+      for(const id of selection)if(!allowed.has(id))selection.delete(id);
+      onlySelected=only.checked=false;
+      changed();
+      renderList();
+    });
     const bulk=action('Select all shown',()=>{
       for(const row of filtered())selection.add(row.id);
       changed();renderList();
@@ -272,22 +239,22 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     exportPreview.addEventListener('toggle',()=>{if(exportPreview.isConnected)previewOpen=exportPreview.open;});
     const body=h('section',{class:'ng-ai-selection-workspace'},
       h('div',{class:'ng-ai-context-controls'},
-        h('label',{class:'ng-ai-intent'},h('span',{},tr('Conversation context')),conversation),
-        h('label',{class:'ng-ai-intent'},h('span',{},tr('Allow proposals to')),requested)),
-      h('div',{class:'ng-ai-scope-line'},planning,caption('Planning scope controls what the AI may propose. The record filter changes only the list below.')),
+        h('label',{class:'ng-ai-intent'},h('span',{},tr('Chat')),conversation),
+        h('label',{class:'ng-ai-intent'},h('span',{},tr('Allowed changes')),requested)),
+      h('div',{class:'ng-ai-scope-line'},planning,caption('Only selected modules are shared.')),
       h('div',{class:'ng-ai-prepare-grid'},
         h('section',{class:'ng-ai-selection-column','aria-labelledby':'ng-ai-records-heading'},
           h('header',{class:'ng-ai-record-heading'},h('h3',{id:'ng-ai-records-heading',tabindex:'-1'},tr('Select records')),shownCount),
-          h('div',{class:'ng-ai-selection-actions'},viewFilter,
+          h('div',{class:'ng-ai-selection-actions'},
             h('label',{class:'ng-check'},only,h('span',{},tr('Selected only'))),bulk,clear),list),
         h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},exportPreview)));
     includedDetails.addEventListener('toggle',()=>{if(includedDetails.open)renderSummary();});
     exact.addEventListener('toggle',()=>{if(exact.open)renderSummary();});
     function changed(){
-      persistContext();status.textContent='';renderSummary();
+      generated=null;saveContextPreference({mode});status.textContent='';renderSummary();
     }
     function filtered(records=rows(),accounts=fxAccountIds(records)){
-      return records.filter(row=>visibleModules.has(aiRecordModule(row,accounts))&&(!onlySelected||selection.has(row.id)));
+      return records.filter(row=>scopes.has(aiRecordModule(row,accounts))&&(!onlySelected||selection.has(row.id)));
     }
     function renderList(){
       const records=rows(),accounts=fxAccountIds(records),groups=new Map(),shown=filtered(records,accounts);
@@ -317,14 +284,14 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     function renderSummary(){
       const context=buildContext(),total=context.selected.length+context.references.length+context.identities.length;
       const valid=scopes.size>0&&(intent!=='update'||conversationEntities(scopes,intent,context.selected).length>0);
-      const current=valid?prompt(context):null,wasCopied=current&&copiedSignature===current.signature;
+      const current=valid?prompt(context):null;
       const checked=rows().filter(row=>selection.has(row.id)).length,shown=filtered();
       totals.textContent=labelCount('{count} selected',checked);
       shownCount.textContent=labelCount('{count} shown',shown.length);
       included.textContent=valid?labelCount(total===1?'{count} record included':'{count} records included',total):
         tr(scopes.size?'Select a record in the planning scope to update.':'Choose a planning scope.');
       characters.textContent=current?labelCount('{count} characters',[...current.text].length):'';
-      if(exact.open)instructions.value=valid?current.text:'';
+      instructions.value=valid?current.text:'';
       if(includedDetails.open){
         const targets=new Set(conversationEntities(scopes,intent,context.selected));
         includedList.replaceChildren(...[
@@ -339,17 +306,10 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       download.disabled=!valid;
       copy.disabled=!valid||copy.getAttribute('aria-busy')==='true';
       clear.disabled=checked===0;bulk.disabled=!shown.some(row=>!selection.has(row.id));
-      const left=footer.querySelector('.ng-ai-footer-context'),right=footer.querySelector('.ng-ai-footer-actions');
-      if(stage==='prepare'&&left&&right){
-        const copyName=tr(wasCopied?'Re-copy instructions':'Copy instructions');
-        copy.textContent=copyName;
-        copy.classList.toggle('primary',!wasCopied);copy.classList.toggle('secondary',Boolean(wasCopied));
-        copy.dataset.controlRole=wasCopied?'secondary':'primary';
-        direct.hidden=Boolean(wasCopied);
-        continueAfterCopy.hidden=!wasCopied;
-      }
+      clear.hidden=checked===0;
+      direct.disabled=!valid;
     }
-    setStage('prepare',body,footerGroups([footerLeft,direct],[split,continueAfterCopy]));
+    setStage('prepare',body,footerGroups([footerLeft,direct],[split]));
     renderList();
   }
 
@@ -375,7 +335,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         source.value=value;source.dispatchEvent(new Event('input'));source.focus();
       }catch{if(field.isConnected){feedback.textContent=tr('Clipboard access failed. Paste directly into the field.');source.focus();}}
     });
-    const body=h('section',{},heading('Paste AI response','Paste one Workie JSON response. No records have changed.'),
+    const body=h('section',{},heading('Paste response','Paste the JSON from your chat.'),
       h('div',{class:'ng-ai-paste-bar'},h('label',{for:'ng-transfer-input'},tr('AI response JSON')),
         typeof navigator.clipboard?.readText==='function'?pasteButton:null),
       source,caption(tr('Up to {count} proposals and {size} KiB per batch.')
@@ -383,17 +343,17 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       diagnostic,remedies,feedback,
       itineraryReviewSample?action('Review itinerary sample',()=>itineraryReviewSample({h,button,amount,setStage,back:()=>paste(),close})):null,
       h('details',{class:'ng-ai-example-disclosure'},h('summary',{},tr('Valid JSON example')),
-        h('pre',{class:'ng-ai-example'},transferExample(initialScope))));
-    const recopy=action('Re-copy instructions',event=>{
-      const snapshot=exported??generated;
+        h('pre',{class:'ng-ai-example'},transferExample([...scopes]))));
+    const recopy=action('Copy Instructions again',event=>{
+      const snapshot=generated;
       if(snapshot)void copyInstructions(snapshot,event.currentTarget,
         ()=>{feedback.textContent=tr('Instructions copied.');},
         ()=>{feedback.textContent=tr('Clipboard access failed. Download the complete TXT file or copy the selected text.');});
     },'secondary');
-    recopy.disabled=!(exported??generated);
-    const txt=(exported??generated)?action('Download instructions as TXT',()=>downloadInstructions(exported??generated),'tertiary'):null;
+    recopy.disabled=!generated;
+    const txt=generated?action('Download TXT',()=>downloadInstructions(generated),'tertiary'):null;
     setStage('paste',body,footerGroups([action('Return to export settings',prepare)], [txt,recopy,check]));
-    if(error)showError(error);
+    if(error)showError(error);else source.focus({preventScroll:true});
   }
 
   function showError(error) {
@@ -401,8 +361,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const {errors,repair}=describeAIImportFailure(error,draft);
     const messages=errors.map(message=>h('p',{},message));
     if(host.lang==='zh-Hant'){
+      const reason=tr(error.expected);
       const fields=[...new Set(errors.flatMap(message=>message.match(/\$\.[\w.[\]]+/g)??[]))];
-      diagnostic.replaceChildren(caption('Review the marked fields, then check the proposal again.'),
+      diagnostic.replaceChildren(caption(reason&&reason!==error.expected?reason:'Review the marked fields, then check the proposal again.'),
         ...(fields.length?[h('p',{},fields.join(' · '))]:[]),
         h('details',{},h('summary',{},tr('Validation details')),h('div',{lang:'en'},...messages)));
     }else diagnostic.replaceChildren(...messages);
@@ -436,7 +397,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     try{
       await new Promise(resolve=>setTimeout(resolve,0));
       if(ticket!==run||host.dataset.closing)return;
-      const prepared=await prepareAIWithRates(current,text,{service:rateService,scope:initialScope});
+      const prepared=await prepareAIWithRates(current,text,{service:rateService,modules:scopes,...(generated?{intent,selection}:{})});
       if(ticket!==run||text!==draft||host.dataset.closing)return;
       if(current.revision!==getLedger().revision)throw Error('Records changed while building the preview. Preview again.');
       plan={prepared,text,revision:current.revision,references:referenceFingerprint(prepared.next)};
@@ -547,7 +508,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(update&&data.amount!=null&&change.before.amount!=null&&all.includes('currency')&&!all.includes('amount'))all.unshift('amount');
     const relationships=aiImportRegistry[change.entity].references.filter(key=>data[key])
       .map(key=>tr(fieldLabel(key,change.entity))+' · '+textValue(change.entity,data,key,records));
-    const fields=update?all:all.filter(key=>['hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
+    const fields=update?all:all.filter(key=>['display_order','payment_method','remaining_eur','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
     const remaining=Object.keys(data).filter(key=>own(aiImportRegistry[change.entity].fields,key)&&
       !fields.includes(key)&&key!=='entry_created_at'&&key!=='description');
     const before=getLedger();
@@ -593,7 +554,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       update?(fields.length?h('div',{class:'ng-ai-changes'},...fields
         .map(key=>{
           const currency=['settlement_hkd','hkd_paid','fee_hkd','reserve_hkd','reserved_hkd','reference_cost_hkd'].includes(key)?'HKD':
-            ['eur_received','planned_eur','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening'].includes(key)?'EUR':
+            ['remaining_eur','eur_received','planned_eur','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening'].includes(key)?'EUR':
             data.currency===change.before.currency?data.currency:null;
           const delta=schema[change.entity]?.[key]?.type==='money'&&
             change.before[key]!=null&&data[key]!=null?difference(cents(change.before[key]),cents(data[key]),currency):null;
@@ -660,10 +621,11 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     finally{delete host.dataset.applying;saving=false;}
     draft='';writeDraft('');plan=null;
     const totals=counts(prepared.diff);
+    const accounts=fxAccountIds(prepared.next.records);
     const receipt=h('section',{class:'ng-ai-receipt'},heading('Import complete','Saved on this device. Check Sync and handoff for cloud status.'),
       overviewCounts(totals),h('h4',{},tr('View imported records')),
       h('ul',{class:'ng-ai-affected'},...prepared.diff.map(change=>h('li',{},action(change.after.description,
-        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(change.entity))))));
+        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(aiRecordModule({entity:change.entity,data:change.after},accounts)))))));
     setStage('done',receipt,footerGroups([],[action('Done',()=>void close(),'primary')]));
     onDone(current.revision);
   }

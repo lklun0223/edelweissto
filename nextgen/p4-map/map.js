@@ -113,7 +113,7 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
   const world=view==='milestone',t=key=>translate(key,language);
   const scene=svg('svg',{class:'cartography',role:'group','aria-label':world?'Hong Kong to Vienna route map':t('Geographic map of trip stages')});
   frame.prepend(scene);
-  const routes=stages.filter(stage=>stage.mode!=='stay');
+  const routes=stages.filter(stage=>stage.mode!=='stay'&&(!stage.persisted||stage.geometry?.length));
   const cities=[...new Set(stages.flatMap(stage=>[stage.from,stage.to]))];
   const placesByPoint=new Map();
   for(const id of cities){
@@ -203,11 +203,12 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
     if(motion.matches){stop({completed:true});return;}
     if(routeNodes.length===0)return;
     const start=performance.now();
+    const drawDuration=parseFloat(getComputedStyle(frame).getPropertyValue('--workie-time-route-draw'))||850;
     const length=routeNodes.reduce((sum,route)=>sum+route.length,0);
     playing=true;const skip=frame.querySelector('[data-act=skip]');if(skip)skip.disabled=false;
     frame.dataset.drawing='true';
     const step=now=>{
-      const progress=Math.min(1,(now-start)/(world?4400:3000));
+      const progress=Math.min(1,(now-start)/drawDuration);
       let remaining=progress*length;
       const reached=new Set([routes[0].from]);
       let moving=false;

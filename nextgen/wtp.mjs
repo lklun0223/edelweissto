@@ -41,12 +41,14 @@ const reference = {type:'string',maxLength:180,nullable:true,optional:true};
 const note = {type:'string',maxLength:2000,optional:true,allowEmpty:true};
 const cashScope = {balance_id:reference,after_balance:{type:'boolean',optional:true},voided:{type:'boolean',optional:true},account_id:reference};
 const payment = {description:text,amount,currency,date,...cashScope};
-export const paymentMethod={...enumerated(['CASH','DEBIT_CARD','CREDIT_CARD','BANK_TRANSFER','E_WALLET','OTHER']),optional:true,nullable:true};
+export const paymentMethod={...enumerated(['CASH','CARD','DEBIT_CARD','CREDIT_CARD','BANK_TRANSFER','E_WALLET','OTHER']),optional:true,nullable:true};
 const settlementHkd={...amount,optional:true,nullable:true};
 const weeklyBalanceEffect={...enumerated(['BUDGET_ONLY','TRACKED']),optional:true,nullable:true};
 const budgetCategory=enumerated(CATEGORIES.map(({id})=>id));
 const weeklyEntry = {entry_week:optionalDate,entry_created_at:{type:'string',maxLength:24,optional:true,nullable:true}};
+const displayOrder={type:'number',integer:true,minimum:1,maximum:1000000,optional:true,nullable:true};
 const budgetFields={
+  display_order:displayOrder,
   description:{type:'string',maxLength:240},amount,currency,
   category:budgetCategory,
   due_date:optionalDate,priority:enumerated(['HIGH','MEDIUM','LOW']),
@@ -129,7 +131,7 @@ export const schema = {
     from_account_id:{type:'string',maxLength:180},to_account_id:{type:'string',maxLength:180},note},
   fx_plan:{description:text,start_date:date,cash_account_id:reference,bank_account_id:reference,from_account_id:reference,
     cash_target:optionalAmount,bank_target:optionalAmount,reserved_hkd:optionalAmount,
-    cash_opening:optionalAmount,bank_opening:optionalAmount},
+    cash_opening:optionalAmount,bank_opening:optionalAmount,remaining_eur:optionalAmount},
   fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,cash_eur:optionalAmount,
     bank_eur:optionalAmount,reserve_hkd:optionalAmount,reference_cost_hkd:optionalAmount,note},
   fx_exchange:{description:text,date,hkd_paid:amount,eur_received:amount,
@@ -142,7 +144,7 @@ export const schema = {
   course:{description:text,credits:{type:'number',minimum:0,maximum:120},
     home_approval:enumerated(['PENDING','APPROVED','REJECTED']),host_approval:enumerated(['PENDING','APPROVED','REJECTED']),
     due_date:optionalDate,source:{...note},note},
-  housing_option:{description:text,amount:{...amount,nullable:true},currency,
+  housing_option:{display_order:displayOrder,description:text,amount:{...amount,nullable:true},currency,
     security_deposit:{...amount,nullable:true},start_date:optionalDate,end_date:optionalDate,
     status:enumerated(['SHORTLISTED','APPLIED','RESERVED','CONFIRMED','CANCELLED']),
     source:{...note},source_date:optionalDate,address:{...note},note},
@@ -172,7 +174,7 @@ export function aiRecordModule(row,fxAccounts){
   if(fxEntities.includes(row.entity)||row.entity==='balance'&&row.data.scope==='ACCOUNT'&&fxAccounts.has(row.data.account_id))return 'fx';
   return aiImportRegistry[row.entity]?.module;
 }
-export const aiFxRules='FX targets use fx_plan. A monthly forecast is fx_projection with period YYYY-MM; match the saved record ID and revision if that forecast month exists. Patch only the requested fields; do not recalculate other months. reference_cost_hkd is historical reference only. An actual dated snapshot uses balance with scope ACCOUNT and the exact linked FX account_id; keep its original currency and as_of date. An actual transaction uses fx_exchange only after confirmation. The source is HKD, destination EUR, hkd_paid is total including any fee_hkd, and eur_received is the amount delivered. Keep the provider and existing fee_expense_id only when documented. Do not reconstruct transactions from snapshots or create expenses from FX records.';
+export const aiFxRules='Use ADD for the first fx_plan and new months only. For an existing plan or month, request its selected ID and revision and use UPDATE. FX targets use fx_plan. Set cash_target and bank_target for EUR Cash and Citi EUR, cash_opening and bank_opening for known opening balances, reserved_hkd for HKD Reserved Funds and remaining_eur for a manually supplied remaining amount in EUR (only when linked exchange history cannot calculate it). Account links are optional. Never invent accounts, balances or zeroes. Monthly fields are planned_eur, cash_eur, bank_eur and reserve_hkd. A monthly forecast is fx_projection with period YYYY-MM; match the saved record ID and revision if that forecast month exists. Patch only the requested fields; do not recalculate other months. reference_cost_hkd is historical reference only. An actual dated snapshot uses balance with scope ACCOUNT and the exact linked FX account_id; keep its original currency and as_of date. An actual transaction uses fx_exchange only after confirmation. The source is HKD, destination EUR, hkd_paid is total including any fee_hkd, and eur_received is the amount delivered. Keep the provider and existing fee_expense_id only when documented. Do not reconstruct transactions from snapshots or create expenses from FX records.';
 const tutoringFields={
   income_entry:new Set(['source_id']),
   cash_event:new Set(['student_id','work_income_id','included_work_ids','lesson_date','start_time','end_time','duration']),

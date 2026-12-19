@@ -1,3 +1,5 @@
+dialog.ng-ai-import {--ng-sheet:var(--product-surface);}
+.ng-budget-transfer-dialog.ng-ai-import>header{background:var(--product-surface);}
 /* One surface and one scroll area. The footer stays outside the scrolling body. */
 dialog.ng-budget-transfer-dialog.ng-quick-sheet.ng-ai-import[open] {
  width:min(65rem,calc(100vw - 2.5rem));max-height:calc(var(--ng-viewport-height,100dvh) - 2rem);
@@ -21,14 +23,7 @@ dialog.ng-ai-import>.ng-sheet-body {min-block-size:0;overflow:auto;overscroll-be
 .ng-ai-selection-column .ng-ai-selection-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.2rem .4rem;margin:.45rem 0 .25rem;}
 .ng-ai-selection-actions .ng-check{display:inline-flex;align-items:center;gap:.35rem;min-height:40px;margin:0;font-size:.78rem;cursor:pointer;}
 .ng-ai-selection-actions .ng-check input,.ng-ai-picker-options input{inline-size:1rem;block-size:1rem;min-height:0;margin:0;accent-color:var(--product-action);}
-.ng-ai-picker{position:relative;}
-.ng-ai-picker>summary{white-space:normal;}
-.ng-ai-picker-value{font-size:.72rem;color:var(--product-muted);font-weight:540;}
-.ng-ai-picker>summary svg{inline-size:.85rem;block-size:.85rem;}
-.ng-ai-picker-options{
- position:fixed;inset:auto;margin:0;color:var(--product-ink);min-inline-size:11rem;max-inline-size:min(calc(100vw - 3rem),16rem);
- background:var(--product-surface);border:1px solid var(--product-line);box-shadow:var(--product-shadow);border-radius:8px;padding:.25rem .4rem;
-}
+.ng-ai-picker-options{display:flex;flex-wrap:wrap;align-items:center;gap:.1rem .35rem;}
 .ng-ai-picker-options label{display:flex;align-items:center;gap:.4rem;min-height:42px;padding:.3rem .4rem;font-size:.81rem;cursor:pointer;}
 .ng-ai-picker-options label:hover{background:var(--product-well);}
 .ng-ai-import .ng-ai-records>section{margin:0 0 .75rem;}

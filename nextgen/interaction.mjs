@@ -34,7 +34,7 @@ export function move(node,role,frames,{delay=0,duration,easing}={}) {
 }
 export const replaceMotion=node=>move(node,'replace',[{opacity:.72,translate:'0 3px'},{opacity:1,translate:'none'}]);
 export const slideMotion=(node,direction)=>move(node,'slide',[
-  {translate:direction*40+'px 0',clipPath:'inset(0 0 0 3%)'},{translate:'none',clipPath:'inset(0)'},
+  {translate:direction*10+'px 0'},{translate:'none'},
 ]);
 
 export function positionActionPopup(trigger,panel){

@@ -1,6 +1,6 @@
 // Only public place labels and country hints are sent to Photon.
 export const GEOCODER='https://photon.komoot.io/api/';
-const storageKey='workie.verified-locations.v1', matcherVersion=3, flights=new Map();
+const storageKey='workie.verified-locations.v1', matcherVersion=4, flights=new Map();
 const source='Photon / OpenStreetMap';
 const normalize=value=>String(value??'').normalize('NFD').replace(/\p{Diacritic}/gu,'').toLowerCase()
  .replace(/[^\p{L}\p{N}]+/gu,' ').trim();
@@ -12,6 +12,13 @@ for(const first of 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')for(const second of 'ABCDEFGHIJK
  if(!name||new Intl.Locale('und-'+code).region!==code)continue;
  countryCodes.set(normalize(name),code);
  countryCodes.set(normalize(code),code);
+}
+for(const language of ['zh-Hant-HK','zh-Hant']){
+ const names=new Intl.DisplayNames([language],{type:'region',fallback:'none'});
+ for(const code of new Set(countryCodes.values())){
+  const label=names.of(code);
+  if(label)countryCodes.set(normalize(label),code);
+ }
 }
 const countryCode=country=>countryCodes.get(normalize(country))??null;
 const airportWords=/\b(airport|aerodrome|flughafen|letiste|lotnisko|repuloter|aeroport|aeropuerto)\b/;
@@ -37,7 +44,7 @@ function describe(name,country){
  const kind=station?'station':airportNamed||code?(/\bterminal\b/.test(words)?'terminal':'airport'):'place';
  const airport=kind==='airport'&&!conflict?airportIdentities.find(identity=>{
   if(region&&identity.region!==region||country&&!region)return false;
-  const byName=identity.aliases.includes(normalize(title.replace(/([A-Z]{3,4})|[A-Z]{3,4}$/, '')));
+  const byName=identity.aliases.includes(normalize(title.replace(/\([A-Z]{3,4}\)|\b[A-Z]{3,4}$/, '')));
   return code?identity.code===code&&(!airportNamed||byName):byName;
  }):null;
  return {title,country:country||embedded,region,conflict,kind,code,airport};
@@ -203,7 +210,7 @@ export function itineraryLocations(stages){
   if(row.cancelled)continue;
   for(const prefix of ['departure','arrival']){
    const d=row.data,name=d[prefix+'_location'],country=d[prefix+'_country']??'';
-   if(!name||d[prefix+'_lat']!=null&&d[prefix+'_lon']!=null||d.route_geometry?.length)continue;
+   if(!name||Number.isFinite(d[prefix+'_lat'])&&Number.isFinite(d[prefix+'_lon'])||d.route_geometry?.length)continue;
    found.set(locationKey(name,country),{name,country});
   }
  }

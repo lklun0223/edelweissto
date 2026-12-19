@@ -1,4 +1,4 @@
-const CACHE = 'workie-p413-sticky-mask-v41';
+const CACHE = 'workie-p51-readability-v44';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
@@ -45,6 +45,7 @@ const SHELL_PATHS = [
   "nextgen/p4-preview.css",
   "nextgen/terminal-editors.css",
   "nextgen/p4-preview.mjs",
+  "nextgen/housing-order.mjs",
   "nextgen/presentation.css",
   "nextgen/presentation.mjs",
   "nextgen/product-finance.mjs",

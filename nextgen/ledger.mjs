@@ -24,7 +24,7 @@ function sum(values) {
   return total;
 }
 export function fingerprint(row) {
-  const {payment_method,...financialData}=row.data;
+  const {payment_method,display_order,...financialData}=row.data;
   return JSON.stringify([row.entity,financialData]);
 }
 export function emptyLedger() {
@@ -933,7 +933,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
     else {
       const row=next.records[original];
       const preservePlan=['budget_item','trip_budget_item'].includes(row.entity)&&!row.budgetBaseline&&
-        Object.keys(batch.operations[index].changes).some(key=>key!=='category')&&
+        Object.keys(batch.operations[index].changes).some(key=>key!=='category'&&key!=='display_order')&&
         (row.entity==='trip_budget_item'||row.data.trip_id||ledger.settings.departure_date&&ledger.settings.departure_date<=today()||
           change.after.completed_on||row.data.currency!==change.after.currency);
       const budgetBaseline=preservePlan?Object.fromEntries(['amount','currency','frequency','start_date','end_date','share','participants']

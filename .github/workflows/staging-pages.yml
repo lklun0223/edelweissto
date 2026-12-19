@@ -1,0 +1,26 @@
+name: Publish Workie staging
+on:
+  push:
+    branches: [workie/cloud-handoff-20261219]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workie-staging-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/workie/cloud-handoff-20261219'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build synthetic staging files
+        run: node staging/build.mjs
+      - name: Publish to the isolated Pages repository
+        env:
+          STAGING_REPOSITORY: edelweisso/edelweissto-preview
+          GH_TOKEN: ${{ secrets.WORKIE_STAGING_TOKEN }}
+        run: bash staging/publish-pages.sh
