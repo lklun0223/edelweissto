@@ -576,3 +576,11 @@
  .p4-cost-row{grid-template-columns:minmax(0,1fr);}
  .p4-cost-row>div:nth-child(2){text-align:start;}
 }
+.workie-housing-order{grid-column:1/-1;margin:.35rem .75rem;font-size:.82rem;}
+.workie-housing-order summary{color:var(--product-action);cursor:pointer;padding-block:.45rem;}
+.workie-housing-order ol{padding:0;}
+.workie-housing-order li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.15rem;border-bottom:1px solid var(--product-line);}
+.workie-housing-order li span{overflow-wrap:anywhere;}
+.workie-housing-order li button{min-width:2.25rem;}
+.workie-housing-order>button{margin-block:.45rem;}
+.workie-housing-order [role=alert]:empty{display:none;}

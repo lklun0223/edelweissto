@@ -109,7 +109,7 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
     if(actual&&!points.some(point=>point.actual))points.push({values:actual,actual:true});
     const trend=(title,currency,read)=>{
       const marks=points.map((point,index)=>({index,value:read(point.values),actual:point.actual})).filter(point=>point.value!==null);
-      if(!marks.length)return null;
+      if(marks.length<2)return null;
       const max=Math.max(1,...marks.map(point=>point.value));
       const x=point=>7+186*point.index/Math.max(1,points.length-1);
       const y=point=>49-43*point.value/max;

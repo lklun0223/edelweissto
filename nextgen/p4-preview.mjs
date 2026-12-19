@@ -1,3 +1,4 @@
+import {housingOrder,housingOrderEditor} from './housing-order.mjs';
 import {translate} from './i18n.mjs';
 import {persistedItinerary,mappedStages,stageHasMap} from './itinerary.mjs';
 import {itineraryLocations,needsLocationLookup,locationKey,locationResult,resolveLocation,chooseLocation} from './locations.mjs';
@@ -241,6 +242,9 @@ function expenseGroups(records,indexed,{ledger,scope,renderRow,sort='category'})
   if(!records.length)return '';
   const groups=[...CATEGORIES,{id:'UNCLASSIFIED',name:'Unclassified'}].map(category=>({...category,
     rows:records.filter(row=>(categories[row.data.category]?row.data.category:'UNCLASSIFIED')===category.id)})).filter(group=>group.rows.length);
+  if(sort==='category')for(const group of groups){
+    if(group.id==='HOUSING')group.rows=housingOrder(group.rows);
+  }
   if(sort==='cost-desc')groups.sort((a,b)=>{
     const av=sumKnown(a.rows.map(row=>indexed.get(row.id)?.planned??null)),bv=sumKnown(b.rows.map(row=>indexed.get(row.id)?.planned??null));
     return av===null?bv===null?0:1:bv===null?-1:bv-av;
@@ -617,6 +621,12 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     pendingLists.delete(view);
     animateRows(pending.bounds,pending.added);
   }
+  function mountHousingOrder(host,rows){
+    const group=host.querySelector('[data-expense-group$=":HOUSING"]>.p4-category-records');
+    if(!group)return;
+    const housing=rows.filter(row=>row.data.category==='HOUSING');
+    if(housing.length>1)group.prepend(housingOrderEditor(ledger,housing,save));
+  }
   function drawList(reflow=false){
     if(!records.length){
       list.innerHTML='<div class="p4-empty workie-empty-records"><strong>'+(isTrip?'Plan a trip':'Plan your costs')+'</strong>'+
@@ -625,6 +635,8 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     }
     const previous=reflow&&permitsMotion()?measureList():null;
     list.innerHTML=isTrip?tripList(records,model,ledger,current,tripPlanningExamples):budgetList(records,model,current,ledger);
+    if(!isTrip&&current.sort==='category'&&current.filter!=='REFUNDABLE')
+      mountHousingOrder(list,records.filter(row=>row.entity==='budget_item'));
     for(const row of list.querySelectorAll('[data-record]')){
       row.setAttribute('aria-pressed',String(row.dataset.record===current.selection));
     }
@@ -696,6 +708,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
         '<section class="p4-itinerary" aria-label="'+t('Stage-by-stage itinerary')+'"></section></div>':
         planningOverview(tripValues(ledger,model,record),example,maturity,language)+'<div class="p4-trip-stages"><section class="p4-stage"></section><section class="p4-itinerary"><header class="p4-itinerary-header"><h3>'+t('Itinerary')+'</h3>'+button(t('Add stage'),'add-stage','Plus')+'</header></section></div>')+
       tripFinances(ledger,model,record,current);
+    mountHousingOrder(detail,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===record.id));
     const primary=tripAction?.(record);
     if(primary)detail.querySelector('.p4-detail-actions').prepend(primary);
     else if(['DRAFT','PLANNED'].includes(record.data.status)){

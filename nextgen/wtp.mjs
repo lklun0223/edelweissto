@@ -46,7 +46,9 @@ const settlementHkd={...amount,optional:true,nullable:true};
 const weeklyBalanceEffect={...enumerated(['BUDGET_ONLY','TRACKED']),optional:true,nullable:true};
 const budgetCategory=enumerated(CATEGORIES.map(({id})=>id));
 const weeklyEntry = {entry_week:optionalDate,entry_created_at:{type:'string',maxLength:24,optional:true,nullable:true}};
+const displayOrder={type:'number',integer:true,minimum:1,maximum:1000000,optional:true,nullable:true};
 const budgetFields={
+  display_order:displayOrder,
   description:{type:'string',maxLength:240},amount,currency,
   category:budgetCategory,
   due_date:optionalDate,priority:enumerated(['HIGH','MEDIUM','LOW']),
@@ -142,7 +144,7 @@ export const schema = {
   course:{description:text,credits:{type:'number',minimum:0,maximum:120},
     home_approval:enumerated(['PENDING','APPROVED','REJECTED']),host_approval:enumerated(['PENDING','APPROVED','REJECTED']),
     due_date:optionalDate,source:{...note},note},
-  housing_option:{description:text,amount:{...amount,nullable:true},currency,
+  housing_option:{display_order:displayOrder,description:text,amount:{...amount,nullable:true},currency,
     security_deposit:{...amount,nullable:true},start_date:optionalDate,end_date:optionalDate,
     status:enumerated(['SHORTLISTED','APPLIED','RESERVED','CONFIRMED','CANCELLED']),
     source:{...note},source_date:optionalDate,address:{...note},note},

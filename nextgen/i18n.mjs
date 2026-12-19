@@ -1,4 +1,5 @@
 export const translations={
+  'Housing order':'住宿排序','Save order':'儲存排序','Move up':'上移','Move down':'下移',
   'Copy Instructions':'複製 Instructions','Copy Instructions again':'再次複製 Instructions',
   'Only selected modules are shared.':'只會分享所選模組的資料。',
   'Instructions copied. Continue in your AI chat, then paste the JSON here.':'已複製 Instructions。請回到 AI 對話，完成後在這裏貼上 JSON 回覆。',

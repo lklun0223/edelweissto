@@ -1,3 +1,4 @@
+import {housingOrderEditor} from './housing-order.mjs';
 import {planningDeletion,preparePlanningDeletion} from './planning-deletion.mjs';
 import {displayMoney,displayMode} from './currency-display.mjs';
 import {cachedReference} from './reference-cache.mjs';
@@ -587,7 +588,7 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   lesson_date:'Lesson date (optional)',end_time:'End time',rate_override:'Hourly rate override',
   related_id:'Original record',budget_item_id:'Budget item',rule_id:'Bill rule',trip_id:'Journey',
   included_in_general_id:'Included in General total',
-  payment_method:'Payment Method',account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'Citi EUR account',
+  display_order:'Housing order',payment_method:'Payment Method',account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'Citi EUR account',
   remaining_eur:'Remaining Planned FX (EUR reference)',cash_target:'EUR Cash target',bank_target:'Citi EUR target',reserved_hkd:'HKD Reserved Funds',cash_eur:'EUR Cash allocation',
   bank_eur:'Projected Citi EUR balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening Citi EUR',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
@@ -3011,7 +3012,7 @@ function edit(entity,row=null,defaults={},options={}) {
       row.data[key]??fallback[key]:effective??row?.data[key]??defaults[key]??fallback[key];
     const linkedFields=entity==='expense'?['budget_item_id','trip_id','category']:['related_id','kind'];
     const tutoringField=['student_id','lesson_date','start_time','end_time','duration'].includes(key);
-    if(['entry_week','entry_created_at','retrieved'].includes(key)||row?.data.entry_week&&['date','type'].includes(key)||
+    if(['entry_week','entry_created_at','retrieved','display_order'].includes(key)||row?.data.entry_week&&['date','type'].includes(key)||
       key==='settlement_hkd'&&weeklyIncomeWeek||key==='scenario'||paymentFor&&linkedFields.includes(key)||
       ['lesson','lesson_series'].includes(entity)&&['time_zone','start_at'].includes(key)||
       entity==='cash_event'&&(['work_income_id','receipt_week','included_work_ids'].includes(key)||!weeklyIncomeWeek&&tutoringField||
@@ -4208,7 +4209,7 @@ function render({preserveUndo=false}={}) {
   }
   else if(view==='Pre-departure') preDeparture();
   else renderStageZero({view,content,header:headerActions(),ledger,model:renderedModel,tripPlanningExamples:sampleAssets?.tripPlanningExamples,
-    save:next=>save(next,'Save isolated P4 preview record'),openPayment:openBudgetPayment,editPayment:record=>edit(record.entity,record),
+    save:(next,reason)=>save(next,reason??'Save planning record'),openPayment:openBudgetPayment,editPayment:record=>edit(record.entity,record),
     deleteRecord:confirmPlanningDeletion,
     editCost:record=>edit(record.entity,record),
     cancelTrip:async record=>{
@@ -5346,6 +5347,8 @@ function preDeparture() {
   work.dataset.prepTool='work';
   transactions.dataset.prepTool='transactions';
   const tools=h('nav',{class:'ng-prep-utilities','aria-label':tr('Preparation tools')},fx,work,transactions);
+  const housing=ledger.records.filter(row=>row.entity==='housing_option');
+  if(housing.length>1)tools.append(housingOrderEditor(ledger,housing,save));
   const trends=h('div',{class:'ng-pre-finances'},weeklyChart(end,history),subsidyPanel(),tools);
   content.append(h('div',{class:'ng-prep-terminal'},h('div',{class:'ng-pre-layout'},finances,trends)));
 }

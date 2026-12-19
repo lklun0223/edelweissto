@@ -150,26 +150,15 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const footerGroups=(left,right)=>[
     h('div',{class:'ng-ai-footer-context'},...left),h('div',{class:'ng-ai-footer-actions'},...right),
   ];
-  function modulePicker(label,options,choices,onchange,attributes){
-    const value=h('span',{class:'ng-ai-picker-value'});
-    const menu=h('details',{class:'ng-ai-picker','data-action-menu':true},
-      h('summary',{},h('span',{},tr(label)),value,icon('ChevronDown')));
-    const controls=new Map();
-    const update=()=>{
-      for(const [key,input] of controls)input.checked=choices.has(key);
-      value.textContent=choices.size===1?tr(planningModules[[...choices][0]]):choices.size===options.length?tr('All modules'):
-        labelCount('{count} modules',choices.size);
-    };
-    menu.append(h('div',{class:'ng-ai-picker-options workie-action-popup',popover:'manual','data-align':'start'},...options.map(key=>{
-      const input=h('input',{type:'checkbox',[attributes]:key,onchange:()=>{
-        if(input.checked)choices.add(key);else choices.delete(key);
-        update();onchange();
-      }});
-      controls.set(key,input);
-      return h('label',{},input,tr(planningModules[key]));
-    })));
-    update();
-    return menu;
+  function modulePicker(onchange){
+    return h('div',{class:'ng-ai-picker-options',role:'group','aria-label':tr('Planning scope')},
+      ...recordModules.map(key=>{
+        const input=h('input',{type:'checkbox','data-planning-scope':key,checked:scopes.has(key),onchange:()=>{
+          if(input.checked)scopes.add(key);else scopes.delete(key);
+          onchange();
+        }});
+        return h('label',{},input,tr(planningModules[key]));
+      }));
   }
   function prepare() {
     const list=h('div',{class:'ng-ai-records',id:'ng-ai-record-list'});
@@ -224,14 +213,14 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       h('label',{class:'ng-field'},h('span',{},tr('Inventory to include')),inventorySelect),
       caption('Student records, tutoring schedules, private Work links and attachments stay on this device. Check the included records before sharing.')));
     settings.addEventListener('toggle',()=>{if(settings.isConnected)sharingOpen=settings.open;});
-    const planning=modulePicker('Planning scope',recordModules,scopes,()=>{
+    const planning=modulePicker(()=>{
       const records=rows(),accounts=fxAccountIds(records);
       const allowed=new Set(records.filter(row=>scopes.has(aiRecordModule(row,accounts))).map(row=>row.id));
       for(const id of selection)if(!allowed.has(id))selection.delete(id);
       onlySelected=only.checked=false;
       changed();
       renderList();
-    },'data-planning-scope');
+    });
     const bulk=action('Select all shown',()=>{
       for(const row of filtered())selection.add(row.id);
       changed();renderList();
@@ -513,7 +502,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(update&&data.amount!=null&&change.before.amount!=null&&all.includes('currency')&&!all.includes('amount'))all.unshift('amount');
     const relationships=aiImportRegistry[change.entity].references.filter(key=>data[key])
       .map(key=>tr(fieldLabel(key,change.entity))+' · '+textValue(change.entity,data,key,records));
-    const fields=update?all:all.filter(key=>['hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
+    const fields=update?all:all.filter(key=>['display_order','payment_method','remaining_eur','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
     const remaining=Object.keys(data).filter(key=>own(aiImportRegistry[change.entity].fields,key)&&
       !fields.includes(key)&&key!=='entry_created_at'&&key!=='description');
     const before=getLedger();

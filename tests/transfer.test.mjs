@@ -52,3 +52,23 @@ test('initial plan and mixed monthly edits preserve untouched fields and reject 
   await assert.rejects(prepareAIWithRates(next,ops,{...fx,intent:'update'}),/intent/);
   await assert.rejects(prepareAIWithRates(next,ops,{modules:new Set(['budget'])}),/outside/);
 });
+
+import {housingOrder,housingOrderOperations} from '../nextgen/housing-order.mjs';
+import {prepareAIImport} from '../nextgen/ledger.mjs';
+test('Housing uses stable display order without changing IDs, amounts, or baseline',async()=>{
+  const ledger=emptyLedger();
+  ledger.settings.departure_date='2025-01-01';
+  const cost=description=>add('budget_item',{description,category:'HOUSING',priority:'MEDIUM',amount:100,currency:'HKD',due_date:null});
+  const {next}=await prepareAIImport(ledger,batch(cost('Room'),cost('Deposit')));
+  const [a,b]=next.records;
+  assert.deepEqual(housingOrder(next.records),[a,b]);
+  const source=batch(...housingOrderOperations([b,a]));
+  const saved=(await prepareAIImport(next,source)).next;
+  assert.deepEqual(housingOrder(saved.records).map(r=>r.id),[b.id,a.id]);
+  for(const [i,row] of saved.records.entries()){
+    assert.deepEqual(row.data,{...next.records[i].data,display_order:2-i});
+    assert.equal(row.budgetBaseline,undefined);
+  }
+  await assert.rejects(prepareAIImport(next,batch(update(a,{display_order:1.5}))),/outside supported/);
+  await assert.rejects(prepareAIImport(saved,batch(update(a,{display_order:2}))),/record changed/);
+});
