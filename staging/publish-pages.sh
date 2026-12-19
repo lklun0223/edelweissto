@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-[[ ${STAGING_REPOSITORY:-} =~ ^([a-zA-Z0-9-]+)/workie-preview$ ]] ||
-  { echo 'Set WORKIE_STAGING_REPOSITORY to a separate OWNER/workie-preview.' >&2; exit 1; }
+[[ ${STAGING_REPOSITORY:-} =~ ^([a-zA-Z0-9-]+)/edelweissto-preview$ ]] ||
+  { echo 'Set WORKIE_STAGING_REPOSITORY to a separate OWNER/edelweissto-preview.' >&2; exit 1; }
 owner=${BASH_REMATCH[1],,}
 if [[ "$owner" == lklun0223 ]]; then
   echo 'Staging requires a GitHub Pages origin separate from lklun0223.github.io.' >&2
@@ -11,7 +11,7 @@ fi
 : "${GH_TOKEN:?Configure WORKIE_STAGING_TOKEN for the target repository.}"
 [[ -f .workie-staging/.nojekyll && -f .workie-staging/index.html ]]
 
-pages_url="https://${owner}.github.io/workie-preview/"
+pages_url="https://${owner}.github.io/edelweissto-preview/"
 actual=$(gh api "repos/$STAGING_REPOSITORY/pages" --jq '[.html_url, .build_type, .source.branch, .source.path, (.cname // "")] | join("|")')
 if [[ "$actual" != "${pages_url}|legacy|main|/|" ]]; then
   echo "Expected $pages_url to deploy from target main / with no custom domain." >&2
