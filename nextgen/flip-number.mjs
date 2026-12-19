@@ -94,7 +94,7 @@ export function flipNumber(initialParts,{live=false,currencyContext=false}={}) {
     for(const tile of tiles.querySelectorAll('.ng-flip-digit')) {
       const glyph=tile.textContent,oldBottom=face('','ng-flip-bottom'),departure=face('','ng-flip-top'),arrival=face(glyph,'ng-flip-bottom');
       tile.append(oldBottom,departure,arrival);pending.push(oldBottom,departure,arrival);
-      const wait=delay+index++*9;
+      const wait=delay+index++*4;
       const digitAnimations=[
         move(departure,'flip',[{transform:'rotateX(0deg)'},{transform:'rotateX(-90deg)',offset:.5},{transform:'rotateX(-90deg)'}],{delay:wait}),
         move(oldBottom,'flip',[{opacity:1},{opacity:1,offset:.499},{opacity:0,offset:.5},{opacity:0}],{delay:wait}),

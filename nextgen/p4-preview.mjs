@@ -342,7 +342,7 @@ function layoutTitle(record,isTrip,summary,tripPlanningExamples,language){
     button(t('Edit trip'),'edit','Pencil')+button(t('AI Import'),'planning-ai','Note')+
     (data.status!=='CANCELLED'?button(t('Cancel trip'),'cancel-trip','','p4-danger'):'')+
     button(t('Delete trip'),'delete','Trash','p4-danger'),true,true):
-    button(t('Edit item'),'edit','Pencil')+button(t('Record payment'),'payment','Payment')+
+    button(t('Edit'),'edit','Pencil')+button(t('Record payment'),'payment','Payment','p4-payment-action')+
     recordOptions(t('Item actions'),button(t('Delete item'),'delete','Trash','p4-danger'),true);
   return '<header class="p4-detail-head p4-record-header'+(isTrip?' p4-dossier-head':'')+'"><div class="p4-detail-tools">'+
     button(t(isTrip?'All trips':'All items'),'back','ArrowLeft','p4-back')+

@@ -42,7 +42,7 @@ def verify(page):
     button('Return to export settings').click()
     page.locator('[data-planning-scope=budget]').uncheck()
     page.locator('[data-planning-scope=fx]').check()
-    page.locator('[aria-label="Conversation context"]').select_option('new')
+    page.locator('[aria-label="Chat"]').select_option('new')
     fx=copy()
     assert 'fx_plan:' in fx and 'budget_item:' not in fx and 'Hong Kong–Vienna' not in fx
     data=json.JSONDecoder().raw_decode(fx[fx.index('{'):])[0]

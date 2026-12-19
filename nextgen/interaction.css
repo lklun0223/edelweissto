@@ -1,7 +1,7 @@
 :root {
   --workie-time-flip: 270ms;
   --workie-time-slide: 220ms;
-  --workie-time-morph: 210ms;
+  --workie-time-morph: 240ms;
   --workie-time-reflow: 220ms;
   --workie-time-indicator: 190ms;
   --workie-time-cascade: 325ms;
@@ -10,11 +10,11 @@
   --workie-time-enter: 235ms;
   --workie-time-exit: 180ms;
   --workie-time-reorder: var(--workie-time-reflow);
-  --workie-time-expand: 240ms;
+  --workie-time-expand: 200ms;
   --workie-time-navigate: var(--workie-time-slide);
   --workie-time-number: 380ms;
   --workie-time-theme: 230ms;
-  --workie-time-route-draw: 1250ms;
+  --workie-time-route-draw: 850ms;
   --workie-time-memory-beat: 420ms;
   --workie-time-progress: var(--workie-time-cascade);
   --workie-time-replace: var(--workie-time-morph);
@@ -496,7 +496,7 @@ html:has(body.ng-active) {
   display:flex; flex-direction:column;
   overflow:hidden; padding:0;
 }
-.ng-budget-transfer-dialog::backdrop { background: #15132169; }
+.ng-budget-transfer-dialog::backdrop { background:var(--product-backdrop); }
 .ng-budget-transfer-dialog > header {
   display:flex; align-items:center; justify-content:space-between; gap:.75rem;
   flex:none; padding:.65rem clamp(.9rem,2vw,1.25rem); margin:0;
@@ -534,7 +534,7 @@ html:has(body.ng-active) {
 }
 @keyframes workie-backdrop-enter { from { opacity:0; } }
 @keyframes workie-backdrop-exit { to { opacity:0; } }
-.ng-workie-surface::backdrop,#ng-editor[data-v3].ng-workie-surface::backdrop { background:#15132169; }
+.ng-workie-surface::backdrop,#ng-editor[data-v3].ng-workie-surface::backdrop { background:var(--product-backdrop); }
 .ng-workie-surface[open]::backdrop { animation:workie-backdrop-enter var(--workie-time-enter) var(--workie-curve-arrive) both; }
 .ng-workie-surface[data-closing]::backdrop { animation:workie-backdrop-exit var(--workie-time-exit) var(--workie-curve-leave) both; }
 #ng-editor[data-v3].ng-workie-surface { --workie-surface-offset:86px 0px; --workie-surface-scale:1; }

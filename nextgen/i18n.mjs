@@ -1,4 +1,7 @@
 export const translations={
+  'Chat':'對話','Allowed changes':'可建議的變更','Paste response':'貼上回覆',
+  'Choose what to share.':'選擇要分享的資料。','Paste the JSON from your chat.':'貼上對話中的 JSON 回覆。',
+  'Advanced sharing':'進階分享設定',
   'Housing order':'住宿排序','Save order':'儲存排序','Move up':'上移','Move down':'下移',
   'Copy Instructions':'複製 Instructions','Copy Instructions again':'再次複製 Instructions',
   'Only selected modules are shared.':'只會分享所選模組的資料。',

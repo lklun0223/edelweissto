@@ -5,9 +5,9 @@ import {cents,paymentValue,prepareAIImport,today,weeklyBalanceEffect} from './le
 import {budgetBreakdown,planPosition,planningModel,refundableMetrics,travelCapacity} from './product-finance.mjs';
 import {valuationLedger} from './rates.mjs';
 import {sundayHistory} from './weekly-settlement.mjs';
-import {replaceMotion,move} from './interaction.mjs';
+import {replaceMotion,stopMotion} from './interaction.mjs';
 import {conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
-import {selectionIndicator} from './live-motion.mjs';
+import {selectionIndicator,dialogTransform} from './live-motion.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
 const movementTypes=new Set(['cash_event','savings_deposit','account_transfer','fx_exchange']);
@@ -71,7 +71,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const area=h('div',{class:'ng-ai-flow'});
   const footer=h('footer',{class:'ng-scoped-apply ng-ai-footer'});
   const steps=h('ol',{class:'ng-import-steps','aria-label':tr('Import stages')},
-    ...['Instructions','Paste AI response','Review & apply'].map(label=>h('li',{},tr(label))));
+    ...['Instructions','Paste response','Review'].map(label=>h('li',{},tr(label))));
   let run=0,stage='',draft=readDraft(),plan,confirm,saving=false;
   let intent='both';
   let mode=contextPreference().mode==='new'?'new':'existing';
@@ -87,6 +87,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const visibleName=row=>row?.data.description||tr(names[row?.entity]??'Record');
   const textValue=(entity,data,key,map)=>data?.[key]==null||data[key]===''?tr('Not set'):fieldValue(entity,data,key,map,{native:true});
   function setStage(value,body,actions,{focus=true}={}) {
+    const previous=stage;
+    const from=host.open&&previous?host.getBoundingClientRect():null;
+    stopMotion(host,'morph');
     stage=value;run++;
     host.dataset.aiStage=value;
     const title=host.querySelector(':scope > header h2');
@@ -101,14 +104,16 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const scroll=host.querySelector('.ng-sheet-body');
     if(scroll)scroll.scrollTop=0;
     if(focus)(body.querySelector('h3')??title)?.focus({preventScroll:true});
-    move(body,'navigate',[{translate:'0 20px',clipPath:'inset(0 0 8% 0)'},{translate:'none',clipPath:'inset(0)'}]);
+    if(from&&(previous==='choice'||value==='choice')){
+      dialogTransform(host,from);
+    }else if(previous!==value)replaceMotion(body);
     if(index>=0&&index<3)selectionIndicator(steps,steps.querySelector('[aria-current=step]'),'workie-step-indicator');
   }
   function choices() {
     const box=h('section',{class:'ng-ai-choices','aria-label':tr('AI import actions')},
       ...[
-        ['Prepare for AI','Choose records and copy instructions.',prepare,'ClipboardList'],
-        ['Paste AI response','Paste and review proposed changes.',()=>paste(),'ClipboardPaste'],
+        ['Prepare for AI','Choose what to share.',prepare,'ClipboardList'],
+        ['Paste response','Paste and review proposed changes.',()=>paste(),'ClipboardPaste'],
       ].map(([name,detail,go,image],index)=>h('button',{type:'button',class:'ng-ai-choice',onclick:go,
         'aria-label':tr(name),'aria-describedby':'ng-ai-choice-'+index},
         icon(image),h('span',{},h('strong',{},tr(name)),h('small',{id:'ng-ai-choice-'+index},tr(detail))),icon('ChevronRight'))));
@@ -172,7 +177,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const instructions=h('textarea',{readonly:true,rows:9,lang:'en','aria-label':tr('Exact instructions and context')});
     const exact=h('details',{class:'ng-ai-exact'},h('summary',{},tr('Exact instructions and context')),instructions);
     const includedDetails=h('details',{},h('summary',{},tr('Which records are included?')),includedList);
-    const settings=h('details',{class:'ng-ai-sharing',open:sharingOpen},h('summary',{},tr('Data sharing')));
+    const settings=h('details',{class:'ng-ai-sharing',open:sharingOpen},h('summary',{},tr('Advanced sharing')));
     const only=h('input',{type:'checkbox',checked:onlySelected,onchange:()=>{
       onlySelected=only.checked;renderList();
     },'aria-controls':'ng-ai-record-list'});
@@ -190,13 +195,13 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       h('summary',{class:'ng-icon-action','aria-label':tr('Instruction export options'),title:tr('Instruction export options')},icon('ChevronDown')),
       h('div',{class:'workie-action-popup',popover:'manual'},download));
     const split=h('div',{class:'workie-split'},copy,options);
-    const direct=action('Paste AI response',()=>paste(),'secondary');
+    const direct=action('Paste response',()=>paste(),'secondary');
     const footerLeft=h('div',{class:'ng-ai-footer-note'},totals,status);
-    const requested=h('select',{'aria-label':tr('Requested intent'),onchange:event=>{
+    const requested=h('select',{'aria-label':tr('Allowed changes'),onchange:event=>{
       intent=event.target.value;changed();
     }},...Object.entries({add:'Add records',update:'Update records',both:'Add or update'}).map(([key,name])=>h('option',{value:key},tr(name))));
     requested.value=intent;
-    const conversation=h('select',{'aria-label':tr('Conversation context'),onchange:event=>{
+    const conversation=h('select',{'aria-label':tr('Chat'),onchange:event=>{
       mode=event.target.value;changed();
     }},h('option',{value:'existing'},tr('Existing chat')),h('option',{value:'new'},tr('New chat')));
     conversation.value=mode;
@@ -234,8 +239,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     exportPreview.addEventListener('toggle',()=>{if(exportPreview.isConnected)previewOpen=exportPreview.open;});
     const body=h('section',{class:'ng-ai-selection-workspace'},
       h('div',{class:'ng-ai-context-controls'},
-        h('label',{class:'ng-ai-intent'},h('span',{},tr('Conversation context')),conversation),
-        h('label',{class:'ng-ai-intent'},h('span',{},tr('Allow proposals to')),requested)),
+        h('label',{class:'ng-ai-intent'},h('span',{},tr('Chat')),conversation),
+        h('label',{class:'ng-ai-intent'},h('span',{},tr('Allowed changes')),requested)),
       h('div',{class:'ng-ai-scope-line'},planning,caption('Only selected modules are shared.')),
       h('div',{class:'ng-ai-prepare-grid'},
         h('section',{class:'ng-ai-selection-column','aria-labelledby':'ng-ai-records-heading'},
@@ -330,7 +335,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         source.value=value;source.dispatchEvent(new Event('input'));source.focus();
       }catch{if(field.isConnected){feedback.textContent=tr('Clipboard access failed. Paste directly into the field.');source.focus();}}
     });
-    const body=h('section',{},heading('Paste AI response','Paste one Workie JSON response. No records have changed.'),
+    const body=h('section',{},heading('Paste response','Paste the JSON from your chat.'),
       h('div',{class:'ng-ai-paste-bar'},h('label',{for:'ng-transfer-input'},tr('AI response JSON')),
         typeof navigator.clipboard?.readText==='function'?pasteButton:null),
       source,caption(tr('Up to {count} proposals and {size} KiB per batch.')

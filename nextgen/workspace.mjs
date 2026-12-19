@@ -820,7 +820,7 @@ function applyTheme(theme) {
   document.documentElement.classList.toggle('dark',theme==='dark');
   document.documentElement.classList.toggle('light',theme==='light');
   document.documentElement.style.colorScheme=theme;
-  document.querySelector('meta[name="theme-color"]').content=theme==='dark'?'#12131c':'#f1f3f9';
+  document.querySelector('meta[name="theme-color"]').content=getComputedStyle(document.documentElement).getPropertyValue('--product-paper').trim();
   document.querySelector('#ng-theme')?.setAttribute('aria-pressed',String(theme==='dark'));
   try {localStorage.setItem('workie_nextgen_theme',theme);} catch {}
 }
@@ -937,7 +937,7 @@ function overview() {
   const projected=planned?difference(model.expected,funding.total):null;
   const entrance=homeArrivalPending;homeArrivalPending=false;
   const figures=new Map(),animations=[],reveals=[];
-  const previous=pendingHomeFigures;
+  const previous=pendingHomeFigures??lastHomeFigures;
   const previousChart=pendingHomeChart;
   pendingHomeFigures=null;
   pendingHomeChart=null;
@@ -947,7 +947,7 @@ function overview() {
   const flip=(key,parts,currencyContext=false)=>{
     const component=flipNumber(parts,{live:true,currencyContext});
     if(currencyContext)longest=Math.max(longest,Number(component.element.dataset.length));
-    figures.set(key,parts);reveals.push({component,key});
+    figures.set(key,parts);reveals.push(component);
     const old=previous?.get(key);
     if(old&&old.map(part=>part.value).join('')!==parts.map(part=>part.value).join(''))animations.push({component,old,parts});
     return component.element;
@@ -1034,7 +1034,7 @@ function overview() {
     prerequisite:financialPrerequisites(model.obligations)});
   content.append(h('div',{class:'ng-terminal-layout','data-state':empty?'empty':
     model.missing||model.available==null||!planned?'partial':'complete'},h('div',{class:'ng-terminal-left'},board,homeMilestones()),instrument));
-  if(entrance){reveals.forEach(({component,key},index)=>component.reveal({delay:key==='coverage'?140:Math.min(index,5)*76}));waterfallArrival(instrument);}
+  if(entrance){reveals.forEach(component=>component.reveal());waterfallArrival(instrument);}
   lastHomeFigures=figures;
   lastHomeChart=chart;
   const animate=()=>{
@@ -5713,7 +5713,6 @@ function navigate(name,context=viewState.get(name)) {
   if(!leaveInlineWeekly())return;
   if(!tabs.includes(name))return;
   const previous=view;
-  if(name==='Home'&&previous!=='Home')homeArrivalPending=true;
   viewState.set(view,{query,filterEntity,filterCategory,trip:currentTrip,prepTool,settingsDetail,scroll:window.scrollY});
   settingsDetail=name==='Settings'?context?.settingsDetail??null:null;
   if(name==='Pre-departure') {

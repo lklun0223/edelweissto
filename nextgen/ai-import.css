@@ -1,3 +1,5 @@
+dialog.ng-ai-import {--ng-sheet:var(--product-surface);}
+.ng-budget-transfer-dialog.ng-ai-import>header{background:var(--product-surface);}
 /* One surface and one scroll area. The footer stays outside the scrolling body. */
 dialog.ng-budget-transfer-dialog.ng-quick-sheet.ng-ai-import[open] {
  width:min(65rem,calc(100vw - 2.5rem));max-height:calc(var(--ng-viewport-height,100dvh) - 2rem);

@@ -1,4 +1,4 @@
-const CACHE = 'workie-cloud-handoff-v42';
+const CACHE = 'workie-p5-vintage-rose-v43';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",

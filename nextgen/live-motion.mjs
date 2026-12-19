@@ -1,4 +1,4 @@
-import {move,permitsMotion,stopMotion} from './interaction.mjs';
+import {move,permitsMotion,replaceMotion,stopMotion} from './interaction.mjs';
 
 const indicators=new WeakMap();
 /** A persistent surface travels between real controls; it is never a data source. */
@@ -18,26 +18,21 @@ export function selectionIndicator(host,target,className='workie-selection-indic
 /** Read/Edit/Create retain their title and monetary anchors through the change. */
 export function morphSurface(node,change,focus) {
   const selectors=['[data-motion-anchor=title]','[data-motion-anchor=money]'];
-  const before=node.getBoundingClientRect();
   const anchors=selectors.map(selector=>node.querySelector(selector)?.getBoundingClientRect());
   stopMotion(node,'morph');change();
-  const after=node.getBoundingClientRect();
-  if(before.height&&after.height)move(node,'morph',[
-    {height:before.height+'px',overflow:'clip'},{height:after.height+'px',overflow:'clip'}]);
   selectors.forEach((selector,i)=>{
     const target=node.querySelector(selector),old=anchors[i];if(!target||!old||!old.width)return;
     const next=target.getBoundingClientRect();
     move(target,'morph',[{translate:`${old.left-next.left}px ${old.top-next.top}px`,scale:Math.min(1.15,old.width/Math.max(1,next.width))+'',transformOrigin:'left top'},{translate:'none',scale:'1',transformOrigin:'left top'}]);
   });
-  for(const [i,child] of [...node.children].entries())if(!child.querySelector('[data-motion-anchor]'))
-    move(child,'morph',[{translate:'0 12px',clipPath:'inset(0 0 12% 0)'},{translate:'none',clipPath:'inset(0)'}],{delay:Math.min(i*25,75)});
+  for(const child of node.children)if(!child.querySelector('[data-motion-anchor]'))replaceMotion(child);
   focus?.()?.focus({preventScroll:true});
 }
 
 export function workspaceArrival(content,direction=1) {
-  move(content,'navigate',[{translate:direction*42+'px 0',clipPath:direction>0?'inset(0 0 0 4%)':'inset(0 4% 0 0)'},{translate:'none',clipPath:'inset(0)'}]);
+  move(content,'navigate',[{translate:direction*10+'px 0'},{translate:'none'}]);
   const heading=document.querySelector('#ng-page-title');
-  move(heading,'navigate',[{translate:direction*14+'px 0'},{translate:'none'}]);
+  move(heading,'navigate',[{translate:direction*8+'px 0'},{translate:'none'}]);
 }
 export function landingArrival(surface) {
   if(!permitsMotion())return;
@@ -49,9 +44,17 @@ export function landingArrival(surface) {
     move(button,'cascade',[{translate:'0 22px',scale:'.97'},{translate:'none',scale:'1'}],{delay:170+i*100}));
 }
 export function waterfallArrival(instrument) {
-  instrument.querySelectorAll('.v3-chart-block,.v3-structure-block').forEach((block,i)=>
-    move(block,'waterfall',[{clipPath:'inset(100% 0 0)',translate:'0 12px'},{clipPath:'inset(0)',translate:'none'}],{delay:i*45}));
-  instrument.querySelectorAll('.v3-chart-caption').forEach((caption,i)=>
-    move(caption,'cascade',[{translate:'0 8px',opacity:.3},{translate:'none',opacity:1}],{delay:100+i*45}));
-  move(instrument.querySelector('.v3-insight'),'morph',[{translate:'0 16px',clipPath:'inset(0 0 20% 0)'},{translate:'none',clipPath:'inset(0)'}],{delay:190});
+  instrument.querySelectorAll('.v3-chart-block,.v3-structure-block').forEach(block=>
+    move(block,'waterfall',[{translate:'0 6px'},{translate:'none'}]));
+}
+
+/** Connect the compact entry sheet to the full dialog without cropping its content. */
+export function dialogTransform(dialog,from) {
+  const to=dialog.getBoundingClientRect();
+  const scale=Math.max(.90,Math.min(1,from.width/to.width,from.height/to.height));
+  const offset=Math.max(-10,Math.min(10,from.top+from.height/2-to.top-to.height/2));
+  move(dialog,'morph',[
+    {translate:`0 ${offset}px`,scale:String(scale)},
+    {translate:'none',scale:'1'},
+  ]);
 }
