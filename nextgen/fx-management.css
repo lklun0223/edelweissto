@@ -9,7 +9,7 @@
 .ng-fx-group+.ng-fx-group{margin-top:1.15rem;padding-top:1rem;border-top:1px solid var(--product-line);}
 .ng-fx-group h3{margin:0;font-size:.95rem;}
 .ng-fx-table-wrap{overflow:auto;margin-top:.4rem;}
-.ng-fx-table{width:100%;border-collapse:collapse;font-size:.78rem;text-align:start;}
+.ng-fx-table{width:100%;border-collapse:collapse;font-size:13px;text-align:start;font-variant-numeric:tabular-nums;}
 .ng-fx-table :is(th,td){padding:.38rem .48rem;border-block-end:1px solid var(--product-line);text-align:start;white-space:nowrap;}
 .ng-fx-table :is(th,td):first-child{padding-inline-start:0;}
 .ng-fx-trends{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;}
@@ -21,6 +21,7 @@
 .ng-fx-trend circle{fill:var(--product-muted);}
 .ng-fx-trend circle[data-actual=true]{fill:var(--product-accent);}
 .ng-fx-row-actions{display:flex;gap:.25rem;}
+.ng-fx-table tbody :is(th,.ng-money){font-size:14px;}
 .ng-fx-table td small{display:block;}
 .ng-fx-account-actions{gap:.25rem;margin-top:.2rem;}
 @media(max-width:760px){.ng-fx-summary{grid-template-columns:repeat(2,minmax(0,1fr));}}
