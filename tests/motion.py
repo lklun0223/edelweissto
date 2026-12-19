@@ -129,7 +129,7 @@ def verify(page):
             if (theme.get_attribute('aria-pressed')=='true')!=dark:
                 theme.click()
             expect(theme).to_have_attribute('aria-pressed',str(dark).lower())
-            expected='#191918' if dark else '#F1EFEB'
+            expected='#1B1B1B' if dark else '#F1EFEB'
             assert page.evaluate("getComputedStyle(document.documentElement).getPropertyValue('--product-paper').trim()")==expected
             route('Budget')
             button('AI Import').click()

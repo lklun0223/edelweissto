@@ -1,5 +1,5 @@
 import {isUtcInstant,utcInstantFormat} from './wtp.mjs';
-import {locationResult} from './locations.mjs';
+import {itineraryLocationCountry,locationResult} from './locations.mjs';
 import {places} from './p4-map/model.js';
 export function validateItinerary(records,reject=(message)=>{throw Error(message)}){
   const rows=records.filter(row=>row.entity==='itinerary_stage');
@@ -52,7 +52,7 @@ export function persistedItinerary(ledger,trip){
     const d=row.data;
     const location=prefix=>{
       const geometry=prefix==='departure'?d.route_geometry?.[0]:d.route_geometry?.at(-1);
-      const resolved=locationResult(d[prefix+'_location'],d[prefix+'_country'])?.selected;
+      const resolved=locationResult(d[prefix+'_location'],itineraryLocationCountry(d,prefix))?.selected;
       const imported=[d[prefix+'_lon'],d[prefix+'_lat']];
       const existing=imported.every(Number.isFinite)?imported:geometry;
       const [lon,lat]=existing??[resolved?.lon??null,resolved?.lat??null];

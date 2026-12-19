@@ -4,8 +4,8 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="theme-color" content="#F1EFEB">
-<style>html.ng-boot :is(.view-section,#desktop-sidebar,#mobile-nav,#dynamic-island){display:none!important}html.ng-boot body{background:#F1EFEB}html.ng-boot.dark body{background:#191918}</style>
-<meta name="workie-build" content="2026.12.19-terminal.p5.1">
+<style>html.ng-boot :is(.view-section,#desktop-sidebar,#mobile-nav,#dynamic-island){display:none!important}html.ng-boot body{background:#F1EFEB}html.ng-boot.dark body{background:#1B1B1B}</style>
+<meta name="workie-build" content="2026.12.19-terminal.p5.2">
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.frankfurter.dev https://photon.komoot.io https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://workie-gen-2-8e549.firebaseapp.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://workie-gen-2-8e549.firebaseapp.com;">
 <script>
 (function(){
@@ -15,7 +15,7 @@
  try{const theme=localStorage.getItem('workie_nextgen_theme');if(theme)dark=theme==='dark';}catch(_){}
  try{if(localStorage.getItem('workie_nextgen_active')==='true'||localStorage.getItem('workie_nextgen_theme'))root.classList.add('ng-boot');}catch(_){}
  root.classList.toggle('dark',dark);root.classList.toggle('light',!dark);root.classList.add('workie-loading','ng-boot');root.style.colorScheme=dark?'dark':'light';window.workieBootDark=dark;
- document.querySelector('meta[name="theme-color"]').content=dark?'#191918':'#F1EFEB';
+ document.querySelector('meta[name="theme-color"]').content=dark?'#1B1B1B':'#F1EFEB';
  window.finishWorkieBoot=function(failed=false){
   if(root.dataset.workieReady)return;
   root.dataset.workieReady=failed?'limited':'true';root.classList.remove('workie-loading');
@@ -29,7 +29,7 @@
 </script>
 <style id="workie-startup">
 html{background:#F1EFEB;color:#242323;color-scheme:light}
-html.dark{background:#191918;color:#F5F2EF;color-scheme:dark}
+html.dark{background:#1B1B1B;color:#D6D2D0;color-scheme:dark}
 html:not(.workie-interactive) *,html:not(.workie-interactive) *::before,html:not(.workie-interactive) *::after{transition:none;animation:none}
 html.workie-loading .view-section{display:none}
 html.workie-loading .brand-row button{visibility:hidden}

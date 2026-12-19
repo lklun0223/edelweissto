@@ -36,11 +36,11 @@ const registration = `if ('serviceWorker' in navigator) {
   });
 }`;
 // GitHub Pages does not interpret Cloudflare's _headers file.
-const policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https://photon.komoot.io; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const originalPolicy = index.match(/<meta http-equiv="Content-Security-Policy"[^>]*>/)?.[0];
 if (!originalPolicy) throw new Error('Workie CSP tag changed. Review the staging build before publishing.');
 const stagingIndex = replaceExactlyOnce(replaceExactlyOnce(index, registration, ''), originalPolicy,
-  `<meta http-equiv="Content-Security-Policy" content="$default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+  `<meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="robots" content="noindex, nofollow">`)
   .replace('<title>Workie</title>', '<title>Workie Staging</title>');
 

@@ -15,8 +15,13 @@ a{color:#c1b3f2}
 <p><a href="../../index.html">Return to Workie</a></p>
 <h1>Map sources and route accuracy</h1>
 <p>Made with Natural Earth. This preview uses bundled 1:50m geographic country boundaries, coastlines, lakes and rivers. The public-domain source data is generalised for an atlas view.</p>
-<p>Imported coordinates are retained. Missing locations are searched through Photon using OpenStreetMap data; only unambiguous exact matches are selected automatically. Ambiguous places require your selection. Public place names and countries are sent to Photon; results are cached on this device.</p>
-<p>Connections between locations are schematic. Only explicitly supplied, verified route_geometry represents a transport route. Unknown coordinates, routes, times and bookings are never inferred from the drawing. The explicit sample workspace contains synthetic itinerary records.</p>
+<p>Saved coordinates and confirmed locations are retained. Workie first matches places in bundled sources, then checks Photon for places outside that coverage. Ambiguous places require your selection. Only itinerary place labels and country hints are sent to Photon; results are cached on this device.</p>
+<p>Dots show known locations. A route is drawn only when explicitly supplied route geometry is available. Unknown coordinates, routes, times and bookings are never inferred from the drawing. The explicit sample workspace contains synthetic itinerary records.</p>
+<ul>
+<li><a href="https://www.geonames.org/">GeoNames</a>, <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>, via <a href="https://github.com/lutangar/cities.json/tree/16010a13ce8d15721c67ecefcda50ca7589eebec">cities.json</a>. Adapted into a regional city extract with global homonyms and English, local and Chinese aliases.</li>
+<li><a href="https://ourairports.com/data/">OurAirports</a>, public domain, <a href="https://github.com/davidmegginson/ourairports-data/blob/d1f7235c9ac8b4356cc8626fd2d70604a241a25a/airports.csv">source snapshot</a>. Adapted to scheduled medium and large airports with IATA codes and selected aliases.</li>
+<li><a href="https://github.com/trainline-eu/stations/tree/369d18aa5879e4069f1c93e0d85197f5bea3be7e">Trainline Europe station data</a>, <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL 1.0</a>. The adapted regional main station extract is available under the same licence as <a href="assets/trainline-hubs.mjs">trainline-hubs.mjs</a>.</li>
+</ul>
 <p><a href="https://photon.komoot.io/">Photon API</a> · <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a></p>
 <p><a href="https://www.naturalearthdata.com/about/terms-of-use/">Natural Earth terms</a> · <a href="https://www.geonames.org/about.html">GeoNames attribution</a></p>
 </main>

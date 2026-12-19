@@ -1,4 +1,4 @@
-const CACHE = 'workie-p51-readability-v44';
+const CACHE = 'workie-p52-location-v45';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
@@ -35,6 +35,9 @@ const SHELL_PATHS = [
   "nextgen/journey-options.mjs",
   "nextgen/ledger.mjs",
   "nextgen/locations.mjs",
+  "nextgen/p4-map/assets/geonames-cities.mjs",
+  "nextgen/p4-map/assets/ourairports-hubs.mjs",
+  "nextgen/p4-map/assets/trainline-hubs.mjs",
   "nextgen/currency-display.mjs",
   "nextgen/itinerary.mjs",
   "nextgen/itinerary-editor.mjs",

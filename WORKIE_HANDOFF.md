@@ -31,7 +31,7 @@ Run in `/workspace/edelweissto` on the existing branch. No package installation 
 
 ## Permanent staging on GitHub Pages
 
-Staging uses the synthetic build from `da39965` and the push-triggered `.github/workflows/staging-pages.yml`. It publishes generated files to a dedicated public repository. The build replaces the CSP in the generated HTML because GitHub Pages does not apply `_headers` rules. It omits Firebase and sync modules, disables network connections and service worker registration, and seeds the existing sample workspace. Edits stay local to each reviewer's browser. Use synthetic entries and files in staging.
+Staging uses the synthetic build from `da39965` and the push-triggered `.github/workflows/staging-pages.yml`. It publishes generated files to a dedicated public repository. The build replaces the CSP in the generated HTML because GitHub Pages does not apply `_headers` rules. It omits Firebase and sync modules, permits only Photon connections for optional geocoding, disables service worker registration, and seeds the existing sample workspace. Edits stay local to each reviewer's browser. Use synthetic entries and files in staging.
 
 ### One-time setup
 
@@ -45,7 +45,7 @@ Staging uses the synthetic build from `da39965` and the push-triggered `.github/
 
 Push to the designated development branch and check the source workflow and target Pages deployment. Share the same staging URL for each review. Use `workie-source.txt` to identify the deployed commit. Clear site data for the staging origin to restore the initial fixture. Renew the target token through the source Actions secret before it expires.
 
-The local Chromium smoke test verified sample data, isolated IndexedDB, interaction, disabled Firebase and network calls, and no staging Service Worker. A second local test activated the original Workie worker on a different origin and checked that neither its controller nor its localStorage reached staging. The real staging domain and deployment remain pending repository creation, Pages enablement, and the target deployment secret. The existing Codex GitHub installation has no organization administration, Pages write, or Actions secret administration access.
+The local Chromium smoke test verified sample data, isolated IndexedDB, interaction, disabled Firebase and network calls, and no staging Service Worker. A second local test activated the original Workie worker on a different origin and checked that neither its controller nor its localStorage reached staging. The staging repository and deployment are active. The existing Codex GitHub installation has no organization administration, Pages write, or Actions secret administration access.
 
 ## P5 visual and motion refinements
 
@@ -61,3 +61,10 @@ The local Chromium smoke test verified sample data, isolated IndexedDB, interact
 - Funding waterfall uses green for paid, patterned ochre for approved grants, slate blue for cash funded and neutral grey for unfunded. The chart and legend share the same colour tokens. A selected column retains the rose highlight and all four fills. The geometry, hatch pattern, allocation and metrics are unchanged.
 - Budget and Trips use 14 px record names and amounts, 12 px category subtotals and status pills, and 13 px notes previews. FX table labels and money values receive targeted improvements. The existing document scrolling, interactions, data and funding calculations remain in place.
 - Run `PYTHONDONTWRITEBYTECODE=1 python3 tests/readability.py` for the focused Chromium checks at 320, 390, 768, 1440 and 1920 px. Synthetic fixtures expose unfunded amounts and a populated FX table. Measured minimum contrast was 4.79:1 for the checked text tokens, 3.10:1 for control edges and 3.49:1 for waterfall fills including the grant stripe. These measurements cover the tested surfaces and do not constitute a site-wide accessibility audit. The existing Browser and Motion suites and nine Node tests also passed.
+
+## P5.2 location resolution and Night Mode
+
+- Maps use saved coordinates and verified cache choices first. The offline gazetteer then matches exact place aliases and typed airport or station identities. The data is a GeoNames regional extract with global homonyms, scheduled OurAirports hubs, and selected Trainline Europe main stations. See [map sources and licences](nextgen/p4-map/sources.html) for pinned upstream data and attribution. Airport matches are separate from city centres and no route is inferred.
+- Locations outside local coverage use Photon. Temporary HTTP and network errors get at most three attempts per search with backoff and request spacing. Failed cache entries are eligible after cooldown and reconnect rechecks the active itinerary. Ambiguous or insufficient matches stay in review. Unavailable searches are shown separately and known markers remain visible.
+- Night Mode uses neutral greys, brighter headings and key figures, softer body text and a lower-intensity secondary colour. Day tokens, semantic financial colours, chart geometry, flip-number behaviour, storage schema and sync behavior are unchanged.
+- Run `node staging/build.mjs && PYTHONDONTWRITEBYTECODE=1 python3 tests/locations_browser.py` for the actual generated Staging bundle. It exercises name-only saved Poland records, a fresh imported Czech itinerary, legacy failed cache, offline matches, city/airport distinctions, partial maps, bounded mocked 503s, reconnect, reload and preservation of confirmed coordinates and stored route data. No location picker or retry click is required for these checks. Live network-dependent checks are separate because Codex Cloud may block direct Pages and Photon requests.
