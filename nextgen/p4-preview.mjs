@@ -63,8 +63,15 @@ const sortsTrips={'date-asc':'Date · earliest','date-desc':'Date · latest','co
 const numberFormat=new Intl.NumberFormat('en-HK',{minimumFractionDigits:2,maximumFractionDigits:2});
 const currencyCodes=new Set(Intl.supportedValuesOf('currency'));
 const fmt=(value,currency='HKD')=>value==null?'—':currency+' '+numberFormat.format(value/100).replace(/^-/,'−');
-const moneyText=(ledger,value,currency,hkd,approx=true)=>{const v=displayMoney(ledger,value,currency,{hkd,approx});return (v.approx?'≈ ':'')+fmt(v.cents,v.currency)+(v.missing?' · Rate needed':'');};
-const paymentText=(ledger,row)=>{const v=displayPayment(ledger,row);return (v.approx?'≈ ':'')+fmt(v.cents,v.currency)+(v.missing?' · Dated rate needed':'');};
+function formattedMoney(ledger,shown,native,currency,missingLabel){
+  const original=shown.currency!==currency&&Number.isFinite(native)?' · '+fmt(native,currency):'';
+  return (shown.approx?'≈ ':'')+fmt(shown.cents,shown.currency)+original+
+    (shown.missing?' · '+translate(missingLabel,ledger.settings.language):'');
+}
+const moneyText=(ledger,value,currency,hkd,approx=true)=>
+  formattedMoney(ledger,displayMoney(ledger,value,currency,{hkd,approx}),value,currency,'Rate needed');
+const paymentText=(ledger,row)=>formattedMoney(ledger,displayPayment(ledger,row),
+  Math.round(row.data.amount*100)*(row.data.kind==='REFUND'?-1:1),row.data.currency,'Dated rate needed');
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateValue=value=>{
   if(typeof value!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(value))return null;
@@ -109,12 +116,81 @@ export function clearStageZero(){
   mountedMap=null;
 }
 
-let releaseDocumentFollow,releaseLocationListeners;
+let releaseDocumentFollow,releaseLocationListeners,releaseTripNavigation;
 export function releaseStageZeroFollow(){
+  releaseTripNavigation?.();
+  releaseTripNavigation=null;
   releaseLocationListeners?.();
   releaseLocationListeners=null;
   releaseDocumentFollow?.();
   releaseDocumentFollow=null;
+}
+
+function tripNavigation(detail,t){
+  releaseTripNavigation?.();
+  const sections=[
+    ['Overview','.p4-dossier-head'],['Itinerary','.p4-trip-stages'],
+    ['Costs','.p4-trip-costs'],['Payments','[data-disclose=payments]'],
+  ].map(([name,selector])=>{
+    const section=detail.querySelector(selector);
+    section.id='trip-'+name.toLowerCase();
+    return {name,section};
+  });
+  sections[0].section.insertAdjacentHTML('afterend','<nav class="p4-trip-nav" aria-label="'+t('Trip sections')+'">'+
+    sections.map(({name,section})=>'<a href="#'+section.id+'">'+t(name)+'</a>').join('')+'</nav>');
+  const nav=detail.querySelector('.p4-trip-nav'),links=[...nav.querySelectorAll('a')];
+  const offset=()=>Math.max(0,parseFloat(getComputedStyle(nav).top)||0)+nav.offsetHeight+12;
+  let frame=0,anchorJump=null;
+  function measure(){
+    const height=nav.offsetHeight+'px';
+    if(detail.style.getPropertyValue('--p4-trip-nav-height')!==height)detail.style.setProperty('--p4-trip-nav-height',height);
+    let active=0;
+    if(nav.offsetHeight){
+      const atEnd=scrollY>0&&scrollY+innerHeight>=document.documentElement.scrollHeight-3;
+      const boundary=offset()+3;
+      sections.forEach(({section},i)=>{
+        const top=section.getBoundingClientRect().top;
+        if(top<=boundary||atEnd&&top<innerHeight)active=i;
+      });
+      // A short section near the footer may share a scroll position with the next anchor.
+      if(anchorJump&&Math.abs(scrollY-anchorJump.top)<3){
+        active=anchorJump.index;
+        anchorJump.arrived=true;
+      }else if(anchorJump?.arrived)anchorJump=null;
+    }
+    links.forEach((link,i)=>{
+      if(i===active)link.setAttribute('aria-current','location');
+      else link.removeAttribute('aria-current');
+    });
+  }
+  function refresh(){
+    if(frame)return;
+    frame=requestAnimationFrame(()=>{frame=0;measure();});
+  }
+  function go(index){
+    const {section}=sections[index];
+    if(section.tagName==='DETAILS')section.open=true;
+    const focus=section.querySelector('h2,h3,summary')??section;
+    if(focus.tagName!=='SUMMARY')focus.tabIndex=-1;
+    focus.focus({preventScroll:true});
+    const limit=document.documentElement.scrollHeight-innerHeight;
+    const top=Math.max(0,Math.min(limit,scrollY+section.getBoundingClientRect().top-offset()));
+    anchorJump={index,top,arrived:false};
+    window.scrollTo({top,behavior:permitsMotion()?'smooth':'instant'});
+    refresh();
+  }
+  links.forEach((link,i)=>link.addEventListener('click',event=>{event.preventDefault();go(i);}));
+  const observer=new ResizeObserver(refresh);
+  observer.observe(detail);
+  observer.observe(nav);
+  window.addEventListener('scroll',refresh,{passive:true});
+  measure();
+  releaseTripNavigation=()=>{
+    window.removeEventListener('scroll',refresh);
+    observer.disconnect();
+    cancelAnimationFrame(frame);
+  };
+  return go;
 }
 
 function followShorterColumn(list,detail){
@@ -312,15 +388,17 @@ function paymentHistory(ledger,entries){
   const records=ids.map(id=>lookup.get(id)).filter(Boolean).sort((a,b)=>(b.data.date??'').localeCompare(a.data.date??''));
   if(!records.length)return '<div class="p4-empty p4-empty-payment">'+t('No payments')+'</div>';
   return '<div class="p4-ledger">'+records.map(record=>{
-    const data=record.data, native=Math.round(data.amount*100)*(data.kind==='REFUND'?-1:1);
+    const data=record.data;
     const value=paymentValue(ledger,record);
-    const foreign=data.currency!=='HKD';
+    const alongsideHKD=displayMode(ledger)==='HKD'&&value!==null;
+    const settlement=data.currency==='HKD'?'':data.settlement_hkd==null?
+      (alongsideHKD?'':value==null?t('No dated valuation')+' · ':'≈ '+fmt(value)+' '+t('historical reference')+' · ')+t('Settlement unconfirmed'):
+      t('Confirmed')+(alongsideHKD?'':' '+fmt(value));
     const metadata=[paymentLabels[data.payment_method]?translate(paymentLabels[data.payment_method],ledger.settings.language):null,
       lookup.get(data.account_id)?.data.description].filter(Boolean).join(' · ');
     const effect=weeklyBalanceEffect(record,lookup)==='BUDGET_ONLY'?'Budget only':data.kind==='REFUND'?'Adds to balance':'Deducts from balance';
     return '<div class="p4-payment" data-record-id="'+esc(record.id)+'"><div><strong>'+esc(data.description)+'</strong><small>'+prettyDate(data.date)+' · '+t(effect)+'</small>'+(metadata?'<small>'+esc(metadata)+'</small>':'')+
-      (foreign?'<small>'+(data.settlement_hkd==null?(value==null?'No dated valuation':'≈ '+fmt(value)+' historical reference')+
-        ' · Settlement unconfirmed':'Confirmed '+fmt(value))+'</small>':'')+'</div><b>'+paymentText(ledger,record)+'</b><div class="p4-payment-actions">'+button(t('Edit payment'),'edit-payment','Pencil','p4-icon-button','aria-label="Edit '+esc(data.description)+'" title="Edit payment" data-payment="'+esc(record.id)+'"')+
+      (settlement?'<small>'+settlement+'</small>':'')+'</div><b>'+paymentText(ledger,record)+'</b><div class="p4-payment-actions">'+button(t('Edit payment'),'edit-payment','Pencil','p4-icon-button','aria-label="Edit '+esc(data.description)+'" title="Edit payment" data-payment="'+esc(record.id)+'"')+
       (data.kind==='REFUND'||isSnapshotSettlement(record)?'':button(t('Record refund'),'refund-payment','','','data-payment="'+esc(record.id)+'" data-cost="'+
         esc(entries.find(entry=>entry.paymentIds.includes(record.id))?.id)+'"'))+'</div></div>';
   }).join('')+'</div>';
@@ -357,13 +435,23 @@ function recordOptions(label,actions,overflow=false){
     (overflow?icon('More'):label+icon('ChevronRight'))+'</summary><div'+(floating?' popover="manual" class="workie-action-popup"':'')+'>'+actions+'<p role="alert"></p></div></details>';
 }
 function paidText(ledger,entry){
- const ids=new Set([...entry.paymentIds,...entry.refundIds]);
- const rows=ledger.records.filter(row=>ids.has(row.id));
- if(displayMode(ledger)==='HKD'){
-  if(entry.paid!==null)return (rows.some(row=>row.data.currency!=='HKD'&&row.data.settlement_hkd==null)?'≈ ':'')+fmt(entry.paid);
- }
- const buckets=new Map();for(const row of rows){const d=row.data; buckets.set(d.currency,(buckets.get(d.currency)??0)+Math.round(d.amount*100)*(d.kind==='REFUND'?-1:1));}
- return buckets.size?[...buckets].map(([code,value])=>fmt(value,code)).join(' · ')+(displayMode(ledger)==='HKD'?' · Dated rate needed':''):fmt(0,entry.currency);
+  const ids=new Set([...entry.paymentIds,...entry.refundIds]);
+  const rows=ledger.records.filter(row=>ids.has(row.id));
+  const buckets=new Map();
+  for(const {data} of rows){
+    const signed=Math.round(data.amount*100)*(data.kind==='REFUND'?-1:1);
+    buckets.set(data.currency,(buckets.get(data.currency)??0)+signed);
+  }
+  const native=[...buckets].map(([code,value])=>fmt(value,code)).join(' · ');
+  if(displayMode(ledger)==='HKD'){
+    if(entry.paid!==null){
+      const approx=rows.some(row=>row.data.currency!=='HKD'&&row.data.settlement_hkd==null);
+      const original=[...buckets.keys()].some(code=>code!=='HKD')?' · '+native:'';
+      return (approx?'≈ ':'')+fmt(entry.paid)+original;
+    }
+    if(native)return native+' · '+translate('Dated rate needed',ledger.settings.language);
+  }
+  return native||fmt(0,entry.currency);
 }
 function financialFlow(entry,ledger){
   const t=key=>esc(translate(key,ledger.settings.language));
@@ -660,7 +748,9 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     if(mode==='create'&&narrow()&&working.fromList)slideMotion(detail,1);
     if(narrow()&&mode)window.scrollTo({top:0,behavior:'instant'});
   }
+  let goToTripSection;
   function drawDetail(){
+    releaseTripNavigation?.();releaseTripNavigation=null;
     clearStageZero();
     const record=get();
     detail.dataset.recordId=record?.id??'';
@@ -704,12 +794,12 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       (itinerary?'<section class="p4-geography" aria-label="'+t('Geographical timeline')+'"><div class="p4-map" aria-label="'+t('Travel route')+'">'+
         '<span class="p4-map-label">'+esc(record.data.destination||record.data.description)+'</span>'+
         '<div class="p4-route-controls" hidden>'+button(t('Replay route'),'replay','Play')+
-        button(t('Skip'),'skip','','','disabled')+'</div></div><p class="p4-map-caption"><span>'+t('Lines show saved routes only.')+'</span>'+
-        '<span class="p4-map-sources"><a aria-label="Natural Earth mapping sources" href="./nextgen/p4-map/sources.html" target="_blank" rel="noopener">Map sources</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · Photon</a></span></p><div class="p4-location-resolution"></div>'+
+        button(t('Skip'),'skip','','','disabled')+'</div></div><div class="p4-map-caption"><span class="p4-map-legend"><span data-map-line="verified">'+t('Saved route')+'</span><span data-map-line="planned">'+t('Planned connection')+'</span></span>'+'<span class="p4-map-sources"><a aria-label="Natural Earth mapping sources" href="./nextgen/p4-map/sources.html" target="_blank" rel="noopener">Map sources</a> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · Photon</a></span></div><div class="p4-location-resolution"></div>'+
         '<div class="p4-timeline-slot"></div></section><div class="p4-trip-stages"><section class="p4-stage" aria-label="'+t('Selected stage')+'"></section>'+
         '<section class="p4-itinerary" aria-label="'+t('Stage-by-stage itinerary')+'"></section></div>':
         planningOverview(tripValues(ledger,model,record),example,maturity,language)+'<div class="p4-trip-stages"><section class="p4-stage"></section><section class="p4-itinerary"><header class="p4-itinerary-header"><h3>'+t('Itinerary')+'</h3>'+button(t('Add stage'),'add-stage','Plus')+'</header></section></div>')+
       tripFinances(ledger,model,record,current);
+    goToTripSection=tripNavigation(detail,t);
     mountHousingOrder(detail,ledger.records.filter(row=>['budget_item','trip_budget_item'].includes(row.entity)&&row.data.trip_id===record.id));
     const primary=tripAction?.(record);
     if(primary)detail.querySelector('.p4-detail-actions').prepend(primary);
@@ -732,11 +822,15 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const missing=itinerary.stages.flatMap(row=>row.cancelled?[]:
       [['departure',row.from],['arrival',row.to]].filter(([prefix,key])=>
         !row.data[prefix+'_location']&&!Number.isFinite(places[key]?.lat)).map(([prefix])=>({row,prefix})));
-    const pending=items.filter(item=>needsLocationLookup(item));
-    const unavailable=item=>{
+    const locations=items.map(item=>{
       const result=locationResult(item.name,item.country);
-      return !result?.selected&&(result?.failed||navigator.onLine===false&&!result?.candidates?.length);
-    };
+      const state=result?.selected?'resolved':needsLocationLookup(item)?'pending':
+        result?.failed||navigator.onLine===false&&!result?.candidates?.length?'unavailable':'review';
+      return {item,result,state};
+    });
+    const pending=locations.filter(row=>row.state==='pending');
+    const unavailable=locations.some(row=>row.state==='unavailable');
+    const needsReview=missing.length>0||locations.some(row=>row.state==='review');
     frame.querySelector('.p4-route-controls').hidden=!mapped.some(row=>row.mode!=='stay'&&row.geometry?.length);
     if(geometry!==mapGeometry){
       mapGeometry=geometry;
@@ -760,8 +854,10 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const status=frame.querySelector('.p4-map-pending');
     frame.toggleAttribute('data-map-empty',!mapped.length);
     frame.toggleAttribute('data-map-loading',!mapped.length&&pending.length>0);
-    if(status)status.innerHTML=icon('Map')+'<span>'+t(pending.length?'Finding locations…':items.some(unavailable)?'Location search temporarily unavailable':items.length||missing.length?'Locations needed for the map':'Add a place to show the map.')+'</span>'+
-      (!pending.length?(items.some(unavailable)?button(t('Location lookup'),'review-locations'):items.length||missing.length?button(t('Review locations'),'review-locations') :button(t('Edit stage'),'edit-stage','Pencil')):'');
+    if(status)status.innerHTML=icon('Map')+'<span>'+t(pending.length?'Finding locations…':unavailable?'Location search temporarily unavailable':
+      needsReview?'Locations needed for the map':'Add a place to show the map.')+'</span>'+
+      (pending.length?'':unavailable?button(t('Location lookup'),'location-lookup'):
+        needsReview?button(t('Review locations'),'review-locations'):button(t('Edit stage'),'edit-stage','Pencil'));
     const expanded=panel.querySelector('.p4-resolved-locations')?.open;
     const unresolvedOpen=panel.querySelector('.p4-unresolved-locations')?.open;
     const lookupOpen=panel.querySelector('.p4-location-lookup')?.open;
@@ -770,13 +866,13 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       focused:node.contains(document.activeElement)?document.activeElement.tagName.toLowerCase():null,
     }]));
     const resolved=[],unresolved=[],unavailableRows=[];
-    for(const item of items){
-      const result=locationResult(item.name,item.country),key=locationKey(item.name,item.country),draft=drafts.get(key);
+    for(const {item,result,state} of locations){
+      const key=locationKey(item.name,item.country),draft=drafts.get(key);
       const present=result?.selected;
-      const finding=needsLocationLookup(item);
+      const finding=state==='pending';
 
       const choices=result?.candidates??[];
-      const label=finding?'Finding locations…':present?'Change match':unavailable(item)?'Location search temporarily unavailable':'Choose location';
+      const label=finding?'Finding locations…':present?'Change match':state==='unavailable'?'Location search temporarily unavailable':'Choose location';
       const value=draft?.query??item.name+(item.country&&!item.name.toLowerCase().endsWith(item.country.toLowerCase())?', '+item.country:'');
       const selection=choices.some(row=>locationCandidateKey(row)===draft?.choice)?draft.choice:'';
       const html='<details data-location-key="'+esc(key)+'"'+(draft?.open?' open':'')+'><summary>'+esc(item.name)+' · '+t(label)+'</summary>'+
@@ -788,8 +884,8 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
             const id=locationCandidateKey(row);
             return '<option value="'+esc(id)+'"'+(selection===id?' selected':'')+'>'+esc(row.label)+(locationTypeLabels[row.kind]?' · '+t(locationTypeLabels[row.kind]):'')+'</option>';
           }).join('')+'</select></label>'+button(t('Use location'),'choose-location','','',
-            'data-location-key="'+esc(key)+'"'+(selection?'':' disabled')):present||finding?'':'<small>'+t(unavailable(item)?'Location search temporarily unavailable':'No verified match. Try an exact name and country.')+'</small>')+'</div></details>';
-      (present?resolved:finding||unavailable(item)?unavailableRows:unresolved).push(html);
+            'data-location-key="'+esc(key)+'"'+(selection?'':' disabled')):present||finding?'':'<small>'+t(state==='unavailable'?'Location search temporarily unavailable':'No verified match. Try an exact name and country.')+'</small>')+'</div></details>';
+      (present?resolved:finding||state==='unavailable'?unavailableRows:unresolved).push(html);
     }
     for(const {row,prefix} of missing)unresolved.push('<div class="p4-location-missing"><span>'+esc(stageName(row))+'</span>'+
       button(t(prefix==='departure'?'Add departure location':'Add arrival location'),'add-stage-location','Plus','',
@@ -814,7 +910,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       const tag=drafts.get(node.dataset.locationKey)?.focused;
       if(tag&&['summary','input','select','button'].includes(tag))node.querySelector(tag)?.focus({preventScroll:true});
     }
-    for(const item of pending){
+    for(const {item} of pending){
       const task=resolveLocation(item.name,item.country);
       if(locationWatches.has(task))continue;
       locationWatches.add(task);
@@ -976,8 +1072,8 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     if(control.dataset.record)return selectRecord(control.dataset.record);
     if(control.dataset.stage)return selectStage(get(),control.dataset.stage);
     const action=control.dataset.act;
-    if(action==='review-locations'){
-      const panel=detail.querySelector('.p4-unresolved-locations,.p4-location-lookup');
+    if(action==='review-locations'||action==='location-lookup'){
+      const panel=detail.querySelector(action==='review-locations'?'.p4-unresolved-locations':'.p4-location-lookup');
       if(panel){panel.open=true;panel.querySelector('summary').focus();}
       return;
     }
@@ -1084,12 +1180,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       const cost=ledger.records.find(row=>row.id===control.dataset.cost);
       if(cost)openPayment(cost);
     }
-    if(action==='review-itinerary'){
-      const heading=detail.querySelector('.p4-itinerary h3');
-      heading?.setAttribute('tabindex','-1');
-      heading?.focus({preventScroll:true});
-      revealInDocument(heading,{alignStart:true});
-    }
+    if(action==='review-itinerary')goToTripSection?.(1);
     if(action==='add-stage')editStage(true);
     if(action==='edit-stage')editStage();
     if(action==='cancel-stage'&&decide()){stageEditing=false;outer.removeAttribute('data-stage-editing');drawTrip(get());}

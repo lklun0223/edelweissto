@@ -80,7 +80,9 @@ def verify(page):
     print('Saved Poland markers, cities and IATA airports resolved offline despite failed legacy cache')
 
     page.locator('button[data-record=danube]').click()
-    expect(page.locator('.p4-map .route-line')).to_have_count(1)
+    verified=page.locator('.p4-map [data-route-kind=verified] .route-line')
+    expect(verified).to_have_count(1)
+    expect(verified).to_have_css('stroke-dasharray','none')
     expect(page.locator('.p4-unresolved-locations')).to_contain_text('Vienna')
     expect(markers.locator('title').get_by_text('Synthetic confirmed stop',exact=True)).to_have_count(1)
     expect(markers.locator('title').get_by_text('Synthetic online village',exact=True)).to_have_count(0)

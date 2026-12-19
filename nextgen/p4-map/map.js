@@ -1,6 +1,6 @@
 import {translate} from '../i18n.mjs';
 import {geography} from './assets/geography.js';
-import {places, modeLabels, stageName, routePoints, duration} from './model.js';
+import {places, stageName, routePoints, duration} from './model.js';
 
 const svgNS='http://www.w3.org/2000/svg';
 const svg=(name,attrs={},children=[])=>{
@@ -78,21 +78,41 @@ function addContext(layer,data,project,width,height,world,tripCities) {
   }
 }
 
-function markerLabelPosition(x,y,text,subtitle,width,height,used) {
-  const textWidth=Math.max(text.length*7.4,subtitle.length*6.5,28);
-  const options=[[12,0,'start'],[-12,0,'end'],[12,-15,'start'],[-12,-15,'end'],[12,16,'start'],[-12,16,'end'],[0,26,'middle'],[0,-18,'middle'],[0,48,'middle'],[0,-38,'middle'],[18,34,'start'],[-18,34,'end']];
-  let best=options[0],score=Infinity,box;
-  for(const option of options){
-    const [dx,dy,anchor]=option,left=x+dx-(anchor==='end'?textWidth:anchor==='middle'?textWidth/2:0);
-    const bounds={left,right:left+textWidth,top:y+dy-12,bottom:y+dy+(subtitle?16:3)};
-    const overflow=Math.max(0,7-bounds.left)+Math.max(0,bounds.right-width+7)+
-      Math.max(0,8-bounds.top)+Math.max(0,bounds.bottom-height+8);
-    const clashes=used.filter(old=>bounds.left<old.right+5&&bounds.right>old.left-5&&bounds.top<old.bottom+4&&bounds.bottom>old.top-4).length;
-    const cost=overflow*10+clashes*100+Math.abs(dy)*.1;
-    if(cost<score){best=option;score=cost;box=bounds;}
+const intersects=(a,b)=>a.left<b.right+4&&a.right>b.left-4&&a.top<b.bottom+3&&a.bottom>b.top-3;
+function separateMarkers(points,width,height){
+  const placed=[];
+  for(const [x,y] of points){
+    const candidates=[[x,y]];
+    for(let radius=30;radius<=150;radius+=28)for(let i=0;i<16;i++){
+      const angle=i*Math.PI/8;
+      candidates.push([x+radius*Math.cos(angle),y+radius*Math.sin(angle)]);
+    }
+    const inside=([a,b])=>a>=15&&b>=28&&a<=width-15&&b<=height-34;
+    const distinct=([a,b])=>placed.every(([c,d])=>Math.hypot(a-c,b-d)>=28);
+    let point=candidates.find(candidate=>inside(candidate)&&distinct(candidate));
+    if(!point){
+      const free=[];
+      for(let b=28;b<=height-34;b+=30)for(let a=15;a<=width-15;a+=30)if(distinct([a,b]))free.push([a,b]);
+      point=free.sort(([a,b],[c,d])=>Math.hypot(a-x,b-y)-Math.hypot(c-x,d-y))[0];
+    }
+    placed.push(point??[x,y]);
   }
-  used.push(box);
-  return best;
+  return placed;
+}
+
+function markerLabelPosition(x,y,textWidth,width,height,used) {
+  for(const [dx,dy,anchor] of [
+    [19,4,'start'],[-19,4,'end'],[19,-11,'start'],[-19,-11,'end'],[0,-21,'middle'],
+    [0,28,'middle'],[19,21,'start'],[-19,21,'end'],[0,-36,'middle'],[0,43,'middle'],
+    [0,-51,'middle'],[0,58,'middle'],
+  ]){
+    const left=x+dx-(anchor==='end'?textWidth:anchor==='middle'?textWidth/2:0);
+    const box={left,right:left+textWidth,top:y+dy-12,bottom:y+dy+4};
+    if(box.left<6||box.right>width-6||box.top<26||box.bottom>height-30||used.some(other=>intersects(box,other)))continue;
+    used.push(box);
+    return [dx,dy,anchor];
+  }
+  return null;
 }
 
 function interactive(node,id,name,select) {
@@ -113,7 +133,8 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
   const world=view==='milestone',t=key=>translate(key,language);
   const scene=svg('svg',{class:'cartography',role:'group','aria-label':world?'Hong Kong to Vienna route map':t('Geographic map of trip stages')});
   frame.prepend(scene);
-  const routes=stages.filter(stage=>stage.mode!=='stay'&&(!stage.persisted||stage.geometry?.length));
+  const connections=stages.filter(stage=>stage.mode!=='stay'&&(stage.from!==stage.to||stage.geometry?.length>1));
+  const verified=stage=>!stage.persisted||Boolean(stage.geometry?.length);
   const cities=[...new Set(stages.flatMap(stage=>[stage.from,stage.to]))];
   const placesByPoint=new Map();
   for(const id of cities){
@@ -134,40 +155,59 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
     const back=svg('g',{'aria-hidden':'true'});
     addContext(back,geography[world||state.some(row=>[row.from,row.to].some(key=>places[key].lon>35||places[key].lon< -25||places[key].lat<35))?'eurasia':'europe'],project,width,height,world,cities.map(id=>project([places[id].lon,places[id].lat])));
     const routeLayer=svg('g',{'aria-label':t('Connections')});
-    routeNodes=routes.map(stage=>{
-      const points=routePoints(stage).map(project);
+    routeNodes=connections.flatMap(stage=>{
+      const real=verified(stage);
+      const points=(real?routePoints(stage):[stage.from,stage.to].map(id=>[places[id].lon,places[id].lat])).map(project);
+      if(points.length<2)return [];
       const d='M'+points.map(point=>point.map(value=>value.toFixed(2)).join(' ')).join('L');
-      const group=svg('g',{class:'route','data-mode':stage.mode});
-      const visible=svg('path',{d,class:'route-line'});
-      const ink=svg('path',{d,class:'route-ink','aria-hidden':'true'});
+      const group=svg('g',{class:'route','data-mode':stage.mode,'data-route-kind':world?'journey':real?'verified':'planned'});
+      const visible=svg('path',{d,class:real?'route-line':'route-planned'});
+      const ink=real?svg('path',{d,class:'route-ink','aria-hidden':'true'}):null;
       const hit=svg('path',{d,class:'route-hit','aria-hidden':'true'});
-      if(!world)interactive(group,stage.id,t(modeLabels[stage.mode])+': '+stageName(stage),select);
-      group.append(visible,ink,hit);
+      if(!world)interactive(group,stage.id,t(real?'Saved route':'Planned connection')+' · '+stageName(stage),select);
+      group.append(visible,...(ink?[ink]:[]),hit);
       routeLayer.append(group);
-      return {stage,group,visible,ink,length:0};
+      return [{stage,group,visible,ink,length:0}];
     });
+    const leaders=svg('g',{'aria-hidden':'true'});
     const markers=svg('g',{'aria-label':t('Destinations')});
-    const labels=[];
-    cityNodes=[...placesByPoint.values()].map(ids=>{
+    const pointGroups=[...placesByPoint.values()];
+    const points=pointGroups.map(([id])=>project([places[id].lon,places[id].lat]));
+    const markerPoints=world?points:separateMarkers(points,width,height);
+    const labels=world?[]:markerPoints.map(([x,y])=>({left:x-13,right:x+13,top:y-12,bottom:y+12}));
+    scene.replaceChildren(back,routeLayer,leaders,markers);
+    cityNodes=pointGroups.map((ids,index)=>{
       const mapName=id=>places[id].mapLabel??places[id].name;
       const id=ids.reduce((best,next)=>mapName(next).length<mapName(best).length?next:best);
-      const part=state.find(row=>row.mode==='stay'&&ids.includes(row.to))??state.find(row=>ids.includes(row.from)||ids.includes(row.to));
-      const city=places[id], [x,y]=project([city.lon,city.lat]);
-      const stay=part?.mode==='stay';
+      const city=places[id], [x,y]=markerPoints[index], [ax,ay]=points[index];
       const subtitle=world?(id==='hkg'?'DEPARTURE':'ARRIVAL'):'';
       const name=mapName(id),limit=width<575?20:36;
       const visibleName=name.length>limit?name.slice(0,limit-1)+'…':name;
-      const [dx,dy,anchor]=world&&markerOffsets[id]?markerOffsets[id]:markerLabelPosition(x,y,visibleName,subtitle,width,height,labels);
       const g=svg('g',{class:'marker','data-city':id,transform:'translate('+x+' '+y+')'});
-      const sub=label(subtitle,dx,dy+17,{'text-anchor':anchor,class:'marker-sub'});
-      g.append(svg('circle',{r:21,class:'marker-hit'}),svg('circle',{r:13,class:'marker-ring'}),
-        svg('circle',{r:5,class:'marker-dot'}),label(visibleName,dx,dy,{'text-anchor':anchor,class:'marker-label'}),sub,svg('title',{},[city.name]));
-      if(!world&&part)interactive(g,part.id,((part.mapPointOnly?t('Known location'):stay?t('Destination stay'):t('Route endpoint'))+' · ')+city.name,select);
+      const text=label(visibleName,0,0,{class:'marker-label'});
+      g.append(svg('circle',{r:world?21:13,class:'marker-hit'}),svg('circle',{r:13,class:'marker-ring'}),
+        svg('circle',{r:world?5:10.5,class:'marker-dot'}),text,svg('title',{},[city.name]));
+      if(!world){
+        const number=index+1;
+        g.append(label(String(number),0,0,{class:'marker-number','text-anchor':'middle','aria-hidden':'true'}));
+        if(Math.hypot(x-ax,y-ay)>1)leaders.append(svg('path',{
+          class:'marker-leader',d:'M'+ax+' '+ay+'L'+x+' '+y,
+        }));
+        const preferred=state.find(row=>ids.includes(row.to))??state.find(row=>ids.includes(row.from));
+        if(preferred)interactive(g,preferred.id,number+' · '+city.name,()=>select(g.dataset.stage));
+      }
       markers.append(g);
-      return {ids,g,sub,part};
+      const offset=world&&markerOffsets[id]?markerOffsets[id]:
+        markerLabelPosition(x,y,text.getComputedTextLength(),width,height,labels);
+      if(offset){
+        const [dx,dy,anchor]=offset;
+        text.setAttribute('x',dx);text.setAttribute('y',dy);text.setAttribute('text-anchor',anchor);
+        if(subtitle)g.append(label(subtitle,dx,dy+17,{'text-anchor':anchor,class:'marker-sub'}));
+      }else text.setAttribute('visibility','hidden');
+      return {ids,g};
     });
     position=svg('circle',{class:'position',r:4,visibility:'hidden','aria-hidden':'true'});
-    scene.replaceChildren(back,routeLayer,markers,position);
+    scene.append(position);
     for(const route of routeNodes)route.length=route.visible.getTotalLength();
     update(state,selected);
     if(!frame.dataset.arrived){frame.dataset.arrived='true';replay();}
@@ -177,11 +217,14 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
     selected=active;
     const relevant=next.find(stage=>stage.id===active);
     for(const route of routeNodes)route.group.setAttribute('aria-pressed', String(route.stage.id===active));
-    for(const {ids,g,part} of cityNodes){
-      const own=part&&next.find(stage=>stage.id===part.id);
+    for(const {ids,g} of cityNodes){
       const related=relevant&&(ids.includes(relevant.from)||ids.includes(relevant.to));
       g.dataset.related=String(Boolean(related));
-      if(!world)g.setAttribute('aria-pressed',String(own?.id===active));
+      if(!world){
+        const stage=related?relevant:next.find(row=>ids.includes(row.to))??next.find(row=>ids.includes(row.from));
+        if(stage)g.dataset.stage=stage.id;
+        g.setAttribute('aria-pressed',String(Boolean(related)));
+      }
     }
   }
   function stop({completed=false}={}){
@@ -192,8 +235,8 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
     position?.setAttribute('visibility','hidden');
     for(const {group,ink} of routeNodes) {
       group.removeAttribute('data-traced');
-      ink.removeAttribute('stroke-dasharray');
-      ink.removeAttribute('stroke-dashoffset');
+      ink?.removeAttribute('stroke-dasharray');
+      ink?.removeAttribute('stroke-dashoffset');
     }
     for(const {g} of cityNodes)g.removeAttribute('data-reached');
     if(completed||wasPlaying)finish?.();
@@ -201,18 +244,19 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
   function replay(){
     stop();
     if(motion.matches){stop({completed:true});return;}
-    if(routeNodes.length===0)return;
+    const replayable=routeNodes.filter(route=>route.ink&&route.length>0);
+    if(!replayable.length)return;
     const start=performance.now();
     const drawDuration=parseFloat(getComputedStyle(frame).getPropertyValue('--workie-time-route-draw'))||850;
-    const length=routeNodes.reduce((sum,route)=>sum+route.length,0);
+    const length=replayable.reduce((sum,route)=>sum+route.length,0);
     playing=true;const skip=frame.querySelector('[data-act=skip]');if(skip)skip.disabled=false;
     frame.dataset.drawing='true';
     const step=now=>{
       const progress=Math.min(1,(now-start)/drawDuration);
       let remaining=progress*length;
-      const reached=new Set([routes[0].from]);
+      const reached=new Set([replayable[0].stage.from]);
       let moving=false;
-      for(const {length,group,visible,ink,stage} of routeNodes){
+      for(const {length,group,visible,ink,stage} of replayable){
         const drawn=Math.max(0,Math.min(length,remaining));
         group.dataset.traced=String(drawn>0);
         ink.setAttribute('stroke-dasharray',length+' '+length);

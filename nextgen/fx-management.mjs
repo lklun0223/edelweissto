@@ -74,7 +74,7 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
   const details=h('div',{class:'ng-fx-detail'});
   const build=host=>{
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-allocation'},
-      h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Allocation settings')),
+      h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Funding targets')),
         position.plan?recordButton('Edit allocation',position.plan):
           editAction('Set allocation','Plus','fx_plan',{description:tr('FX allocation settings'),start_date:today()},{kind:'secondary'})),
       position.plan?group([
@@ -169,7 +169,7 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
     position.plan||position.projections.length?group([
       holding('EUR Cash',0,'cash_opening'),holding('Citi EUR',1,'bank_opening'),
       ['HKD Reserved Funds',money(position.reserveSnapshot?.cents??position.reserved,'HKD'),
-        labelSnapshot(position.reserveSnapshot)??(position.reserved!==null?tr('Allocation settings'):null)],
+        labelSnapshot(position.reserveSnapshot)??(position.reserved!==null?tr('Funding targets'):null)],
       ['Remaining Planned FX',money(position.remaining??cents(info.remaining_eur),'EUR'),
         position.remaining===null&&info.remaining_eur!=null?tr('Planning reference'):null],
       ['FX progress',progress===null?tr('Not set'):h('span',{class:'ng-fx-progress'},progressText,

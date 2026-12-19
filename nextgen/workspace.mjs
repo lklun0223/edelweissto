@@ -317,6 +317,27 @@ function ledgerPaymentState(item) {
 }
 const availableMoney=value=>value===null?tr('Unavailable'):amount(value);
 
+function retryReference(label,ready) {
+  const feedback=h('span',{role:'status',class:'workie-retry-feedback'});
+  const retry=actionButton(label,'RefreshCw',async()=>{
+    retry.disabled=true;
+    retry.setAttribute('aria-busy','true');
+    feedback.textContent=tr('Checking rates…');
+    let available=false;
+    try{
+      await fxService?.refresh({force:true});
+      available=Boolean(ready());
+    }catch{}
+    finally{
+      retry.disabled=false;
+      retry.removeAttribute('aria-busy');
+      const message=tr(available?'Reference rates updated.':'Still unavailable. Try again or open Exchange rates.');
+      if(feedback.isConnected)feedback.textContent=message;
+      else say(message,!available);
+    }
+  });
+  return h('div',{class:'workie-reference-retry'},retry,feedback);
+}
 function financialPrerequisites(obligations) {
   // Planning quotes cannot value a transaction at its earlier payment date.
   // Explain the actual dated prerequisite without repricing the payment.
@@ -329,7 +350,7 @@ function financialPrerequisites(obligations) {
       const date=payment.data.date;
       return h('div',{class:'workie-prerequisite',role:'status'},
         h('span',{},currency+'/HKD '+tr('rate needed for payment on')+' '+compactDate(date,{day:'numeric',month:'short',year:'numeric'})),
-        actionButton('Retry historical reference','RefreshCw',()=>void fxService?.refresh({force:true})),button(tr('Exchange rates'),()=>showSection('Settings','exchange-rates')));
+        retryReference('Retry historical reference',()=>paymentValue(ledger,payment,item.currency)!==null),button(tr('Exchange rates'),()=>showSection('Settings','exchange-rates')));
     }
   }
   const currencies=[...new Set(obligations.filter(row=>row.cents===null||row.planned===null)
@@ -337,7 +358,7 @@ function financialPrerequisites(obligations) {
   if(!currencies.length)return null;
   return h('div',{class:'workie-prerequisite',role:'status'},
     h('span',{},currencies.map(code=>code+'/HKD').join(', ')+' '+tr('exchange rate needed')),
-    actionButton('Retry conversion','RefreshCw',()=>void fxService?.refresh({force:true})),button(tr('Exchange rates'),()=>showSection('Settings','exchange-rates')));
+    retryReference('Retry conversion',()=>currencies.every(code=>displayQuote(ledger,code))),button(tr('Exchange rates'),()=>showSection('Settings','exchange-rates')));
 }
 function budgetDependencies(views,{print=false,historical=false}={}) {
   const incomplete=views.map(([label,obligations,key])=>({label,...budgetBreakdown(obligations,key)}))
@@ -5135,17 +5156,10 @@ function weeklyRecords(report) {
     h('header',{},h('h3',{},tr(label)),action),h('dl',{},...rows),
     sectionDisclosure('formula-'+key,'Individual records',host=>host.append(weeklyTransactionList(report,key,true)),
       null,String(count)));
-  const incomeEdit=report.income===null||report.recordedIncome!==null?
-    actionButton(report.income===null?'Add weekly income':'Edit weekly income',report.income===null?'Plus':'Pencil',()=>recordWeeklyIncome(report,null,null,'weekly-records-income'),{only:true}):null;
-  const expenseEdit=report.expense===null||report.recordedExpense!==null?
-    actionButton(report.expense===null?'Add weekly expense':'Edit weekly expense',report.expense===null?'Plus':'Pencil',()=>report.end<=today()?editWeeklyFormula(report,'expense','weekly-records-expense'):recordWeeklyExpense(report),{display:'Weekly total'}):null;
-  if(incomeEdit)incomeEdit.dataset.entryAnchor='weekly-records-income';
-  if(expenseEdit)expenseEdit.dataset.entryAnchor='weekly-records-expense';
-  const expenseActions=h('div',{class:'ng-week-record-actions'},expenseEdit,
-    actionButton('Add Special Expense','Plus',()=>recordWeeklyExpense(report,{specialOnly:true})));
+  const expenseActions=actionButton('Add Special Expense','Plus',()=>recordWeeklyExpense(report,{specialOnly:true}));
   return h('section',{class:'ng-finance-panel ng-formula-records','aria-labelledby':'ng-week-records-heading','data-record-week':report.end},
     h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-week-records-heading'},tr('Weekly records'))),
-    group('income','Income',statements,incomeEdit,report.rows.income.length),
+    group('income','Income',statements,null,report.rows.income.length),
     group('expenses','Expenses',costs,expenseActions,report.rows.expenses.length+separate));
 }
 function chartWeekStatistics(end) {
@@ -5162,8 +5176,13 @@ function chartWeekStatistics(end) {
   return h('dl',{class:'ng-chart-statistics'},...stats.filter(([,value])=>value!==null).map(([label,value,status])=>h('div',{},h('dt',{},tr(label)),
     h('dd',{},weeklyMoney(value,{signed:label==='Savings Change'})),h('small',{},tr(status)))));
 }
+function incompleteWeekStatus(report){
+  const hasRecords=report.rows.income.length||report.rows.expenses.length||report.special>0||
+    report.recordedIncome!==null||report.recordedExpense!==null;
+  return hasRecords?'Incomplete week':'Missing week';
+}
 function weeklyChart(end,history) {
-  const chart=h('section',{class:'ng-week-savings-chart','aria-labelledby':'ng-week-chart-title'});
+  const chart=h('section',{class:'ng-week-savings-chart','aria-labelledby':'ng-week-chart-title','data-sunday':end});
   const plot=h('div',{class:'ng-week-chart-body'});
   const redraw=animate=>{
     plot.replaceChildren();
@@ -5187,7 +5206,7 @@ function weeklyChart(end,history) {
       const saved=byDate.get(date);
       shown.push(saved?{...saved,change:report.change,estimatedChange:report.estimatedChange}:
         {end:date,balance:report.estimate,change:report.change,estimatedChange:report.estimatedChange,
-          status:report.estimate===null?'Missing week':'Estimated'});
+          status:date>asOf?'Week in progress':report.estimate===null?incompleteWeekStatus(report):'Estimated'});
     }
     const max=shown.reduce((highest,row)=>Math.max(highest,Math.abs(row.change??0)),1);
     const track=h('div',{class:'ng-week-chart-track',role:'group','aria-label':tr('Examine weekly savings')});
@@ -5200,7 +5219,7 @@ function weeklyChart(end,history) {
       const sign=value===null?row.status==='Baseline'?'baseline':row.asOf?'provisional':'unknown':value<0?'negative':value>0?'positive':'zero';
       const caption=compactDate(row.end,{weekday:'short',day:'numeric',month:'short',year:'numeric'});
       const status=tr(row.status==='Saved'?'Confirmed Sunday':row.status)+(row.asOf?' · '+compactDate(row.asOf):'')+
-        (row.estimatedChange&&row.status!=='Estimated'?' · '+tr('Estimated change'):'');
+        (row.estimatedChange&&!['Estimated','Missing week'].includes(row.status)?' · '+tr('Estimated change'):'');
       const current=row.end===currentEnd;
       const label=[caption,current?tr('Current week'):null,status,value===null?null:weeklyMoney(value,{signed:true}).textContent]
         .filter(Boolean).join(' · ');
@@ -5336,7 +5355,7 @@ function preDeparture() {
   const history=sundayHistory(ledger.settings);
   const report=weeklyFormula(ledger,end);
   const settlement=report.observed!==null?tr('Confirmed Sunday balance'):
-    tr(report.end<=today()?'Settlement pending':'Sunday has not occurred');
+    tr(report.end>today()?'Week in progress':report.estimate===null?incompleteWeekStatus(report):'Settlement pending');
   const finances=h('div',{class:'ng-pre-finances'},weeklyFormulaPanel(report,settlement),weeklyRecords(report));
   const fx=actionButton('FX Management','ArrowLeftRight',()=>openPrepTool('fx'),{kind:'navigation'});
   const work=actionButton('Work and income','BriefcaseBusiness',()=>{

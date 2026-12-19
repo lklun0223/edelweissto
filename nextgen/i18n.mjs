@@ -1,4 +1,15 @@
 export const translations={
+  'Trip sections':'旅程導覽','Planned connection':'規劃行程連接',
+  'Export summary':'匯出摘要',
+  'No existing records. You can still import new records.':'目前未有記錄，仍可匯入新記錄。',
+  'No existing records to update. Choose Add records to import new records.':'目前沒有可更新的記錄。如要匯入新記錄，請選擇「新增記錄」。',
+  'New records can still be imported into {modules}.':'仍可匯入新記錄至以下模組：{modules}。',
+  'Funding targets':'資金配置目標','Week in progress':'本週尚未結束','Incomplete week':'該週記錄未齊',
+  'Dated rate needed':'需要交易當日匯率','No dated valuation':'未有交易當日估值',
+  'historical reference':'歷史參考值','Settlement unconfirmed':'結算金額待確認',
+  'Checking rates…':'正在查詢匯率…','Reference rates updated.':'參考匯率已更新。',
+  'Still unavailable. Try again or open Exchange rates.':'暫時未能取得匯率。請重試或開啟匯率設定。',
+
   'Chat':'對話','Allowed changes':'可建議的變更','Paste response':'貼上回覆',
   'Choose what to share.':'選擇要分享的資料。','Paste the JSON from your chat.':'貼上對話中的 JSON 回覆。',
   'Advanced sharing':'進階分享設定',

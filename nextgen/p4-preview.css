@@ -178,21 +178,27 @@
 .p4-map .physical-label{fill:var(--product-muted);font:italic 650 15px var(--ng-display)}
 .p4-map .context-label{fill:var(--product-muted);font-size:10px}
 .p4-map .context-dot{fill:var(--product-muted)}
-.p4-map :is(.route-line,.route-ink,.route-hit){fill:none;stroke-linecap:round;stroke-linejoin:round}
+.p4-map :is(.route-line,.route-planned,.route-ink,.route-hit){fill:none;stroke-linecap:round;stroke-linejoin:round}
 .p4-map .route-line{stroke:var(--product-action);stroke-width:2.2;opacity:.78;transition:opacity .18s,stroke-width .18s}
 .p4-map [data-mode=flight] .route-line{stroke-dasharray:9 5}
 .p4-map [data-mode=bus] .route-line{stroke-dasharray:2 5}
 .p4-map :is([data-mode=walk],[data-mode=unknown]) .route-line{stroke-dasharray:5 6;stroke:var(--product-muted)}
 .p4-map .route:is([aria-pressed=true],:focus-visible,:hover) .route-line{stroke-width:4;opacity:1}
+.p4-map .route[data-route-kind=verified] .route-line{stroke-dasharray:none;stroke:var(--product-action)}
+.p4-map .route-planned{stroke:var(--product-muted);stroke-width:2;stroke-dasharray:5 5;opacity:.9;transition:stroke-width .18s}
+.p4-map .route:is([aria-pressed=true],:focus-visible,:hover) .route-planned{stroke-width:3.5;opacity:1}
 .p4-map .route-hit{stroke:transparent;stroke-width:28}
 .p4-map .route,.p4-map .marker[role=button]{cursor:pointer;}
 .p4-map .route-ink{stroke:var(--product-action);stroke-width:3.4;visibility:hidden}
 .p4-map .marker-hit{fill:transparent}
 .p4-map .marker-ring{fill:var(--product-selected);fill-opacity:.8;stroke:var(--product-action);stroke-width:1.2;opacity:0;transition:opacity .18s}
 .p4-map .marker-dot{fill:var(--product-action);stroke:var(--product-paper);stroke-width:2}
+.p4-map .marker-number{fill:var(--product-on-action);font-size:10px;font-weight:650;dominant-baseline:central;pointer-events:none}
+.p4-map .marker-leader{fill:none;stroke:var(--product-muted);stroke-width:1.15}
 .p4-map .marker:is([data-related=true],:focus-visible,:hover) .marker-ring{opacity:1}
 .p4-map :is(.marker-label,.marker-sub){paint-order:stroke;stroke:var(--product-paper);stroke-width:3.75;stroke-linejoin:round}
-.p4-map .marker-label{fill:var(--product-ink);font-size:14px;font-weight:730}
+.p4-map .marker-label{pointer-events:none;fill:var(--product-ink);font-size:14px;font-weight:730}
+.p4-map .marker:has(.marker-number) .marker-label{font-size:13px;font-weight:600}
 .p4-map .marker-sub{fill:var(--product-ink);font-size:11px;font-weight:580;opacity:0;transition:opacity .18s;}
 .p4-map .marker[data-related=true] .marker-sub{opacity:1}
 .p4-map :is(.marker,.route):focus-visible{outline:none!important}
@@ -204,6 +210,10 @@
 .p4-route-controls{position:absolute;bottom:9px;left:9px;display:flex;gap:5px}
 #nextgen-workspace .p4-route-controls .p4-btn{border-color:var(--product-line);font-size:.77rem;}
 #nextgen-workspace .p4-map-caption{display:flex;justify-content:space-between;flex-wrap:wrap;gap:.25rem;padding:.3rem 0 .44rem;font-size:.73rem;color:var(--p4-secondary)}
+.p4-map-legend,.p4-map-legend>span{display:inline-flex;align-items:center;flex-wrap:wrap;gap:.3rem .7rem}
+.p4-map-legend>span{gap:.35rem}
+.p4-map-legend>span::before{content:"";inline-size:1.25rem;border-block-start:2px solid var(--p4-accent)}
+.p4-map-legend>[data-map-line=planned]::before{border-block-start:2px dashed var(--p4-secondary)}
 .p4-map-caption a{color:var(--p4-accent);text-decoration:underline;text-underline-offset:3px}
 .p4-timeline{padding:12px 12px 10px;border:1px solid var(--p4-line);border-radius:8px;background:var(--p4-deep);}
 .p4-timeline header{display:flex;justify-content:space-between;align-items:end;gap:.42rem}
@@ -550,6 +560,20 @@
 }
 
 /* The document owns vertical scrolling, including long itineraries. */
+.p4-workspace[data-workspace=trips] .p4-detail{overflow:clip;}
+.p4-trip-nav{position:sticky;inset-block-start:var(--p4-follow-start,0px);z-index:4;display:flex;
+  flex-wrap:wrap;gap:.12rem .24rem;padding:.18rem .5rem;border-block:1px solid var(--p4-line);
+  background:var(--p4-surface);}
+.p4-trip-nav a{display:grid;place-items:center;min-block-size:2.25rem;min-inline-size:2.5rem;
+  padding-inline:.42rem;border-block-end:2px solid transparent;color:var(--p4-secondary);
+  font-size:.82rem;font-weight:550;text-decoration:none;}
+.p4-trip-nav a:hover{background:var(--p4-raised);color:var(--p4-ink);}
+.p4-trip-nav a[aria-current=location]{border-block-end-color:var(--p4-accent);color:var(--p4-ink);}
+.p4-trip-nav a:focus-visible{outline:2px solid var(--p4-accent);outline-offset:-2px;}
+.p4-row-meta strong,.p4-itinerary button strong,.p4-cost-row strong,.p4-payment strong{font-weight:560;}
+.p4-row-values b,.p4-cost-row b,.p4-payment b{font-weight:630;font-variant-numeric:tabular-nums;}
+.p4-payment b{white-space:normal;overflow-wrap:anywhere;text-align:end;}
+.p4-note-preview{font-weight:400;}
 .p4-trip-stages,.p4-trip-costs,.p4-detail{min-inline-size:0;}
 .p4-location-resolution :is(.p4-map-check,.p4-location-lookup)[open]{flex-basis:100%;}
 .p4-location-missing{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:.3rem;padding-block:.35rem;border-bottom:1px solid var(--p4-line);font-size:.82rem;}
@@ -558,9 +582,9 @@
 .p4-trip-costs header{flex-wrap:wrap;}
 @media(min-width:881px){
  .p4-workspace[data-workspace=trips] .p4-split{grid-template-columns:clamp(17rem,26vw,23rem) minmax(0,1fr);}
- .p4-workspace:not([data-stage-editing]) .p4-stage{position:sticky;top:var(--p4-follow-start);align-self:start;}
- .p4-itinerary-header{position:sticky;top:var(--p4-follow-start);z-index:2;background:var(--p4-surface);}
- .p4-itinerary li{scroll-margin-block-start:calc(var(--p4-follow-start) + 3.5rem);}
+ .p4-workspace:not([data-stage-editing]) .p4-stage{position:sticky;top:calc(var(--p4-follow-start) + var(--p4-trip-nav-height,0px));align-self:start;}
+ .p4-itinerary-header{position:sticky;top:calc(var(--p4-follow-start) + var(--p4-trip-nav-height,0px));z-index:2;background:var(--p4-surface);}
+ .p4-itinerary li{scroll-margin-block-start:calc(var(--p4-follow-start) + var(--p4-trip-nav-height,0px) + 3.5rem);}
 }
 @media(max-width:600px),(min-width:881px) and (max-width:1060px){
  .p4-cost-row{grid-template-columns:minmax(0,1fr) minmax(0,1fr);}

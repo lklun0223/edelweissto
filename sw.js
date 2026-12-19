@@ -1,4 +1,4 @@
-const CACHE = 'workie-p52-location-v45';
+const CACHE = 'workie-p53-interaction-v46';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",

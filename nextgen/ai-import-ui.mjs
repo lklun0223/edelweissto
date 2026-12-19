@@ -121,7 +121,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   }
 
   let generated;
-  let onlySelected=false,sharingOpen=false,previewOpen=matchMedia('(min-width: 761px)').matches;
+  let onlySelected=false,sharingOpen=false,previewOpen=false;
   const recordModules=initialScope==='fx'?['fx']:Object.keys(planningModules);
   const rows=()=>getLedger().records.filter(row=>own(aiImportRegistry,row.entity));
   const buildContext=()=>conversationContext(getLedger().records,{selected:selection,modules:scopes,inventory,related});
@@ -172,6 +172,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const shownCount=h('small',{class:'ng-ai-visible-count'});
     const characters=h('small',{class:'ng-ai-char-count'});
     const included=h('strong',{class:'ng-ai-preview-total'});
+    const summaryModules=h('p',{class:'ng-caption'});
+    const instructionsSummary=h('p',{class:'ng-caption'});
+    const emptyModules=h('p',{class:'ng-caption'});
     const coverage=h('ul',{class:'ng-ai-coverage'});
     const includedList=h('ul',{class:'ng-ai-selected'});
     const instructions=h('textarea',{readonly:true,rows:9,lang:'en','aria-label':tr('Exact instructions and context')});
@@ -188,7 +191,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       paste();
       feedback.textContent=tr('Instructions copied. Continue in your AI chat, then paste the JSON here.');
     },()=>{
-      exact.open=true;instructions.value=prompt().text;instructions.focus();instructions.select();
+      exportPreview.open=true;exact.open=true;instructions.value=prompt().text;instructions.focus();instructions.select();
       status.textContent=tr('Clipboard access failed. Download the complete TXT file or copy the selected text.');
     }).finally(()=>{if(copy.isConnected)renderSummary();}),'primary');
     const options=h('details',{class:'ng-ai-export-options','data-action-menu':true},
@@ -234,8 +237,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       selection.clear();changed();renderList();
     },'tertiary');
     const exportPreview=h('details',{class:'ng-ai-preview-disclosure',open:previewOpen},
-      h('summary',{class:'ng-ai-export-heading'},h('h3',{id:'ng-ai-export-heading'},tr('Export preview')),characters),
-      included,includedDetails,h('details',{},h('summary',{},tr('Inventory coverage')),coverage),settings,exact);
+      h('summary',{class:'ng-ai-export-heading'},tr('Advanced'),characters),
+      includedDetails,h('details',{},h('summary',{},tr('Inventory coverage')),coverage),settings,exact);
     exportPreview.addEventListener('toggle',()=>{if(exportPreview.isConnected)previewOpen=exportPreview.open;});
     const body=h('section',{class:'ng-ai-selection-workspace'},
       h('div',{class:'ng-ai-context-controls'},
@@ -247,7 +250,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
           h('header',{class:'ng-ai-record-heading'},h('h3',{id:'ng-ai-records-heading',tabindex:'-1'},tr('Select records')),shownCount),
           h('div',{class:'ng-ai-selection-actions'},
             h('label',{class:'ng-check'},only,h('span',{},tr('Selected only'))),bulk,clear),list),
-        h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},exportPreview)));
+        h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},
+          h('h3',{id:'ng-ai-export-heading'},tr('Export summary')),summaryModules,instructionsSummary,included,emptyModules,exportPreview)));
     includedDetails.addEventListener('toggle',()=>{if(includedDetails.open)renderSummary();});
     exact.addEventListener('toggle',()=>{if(exact.open)renderSummary();});
     function changed(){
@@ -278,7 +282,12 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
             data.status&&textValue(row.entity,data,'status')].filter(Boolean).join(' · '))),
           value?h('span',{class:'ng-ai-record-value'},value):null);
       }))));
-      if(!shown.length)list.append(caption('No records match this view.'));
+      if(!shown.length){
+        const records=rows(),accounts=fxAccountIds(records);
+        const emptyScope=scopes.size>0&&!records.some(row=>scopes.has(aiRecordModule(row,accounts)));
+        list.append(caption(emptyScope?(intent==='update'?'No existing records to update. Choose Add records to import new records.':
+          'No existing records. You can still import new records.'):'No records match this view.'));
+      }
       renderSummary();
     }
     function renderSummary(){
@@ -288,8 +297,15 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       const checked=rows().filter(row=>selection.has(row.id)).length,shown=filtered();
       totals.textContent=labelCount('{count} selected',checked);
       shownCount.textContent=labelCount('{count} shown',shown.length);
+      summaryModules.textContent=[...scopes].map(key=>tr(planningModules[key])).join(' · ');
+      instructionsSummary.textContent=scopes.size?tr('Instructions')+' · '+conversation.selectedOptions[0].textContent+
+        ' · '+requested.selectedOptions[0].textContent:'';
       included.textContent=valid?labelCount(total===1?'{count} record included':'{count} records included',total):
         tr(scopes.size?'Select a record in the planning scope to update.':'Choose a planning scope.');
+      const empty=context.coverage.filter(item=>item.eligible===0);
+      emptyModules.hidden=!empty.length||empty.length===scopes.size||intent==='update';
+      emptyModules.textContent=emptyModules.hidden?'':tr('New records can still be imported into {modules}.')
+        .replace('{modules}',empty.map(item=>tr(planningModules[item.module])).join(' · '));
       characters.textContent=current?labelCount('{count} characters',[...current.text].length):'';
       instructions.value=valid?current.text:'';
       if(includedDetails.open){

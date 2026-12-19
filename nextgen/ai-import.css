@@ -37,7 +37,10 @@ dialog.ng-ai-import>.ng-sheet-body {min-block-size:0;overflow:auto;overscroll-be
 .ng-ai-import .ng-ai-record strong{font-size:.83rem;font-weight:640;line-height:1.3;}
 .ng-ai-record-value{font-size:.77rem;color:var(--product-ink);font-variant-numeric:tabular-nums;text-align:end;white-space:nowrap;max-inline-size:none;}
 .ng-ai-import .ng-ai-export-summary{grid-column:auto;grid-row:auto;background:none;border-radius:0;padding:0 0 0 1rem;border-inline-start:1px solid var(--product-line);}
-.ng-ai-preview-total{display:block;margin:.55rem 0;font-size:.84rem;}
+.ng-ai-export-summary>.ng-caption{margin:.3rem 0;overflow-wrap:anywhere;}
+.ng-ai-preview-total{display:block;margin:.55rem 0;font-size:.84rem;font-weight:600;}
+.ng-ai-preview-disclosure{border-block-start:1px solid var(--product-line);}
+.ng-ai-preview-disclosure>.ng-ai-export-heading{min-block-size:2.4rem;align-items:center;font-size:.82rem;}
 .ng-ai-preview-disclosure>summary {list-style:none;cursor:pointer;}
 .ng-ai-preview-disclosure>summary::-webkit-details-marker {display:none;}
 .ng-ai-preview-disclosure>summary::after{content:"";margin-inline-start:.1rem;inline-size:.38rem;block-size:.38rem;border:solid var(--product-action);border-width:0 1.5px 1.5px 0;rotate:45deg;}

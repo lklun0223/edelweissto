@@ -43,3 +43,7 @@
 .ng-fx-table :is(td,th){min-inline-size:6rem;}
 .ng-fx-trends:empty{display:none;}
 @media(max-width:490px){.ng-fx-trends{grid-template-columns:1fr;}}
+
+.ng-fx-table tbody th{font-weight:560;}
+.ng-fx-table tbody .ng-money{font-weight:630;}
+.ng-fx-table td small{color:var(--product-muted);}

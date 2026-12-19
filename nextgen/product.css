@@ -80,7 +80,14 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   background:repeating-linear-gradient(to top,var(--product-line) 0 1px,transparent 1px 25%);
   border-top-color:var(--product-line);
 }
-.v3-chart-category:hover { background:color-mix(in srgb,var(--product-well) 60%,transparent); }
+.v3-chart-category:hover { background:var(--product-well); }
+.v3-chart-category:hover .v3-chart-caption {color:var(--v3-chart-ink);}
+.v3-chart-category:active .v3-chart-caption {text-decoration:underline;text-underline-offset:.2em;}
+.v3-instrument .v3-chart-legend {font-size:12px;line-height:1.35;}
+.v3-instrument .v3-chart-legend i {flex:none;}
+.workie-reference-retry {display:flex;flex-wrap:wrap;align-items:center;gap:.38rem;}
+.workie-retry-feedback:empty {display:none;}
+.workie-retry-feedback {font-size:.8rem;color:var(--product-muted);}
 .v3-chart-category[aria-pressed="true"] { background:var(--product-well); }
 .v3-instrument {
   /* Series colours are independent of the workspace accent and selection. */
