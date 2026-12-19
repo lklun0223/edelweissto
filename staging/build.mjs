@@ -2,7 +2,7 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const branch = 'workie/cloud-handoff-20261219';
-if ((process.env.CF_PAGES || process.env.CF_PAGES_BRANCH) && process.env.CF_PAGES_BRANCH !== branch) {
+if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REF_NAME !== branch) {
   throw new Error(`Staging builds are restricted to ${branch}.`);
 }
 
@@ -35,7 +35,13 @@ const registration = `if ('serviceWorker' in navigator) {
       .catch(e => console.error('SW error:', e));
   });
 }`;
-const stagingIndex = replaceExactlyOnce(index, registration, '')
+// GitHub Pages does not interpret Cloudflare's _headers file.
+const policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
+const originalPolicy = index.match(/<meta http-equiv="Content-Security-Policy"[^>]*>/)?.[0];
+if (!originalPolicy) throw new Error('Workie CSP tag changed. Review the staging build before publishing.');
+const stagingIndex = replaceExactlyOnce(replaceExactlyOnce(index, registration, ''), originalPolicy,
+  `<meta http-equiv="Content-Security-Policy" content="$default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'none'; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex, nofollow">`)
   .replace('<title>Workie</title>', '<title>Workie Staging</title>');
 
 await rm(output, { recursive: true, force: true });
@@ -48,6 +54,6 @@ for (const file of appFiles) {
 }
 await writeFile(new URL(repositoryPath, output), sampleOnly);
 await writeFile(new URL('index.html', output), stagingIndex);
-await cp(new URL('_headers', import.meta.url), new URL('_headers', output));
+await writeFile(new URL('.nojekyll', output), '');
 await writeFile(new URL('404.html', output), '<!doctype html><title>Workie Staging</title><p>Page unavailable. <a href="/">Open Workie Staging</a>.</p>');
 console.log('Built synthetic-only staging at', fileURLToPath(output));
