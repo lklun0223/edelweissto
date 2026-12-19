@@ -1270,7 +1270,7 @@ function setupPlanning(step) {
             edit(budget?'budget_item':'grant',null,budget?{priority:'MEDIUM',currency:'HKD'}:
               {status:'可申請',currency:'HKD'},{onClose:resume});
           },'primary'),
-          button(tr('Import from AI'),async()=>{await close();openAIImport(scope,{onDismiss:resume});})));
+          button(tr('AI Import'),async()=>{await close();openAIImport(scope,{onDismiss:resume});})));
       if(count)modal.append(h('p',{role:'status'},String(count)+' '+tr(count===1?'record':'records')));
     }
     const label=finish?'Enter Workie':budget&&count===0?'Add a budget later':!budget&&count===0?'I have no subsidy information yet':'Continue';
@@ -2060,7 +2060,7 @@ function budgetWorkspace(trip=null,host=content) {
   const miscellaneous=trip?[]:records.filter(row=>row.data.category!=='OTHERS'&&row.data.category!=='HOUSING'&&
     row.data.kind!=='SECURITY_DEPOSIT'&&miscellaneousSubcategories.has(row.data.subcategory?.trim().toLowerCase()));
   const commands=h('div',{class:'ng-actions ng-budget-command'},actionButton('Add budget item','budget',()=>add(trip?undefined:filterCategory||undefined),{kind:'primary',display:'Add item'}),
-      aiImportAction(trip?'trips':'budget',{tripId:trip?.id,display:'AI import'}),
+      aiImportAction(trip?'trips':'budget',{tripId:trip?.id,display:'AI Import'}),
       commandMenu(tr('More budget actions'),h('div',{},
         actionButton('Print budget','Printer',()=>window.print(),{display:'Print'}),
         miscellaneous.length?actionButton('Review miscellaneous costs','ListFilter',()=>classifyBudget(miscellaneous,true)):null)));
@@ -2344,7 +2344,7 @@ function tripWorkspace() {
   if(!trips.length)list.append(h('p',{class:'ng-empty'},tr('Add a trip to give it a separate budget.')));
   headerActions().append(h('div',{class:'ng-actions ng-budget-command'},
     actionButton('Add trip','trip',()=>edit('trip',null,{status:'PLANNED'}),{kind:'primary'}),
-    aiImportAction('trips',{display:'AI import'})));
+    aiImportAction('trips',{display:'AI Import'})));
   const master=h('section',{class:'ng-trips-portfolio'},
     h('div',{class:'ng-master-toolbar'},h('h2',{},tr('Trip plans'))),
     list);
@@ -3367,13 +3367,13 @@ function transferDialog(title,body,{quick=false,onDismiss,inlineHost=null}={}) {
   document.body.append(modal);openDialog(modal);
 }
 function aiImportAction(scope='all',{display,...options}={}) {
-  return actionButton('Import from AI','import',()=>openAIImport(scope,options),{display});
+  return actionButton('AI Import','import',()=>openAIImport(scope,options),{display});
 }
 function openAIImport(scope='all',{onDismiss,tripId,startAt}={}) {
   if(migrationRequired){say('Review existing records before importing AI changes.',true);return;}
   const reviewDate=(date,options)=> /^\d{4}-\d{2}-\d{2}$/.test(date??'')&&Number.isFinite(Date.parse(date))?
     compactDate(date,options):tr('Date pending');
-  transferDialog(tr('Import from AI'),(modal,close)=>mountAIImport(modal,close,{
+  transferDialog(tr('AI Import'),(modal,close)=>mountAIImport(modal,close,{
     h,button,icon,tr,names,fieldLabel,fieldValue:(entity,data,key,map)=>schema[entity]?.[key]?.type==='date'&&data?.[key]!=null?
       reviewDate(data[key],{day:'numeric',month:'short',year:'numeric'}):fieldValue(entity,data,key,map,{native:true}),amount:(value,code)=>amount(value,code,{native:true}),dateLabel:reviewDate,
     getLedger:()=>ledger,readDraft:()=>transferDraft,writeDraft:value=>{transferDraft=value;},
@@ -4223,7 +4223,7 @@ function render({preserveUndo=false}={}) {
     beforeRecordChange:leaveInlineEditor,
     prerequisite:financialPrerequisites(view==='Budget'?planPosition(renderedModel).obligations:renderedModel.obligations),
     prerequisiteFor:financialPrerequisites,
-    aiAction:()=>aiImportAction(view==='Trips'?'trips':'budget',{display:'AI import'})});
+    aiAction:()=>aiImportAction(view==='Trips'?'trips':'budget',{display:'AI Import'})});
   if(inlineWeekly&&!inlineWeekly.panel.isConnected&&inlineWeekly.panel.dataset.applying!=='true'){
     const host=content.querySelector(inlineWeekly.selector);
     if(host){inlineWeekly.host=host;inlineWeekly.children=[...host.childNodes];host.replaceChildren(inlineWeekly.panel);}
@@ -5321,7 +5321,7 @@ function preDeparture() {
       if(!ledger.records.some(row=>row.entity==='fx_plan')){
         headerActions().append(actionButton('Import FX starting plan','import',importFxPlan));
       }
-      headerActions().append(aiImportAction('fx',{display:'AI import'}));
+      headerActions().append(aiImportAction('fx',{display:'AI Import'}));
       content.append(fxManagement({ledger,openingRate:displayQuote(ledger,'EUR'),h,tr,moneyText,compactDate,
         editAction,button,edit,remove,rateRecovery:()=>showSection('Settings','exchange-rates')}));
     }

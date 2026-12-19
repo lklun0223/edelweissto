@@ -71,7 +71,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const area=h('div',{class:'ng-ai-flow'});
   const footer=h('footer',{class:'ng-scoped-apply ng-ai-footer'});
   const steps=h('ol',{class:'ng-import-steps','aria-label':tr('Import stages')},
-    ...['Prepare instructions','Paste AI response','Review & apply'].map(label=>h('li',{},tr(label))));
+    ...['Instructions','Paste AI response','Review & apply'].map(label=>h('li',{},tr(label))));
   let run=0,stage='',draft=readDraft(),plan,confirm,saving=false;
   let intent='both';
   let mode=contextPreference().mode==='new'?'new':'existing';
@@ -90,7 +90,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     stage=value;run++;
     host.dataset.aiStage=value;
     const title=host.querySelector(':scope > header h2');
-    if(title)title.textContent=tr('Import from AI');
+    if(title)title.textContent=tr('AI Import');
     const index={prepare:0,paste:1,review:2,done:3}[value]??-1;
     [...steps.querySelectorAll('li')].forEach((step,number)=>{
       step.dataset.complete=String(number<index);
@@ -187,10 +187,10 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const only=h('input',{type:'checkbox',checked:onlySelected,onchange:()=>{
       onlySelected=only.checked;renderList();
     },'aria-controls':'ng-ai-record-list'});
-    const download=action('Download instructions as TXT',()=>{
+    const download=action('Download TXT',()=>{
       downloadInstructions(prompt());
     },'tertiary');
-    const copy=action('Copy instructions',event=>void copyInstructions(prompt(),event.currentTarget,()=>{
+    const copy=action('Copy Instructions',event=>void copyInstructions(prompt(),event.currentTarget,()=>{
       paste();
       feedback.textContent=tr('Instructions copied. Continue in your AI chat, then paste the JSON here.');
     },()=>{
@@ -350,14 +350,14 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       itineraryReviewSample?action('Review itinerary sample',()=>itineraryReviewSample({h,button,amount,setStage,back:()=>paste(),close})):null,
       h('details',{class:'ng-ai-example-disclosure'},h('summary',{},tr('Valid JSON example')),
         h('pre',{class:'ng-ai-example'},transferExample(scopes.size===1?[...scopes][0]:'all'))));
-    const recopy=action('Re-copy instructions',event=>{
+    const recopy=action('Copy Instructions again',event=>{
       const snapshot=generated;
       if(snapshot)void copyInstructions(snapshot,event.currentTarget,
         ()=>{feedback.textContent=tr('Instructions copied.');},
         ()=>{feedback.textContent=tr('Clipboard access failed. Download the complete TXT file or copy the selected text.');});
     },'secondary');
     recopy.disabled=!generated;
-    const txt=generated?action('Download instructions as TXT',()=>downloadInstructions(generated),'tertiary'):null;
+    const txt=generated?action('Download TXT',()=>downloadInstructions(generated),'tertiary'):null;
     setStage('paste',body,footerGroups([action('Return to export settings',prepare)], [txt,recopy,check]));
     if(error)showError(error);else source.focus({preventScroll:true});
   }
@@ -559,7 +559,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       update?(fields.length?h('div',{class:'ng-ai-changes'},...fields
         .map(key=>{
           const currency=['settlement_hkd','hkd_paid','fee_hkd','reserve_hkd','reserved_hkd','reference_cost_hkd'].includes(key)?'HKD':
-            ['eur_received','planned_eur','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening'].includes(key)?'EUR':
+            ['remaining_eur','eur_received','planned_eur','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening'].includes(key)?'EUR':
             data.currency===change.before.currency?data.currency:null;
           const delta=schema[change.entity]?.[key]?.type==='money'&&
             change.before[key]!=null&&data[key]!=null?difference(cents(change.before[key]),cents(data[key]),currency):null;
@@ -629,7 +629,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const receipt=h('section',{class:'ng-ai-receipt'},heading('Import complete','Saved on this device. Check Sync and handoff for cloud status.'),
       overviewCounts(totals),h('h4',{},tr('View imported records')),
       h('ul',{class:'ng-ai-affected'},...prepared.diff.map(change=>h('li',{},action(change.after.description,
-        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(change.entity))))));
+        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(aiRecordModule({entity:change.entity,data:change.after},fxAccountIds(prepared.next.records))))))));
     setStage('done',receipt,footerGroups([],[action('Done',()=>void close(),'primary')]));
     onDone(current.revision);
   }
