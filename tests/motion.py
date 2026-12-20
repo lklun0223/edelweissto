@@ -1,12 +1,217 @@
-"""Focused Chromium checks for the P5 motion and appearance changes."""
+"""Rendered motion checks, including both page transition engines."""
 from functools import partial
 from http.server import ThreadingHTTPServer
+import os
 from pathlib import Path
 from threading import Thread
 
 from playwright.sync_api import expect, sync_playwright
 
 from browser import Handler
+
+
+DESTINATIONS = ['Home', 'Budget', 'Trips', 'Pre-departure', 'Settings']
+PAGE_MOTION_IDLE = 'html:not([data-workie-page-transition],[data-workie-page-fallback])'
+
+
+def follow_transition(page, destination, engine, direction):
+    report = page.evaluate("""({destination,engine})=>new Promise(resolve=>{
+        const html=document.documentElement, content=document.querySelector('#ng-content');
+        const chrome=()=>['#ng-mobile-navigation','.ng-header-tools'].flatMap(selector=>{
+            const {x,y,width,height}=document.querySelector(selector).getBoundingClientRect();
+            return [x,y,width,height];
+        });
+        const position=(element,pseudo)=>{
+            const {opacity,transform}=getComputedStyle(element,pseudo);
+            return {opacity:Number(opacity),x:new DOMMatrix(transform==='none'?'':transform).m41};
+        };
+        const before={route:content.dataset.route,chrome:chrome()};
+        const start=performance.now(),samples=[],observed=new WeakSet();
+        document.querySelector('[data-ng-view="'+destination+'"]').click();
+        const immediate=content.dataset.route;
+        function frame(now){
+            const css=engine==='native';
+            const animations=document.getAnimations().filter(animation=>
+                ['workie-page-out','workie-page-in'].includes(css?animation.animationName:animation.id));
+            if(animations.length){
+                const entry={route:content.dataset.route,chrome:chrome(),values:{}};
+                for(const animation of animations){
+                    if(!observed.has(animation)){
+                        observed.add(animation);
+                        // Allow enough samples on a busy headless runner without seeking the animation.
+                        animation.updatePlaybackRate(.5);
+                    }
+                    const pseudo=animation.effect.pseudoElement;
+                    if(css&&!pseudo)continue;
+                    const node=animation.effect.target;
+                    const key=css?pseudo:animation.id+(node===content?'(page)':'(heading)');
+                    entry.values[key]={...position(css?html:node,pseudo??null),time:animation.currentTime,
+                        duration:animation.effect.getTiming().duration};
+                }
+                samples.push(entry);
+            }
+            const active=html.hasAttribute('data-workie-page-transition')||html.hasAttribute('data-workie-page-fallback');
+            if(active&&now-start<4500)requestAnimationFrame(frame);
+            else resolve({before,immediate,samples,active,after:{
+                route:content.dataset.route,chrome:chrome(),position:position(content),
+                visible:content.getClientRects().length>0&&content.childElementCount>0,
+                focus:document.activeElement.id,
+                wide:document.documentElement.scrollWidth>innerWidth,
+            }});
+        }
+        requestAnimationFrame(frame);
+    })""", dict(destination=destination, engine=engine))
+    assert report['immediate'] == report['before']['route'], report
+    assert report['samples'], (engine, destination, 'Expected page animation')
+    assert not report['active'] and report['after']['route'] == destination, report
+    assert report['after']['visible'] and not report['after']['wide'], report
+    assert report['after']['focus'] in ('ng-page-title', 'ng-content'), report
+    assert report['after']['position'] == {'opacity': 1, 'x': 0}, report
+    for frame in [*report['samples'], report['after']]:
+        assert max(abs(a-b) for a,b in zip(frame['chrome'], report['before']['chrome'])) <= 1, frame
+    if engine == 'native':
+        outgoing, incoming = ('::view-transition-old(workie-page)', '::view-transition-new(workie-page)')
+        headings = ['::view-transition-old(workie-page-heading)', '::view-transition-new(workie-page-heading)']
+        assert any(all(key in frame['values'] for key in [outgoing,incoming,*headings]) for frame in report['samples'])
+        assert all(all('workie-page' in key for key in frame['values']) for frame in report['samples'])
+    else:
+        outgoing, incoming = ('workie-page-out(page)', 'workie-page-in(page)')
+        headings = ['workie-page-out(heading)', 'workie-page-in(heading)']
+        assert all(any(key in frame['values'] for frame in report['samples']) for key in headings)
+        assert all(frame['route'] == report['before']['route'] for frame in report['samples'] if outgoing in frame['values'])
+    phases = [[frame['values'][key] for frame in report['samples'] if key in frame['values']] for key in [outgoing,incoming]]
+    for values, exiting in zip(phases,[True,False]):
+        assert len(values)>=3, (destination, engine, values)
+        assert values[-1]['time']>values[0]['time'], values
+        middle = [entry for entry in values if .2<entry['time']/entry['duration']<.8]
+        assert any(.07<entry['opacity']<.94 and 2<abs(entry['x'])<26 for entry in middle), values
+        assert all(entry['x']*direction*(-1 if exiting else 1)>=-.1 for entry in values), values
+        assert (values[-1]['opacity']<values[0]['opacity']) == exiting, values
+        assert (abs(values[-1]['x'])>abs(values[0]['x'])) == exiting, values
+    durations = [phase[0]['duration'] for phase in phases]
+    assert (durations[0] if engine=='native' else sum(durations)) == 380, durations
+
+
+def capture_transition(page, directory, engine, label):
+    if not directory:
+        return
+    destination = 'Home'
+    root = page.locator('#nextgen-workspace')
+    selector = 'native' if engine=='native' else 'out'
+    page.evaluate("""({destination,selector})=>{
+        const isPage=animation=>selector==='native'?animation.effect.pseudoElement?.includes('(workie-page'):
+            animation.id==='workie-page-'+selector;
+        window.capturePageMotion=new Promise((resolve,reject)=>{
+            const elapsed=performance.now();
+            const frame=()=>{
+                const tracks=document.getAnimations().filter(isPage);
+                if(tracks.length){
+                    for(const track of tracks){track.pause();track.currentTime=0;}
+                    resolve(tracks);
+                }else if(performance.now()-elapsed>3000)reject(Error('Page animation did not start'));
+                else requestAnimationFrame(frame);
+            };
+            document.querySelector('[data-ng-view="'+destination+'"]').click();
+            requestAnimationFrame(frame);
+        });
+    }""", dict(destination=destination, selector=selector))
+    page.evaluate('async()=>{await window.capturePageMotion;}')
+    page.screenshot(path=directory/f'{label}-start.png')
+    if engine=='native':
+        page.evaluate("""async()=>{for(const track of await window.capturePageMotion)track.currentTime=190;}""")
+    else:
+        page.evaluate("""async()=>{
+            for(const track of await window.capturePageMotion)track.finish();
+            await new Promise((resolve,reject)=>requestAnimationFrame(()=>{
+                const tracks=document.getAnimations().filter(track=>track.id==='workie-page-in');
+                if(!tracks.length){reject(Error('Fallback entrance did not start'));return;}
+                for(const track of tracks){track.pause();track.currentTime=19;}
+                resolve();
+            }));
+        }""")
+    page.screenshot(path=directory/f'{label}-midpoint.png')
+    page.evaluate("""()=>{
+        for(const track of document.getAnimations().filter(track=>
+            track.animationName?.startsWith('workie-page-')||track.id==='workie-page-in'))track.finish();
+    }""")
+    expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
+    expect(root).to_have_attribute('data-route',destination)
+    page.screenshot(path=directory/f'{label}-complete.png')
+
+
+def verify_page_transitions(page, engine, snapshots):
+    root = page.locator('#nextgen-workspace')
+    expect(page.locator('.p4-list')).to_be_visible()
+    page.evaluate('document.fonts.ready.then(()=>true)')
+    current = 'Budget'
+    order = ['Home','Budget','Trips','Pre-departure','Settings','Pre-departure','Trips','Budget']
+    for destination in order:
+        follow_transition(page, destination, engine, 1 if DESTINATIONS.index(destination)>DESTINATIONS.index(current) else -1)
+        current = destination
+    capture_transition(page, snapshots, engine, f'{engine}-{page.viewport_size["width"]}')
+    rapid = ['Settings','Budget','Trips']
+    page.evaluate("""routes=>{
+        for(const route of routes)document.querySelector('[data-ng-view="'+route+'"]').click();
+    }""", rapid)
+    expect(root).to_have_attribute('data-route','Trips')
+    expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
+    expect(page.locator('[data-ng-view=Trips]')).to_have_attribute('aria-current','page')
+    expect(page.locator('#ng-content')).to_be_visible()
+
+    page.locator('[data-ng-view=Budget]').click()
+    expect(root).to_have_attribute('data-route','Budget')
+    expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
+    saved_scroll = page.evaluate("""()=>{
+        window.scrollTo(0,Math.min(280,document.documentElement.scrollHeight-innerHeight));
+        return scrollY;
+    }""")
+    assert saved_scroll>0
+    # Click the visible sticky navigation without the driver's scroll-into-view step.
+    nav = page.locator('[data-ng-view=Settings]').bounding_box()
+    page.mouse.click(nav['x']+nav['width']/2,nav['y']+nav['height']/2)
+    expect(root).to_have_attribute('data-route','Settings')
+    expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
+    assert page.evaluate('scrollY') == 0
+    page.go_back()
+    expect(root).to_have_attribute('data-route','Budget')
+    expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
+    restored = page.evaluate('scrollY')
+    assert restored == saved_scroll, (engine, page.viewport_size, saved_scroll, restored)
+    assert page.evaluate("getComputedStyle(document.querySelector('.ng-masthead')).position") == 'sticky'
+
+    if engine=='native':
+        page.evaluate("""()=>{
+            const start=document.startViewTransition;
+            document.startViewTransition=function(update){
+                document.startViewTransition=start;
+                const transition=start.call(this,update);
+                transition.skipTransition();
+                return transition;
+            };
+            document.querySelector('[data-ng-view=Home]').click();
+        }""")
+    else:
+        page.evaluate("""()=>document.querySelector('[data-ng-view=Home]').click()""")
+        expect(page.locator('html[data-workie-page-fallback]')).to_have_count(1)
+        page.emulate_media(reduced_motion='reduce')
+    expect(root).to_have_attribute('data-route','Home')
+    expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
+    expect(page.locator('.ng-terminal-board')).to_be_visible()
+
+    page.emulate_media(reduced_motion='reduce')
+    no_motion = page.evaluate("""()=>{
+        const html=document.documentElement,results=[];
+        for(const route of ['Trips','Pre-departure','Settings','Home','Budget']){
+            document.querySelector('[data-ng-view="'+route+'"]').click();
+            results.push([document.querySelector('#ng-content').dataset.route,
+                html.hasAttribute('data-workie-page-transition')||html.hasAttribute('data-workie-page-fallback'),
+                document.getAnimations().some(track=>track.id.startsWith('workie-page-')||
+                    track.animationName?.startsWith('workie-page-'))]);
+        }
+        return results;
+    }""")
+    assert no_motion == [[name,False,False] for name in ['Trips','Pre-departure','Settings','Home','Budget']], no_motion
+    print(f'{engine} at {page.viewport_size["width"]}px: all destinations, reverse, rendered motion, rapid navigation, scroll and reduced motion passed')
 
 
 def verify(page):
@@ -20,6 +225,8 @@ def verify(page):
 
     def route(name):
         page.locator(f'[data-ng-view="{name}"]:visible').first.click()
+        expect(root).to_have_attribute('data-route',name)
+        expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
 
     def width_fits():
         assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
@@ -41,11 +248,7 @@ def verify(page):
     }""")
     expect(speech).to_have_text(initial)
     expect(page.locator('[data-flip-mode=entrance]')).to_have_count(0)
-    assert page.evaluate("""() => {
-        const nav=document.querySelector('#ng-content').getAnimations().find(animation=>animation.id==='workie-navigate');
-        return !nav||nav.effect.getTiming().duration>=300&&nav.effect.getKeyframes().every(
-            frame=>Math.abs(parseFloat(frame.translate)||0)<=20&&!frame.clipPath);
-    }""")
+    expect(page.locator(PAGE_MOTION_IDLE)).to_have_count(1)
     expect(page.locator('[data-ng-view="Home"]:visible').first).to_have_attribute('aria-current','page')
 
     def increase_grant(amount):
@@ -148,7 +351,7 @@ def verify(page):
     page.evaluate('window.workieMotion.length=0')
     route('Home')
     expect(speech).to_be_attached()
-    assert not recorded('entrance') and not recorded('workie-navigate')
+    assert not recorded('entrance') and not recorded('workie-page-in')
     print('Reduced-motion navigation passed')
 
     page.evaluate("""async()=>{
@@ -175,10 +378,24 @@ def verify(page):
 
 if __name__=='__main__':
     root=Path(__file__).resolve().parents[1]
+    snapshots=Path(os.environ['WORKIE_TRANSITION_FRAMES']) if 'WORKIE_TRANSITION_FRAMES' in os.environ else None
+    if snapshots:
+        snapshots.mkdir(parents=True,exist_ok=True)
     with ThreadingHTTPServer(('127.0.0.1',0),partial(Handler,directory=str(root))) as server,sync_playwright() as pw:
         Thread(target=server.serve_forever,daemon=True).start()
         origin=f'http://127.0.0.1:{server.server_port}'
         browser=pw.chromium.launch(executable_path='/usr/bin/chromium')
+        for engine,width in [('native',390),('native',1440),('fallback',390),('fallback',1440)]:
+            viewport=browser.new_page(viewport=dict(width=width,height=820),has_touch=width==390,service_workers='block')
+            viewport.route('**/*',lambda route:route.continue_() if route.request.url.startswith(origin+'/') else route.abort())
+            if engine=='fallback':
+                viewport.add_init_script("Object.defineProperty(document,'startViewTransition',{value:undefined});")
+            errors=[]
+            viewport.on('pageerror',lambda error:errors.append(str(error)))
+            viewport.goto(origin+'/?workspace=sample')
+            verify_page_transitions(viewport,engine,snapshots)
+            assert not errors,errors
+            viewport.close()
         page=browser.new_page(viewport=dict(width=1440,height=900),service_workers='block',
                               permissions=['clipboard-read','clipboard-write'])
         errors=[]

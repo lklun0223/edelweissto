@@ -33,12 +33,21 @@ def check_contrast(page):
             .map(name => colour(chart.getPropertyValue(name).trim()));
         const block = document.querySelector('.v3-chart-category[aria-pressed=true] .v3-chart-block');
         const swatch = document.querySelector('.v3-chart-legend [data-swatch="2"]');
+        const allocated = [...document.querySelectorAll('.v3-chart-allocated,.v3-chart-legend [data-swatch="0"]')];
+        const allocatedStyles = allocated.map(node=>getComputedStyle(node));
+        const stroke = colour(allocatedStyles[0].boxShadow.match(/^rgba?\([^)]*\)/)[0]);
+        const paid = [...document.querySelectorAll('.v3-chart-paid,.v3-chart-legend [data-swatch="3"]')];
         return {
             text:Math.min(...surfaces.flatMap(bg=>text.map(fg=>contrast(fg,bg)))),
             boundary:Math.min(...surfaces.map(bg=>contrast(colour(rgb('--product-control-edge')),bg))),
-            series:Math.min(...[surfaces[1],surfaces[3]].flatMap(bg=>series.map(fill=>contrast(fill,bg)))),
+            series:Math.min(...[surfaces[1],surfaces[3]].flatMap(bg=>[
+                contrast(series[0],bg),Math.max(contrast(series[1],bg),contrast(stroke,bg)),contrast(series[2],bg)
+            ])),
             distinct: new Set(series).size,
+            paidMatches: paid.length>1&&paid.every(node=>colour(getComputedStyle(node).backgroundColor)===series[0]),
             unfundedMatches: [block,swatch].every(node => colour(getComputedStyle(node).backgroundColor) === series.at(-1)),
+            allocatedMatches: allocated.length>1&&allocatedStyles.every(style=>
+                colour(style.backgroundColor)==='edc99d'&&style.boxShadow===allocatedStyles[0].boxShadow),
         };
     }""")
 
@@ -82,7 +91,7 @@ def verify(page):
                 .find(label=>label.textContent==='Unfunded').nextElementSibling.dataset.cents>0""")
             result=check_contrast(page)
             assert result['text']>=4.5 and result['boundary']>=3 and result['series']>=3, result
-            assert result['distinct']==3 and result['unfundedMatches'], result
+            assert result['distinct']==3 and result['paidMatches'] and result['unfundedMatches'] and result['allocatedMatches'], result
             if width==1440:
                 print('Night' if dark else 'Day', result)
             fits()

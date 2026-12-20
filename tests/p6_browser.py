@@ -18,6 +18,7 @@ def button(host, label):
 
 def route(page, name):
     page.locator(f'[data-ng-view="{name}"]:visible').first.click()
+    expect(page.locator('#nextgen-workspace')).to_have_attribute('data-route', name)
 
 
 def records(page):

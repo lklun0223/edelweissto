@@ -92,13 +92,13 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .v3-instrument {
   /* Series colours are independent of the workspace accent and selection. */
   --v3-paid:#357B67;
-  --v3-allocated:#9D7038;
+  --v3-allocated:#EDC99D;
+  --v3-allocated-edge:#9D7757;
   --v3-unfunded:#6E6C67;
   --v3-grant-pattern:repeating-linear-gradient(135deg,var(--v3-grant-stripe) 0 1px,transparent 1px 5px);
 }
 :root.dark .v3-instrument {
   --v3-paid:#5BA88F;
-  --v3-allocated:#DFB77D;
   --v3-unfunded:#A09D97;
 }
 .v3-chart-block { border-radius:6px; background:var(--v3-unfunded); box-shadow:none; }
@@ -107,7 +107,10 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 }
 .v3-chart-category[aria-pressed="true"] .v3-chart-block { box-shadow:none; }
 .v3-chart-link { border-color:var(--product-muted); opacity:.65; }
-.v3-chart-allocated,.v3-chart-legend i[data-swatch="0"] { background:var(--v3-allocated); box-shadow:none; }
+.v3-chart-allocated,.v3-chart-legend i[data-swatch="0"] {
+  background:var(--v3-allocated);
+  box-shadow:inset 0 0 0 1px var(--v3-allocated-edge);
+}
 .v3-chart-legend i[data-swatch="2"] { background:var(--v3-unfunded); border:0; }
 .v3-chart-paid,.v3-chart-legend i[data-swatch="3"] { background:var(--v3-paid); }
 .v3-chart-caption b,.v3-insight-name>span { color:var(--product-action); }

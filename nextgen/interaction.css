@@ -11,7 +11,8 @@
   --workie-time-exit: 180ms;
   --workie-time-reorder: var(--workie-time-reflow);
   --workie-time-expand: 200ms;
-  --workie-time-navigate: 320ms;
+  --workie-time-navigate: 380ms;
+  --workie-page-travel: 28px;
   --workie-time-number: 380ms;
   --workie-time-theme: 230ms;
   --workie-time-route-draw: 850ms;
@@ -21,6 +22,44 @@
   --workie-curve-arrive: cubic-bezier(.22,.75,.24,1);
   --workie-curve-leave: cubic-bezier(.4,0,1,1);
   --workie-curve-move: cubic-bezier(.3,.1,.22,1);
+}
+html[data-workie-page-transition] {view-transition-name:none;}
+html[data-workie-page-fallback] body {overflow-x:clip;}
+html[data-workie-page-transition] #ng-content {view-transition-name:workie-page;}
+html[data-workie-page-transition] .ng-page-header {view-transition-name:workie-page-heading;}
+html[data-workie-page-transition]::view-transition {
+  pointer-events:none;
+  clip-path:inset(var(--workie-page-top,0px) 0 var(--workie-page-bottom,0px));
+}
+html[data-workie-page-transition]::view-transition-group(workie-page),
+html[data-workie-page-transition]::view-transition-group(workie-page-heading) {
+  animation:none;
+}
+html[data-workie-page-transition]::view-transition-old(workie-page) {
+  top:var(--workie-page-old-top,0px);
+}
+html[data-workie-page-transition]::view-transition-old(workie-page-heading) {
+  top:var(--workie-heading-old-top,0px);
+}
+html[data-workie-page-transition]::view-transition-old(workie-page),
+html[data-workie-page-transition]::view-transition-old(workie-page-heading) {
+  animation:workie-page-out var(--workie-time-navigate) var(--workie-curve-move) both;
+  mix-blend-mode:normal;
+}
+html[data-workie-page-transition]::view-transition-new(workie-page),
+html[data-workie-page-transition]::view-transition-new(workie-page-heading) {
+  animation:workie-page-in var(--workie-time-navigate) var(--workie-curve-move) both;
+  mix-blend-mode:normal;
+}
+html[data-workie-page-transition] {--workie-page-in:var(--workie-page-travel);--workie-page-out:calc(-1 * var(--workie-page-travel));}
+html[data-workie-page-transition=backward] {--workie-page-in:calc(-1 * var(--workie-page-travel));--workie-page-out:var(--workie-page-travel);}
+@keyframes workie-page-out {from{opacity:1;transform:translateX(0);}to{opacity:0;transform:translateX(var(--workie-page-out));}}
+@keyframes workie-page-in {from{opacity:0;transform:translateX(var(--workie-page-in));}to{opacity:1;transform:translateX(0);}}
+@media(prefers-reduced-motion:reduce) {
+  html[data-workie-page-transition]::view-transition-old(workie-page),
+  html[data-workie-page-transition]::view-transition-old(workie-page-heading),
+  html[data-workie-page-transition]::view-transition-new(workie-page),
+  html[data-workie-page-transition]::view-transition-new(workie-page-heading) {animation:none;}
 }
 .ng-active {
   --workie-radius: 18px;
@@ -38,6 +77,7 @@
   --ng-panel-radius: var(--workie-radius);
 }
 html:has(body.ng-active) {
+  scrollbar-gutter:stable;
   scroll-padding-block-start:calc(var(--workie-header-height,60px) + env(safe-area-inset-top) + .4rem);
   scroll-padding-block-end:.75rem;
 }

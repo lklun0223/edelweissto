@@ -29,10 +29,111 @@ export function morphSurface(node,change,focus) {
   focus?.()?.focus({preventScroll:true});
 }
 
-export function workspaceArrival(content,direction=1) {
-  move(content,'navigate',[{translate:direction*20+'px 0',opacity:.62},{translate:'none',opacity:1}]);
-  const heading=document.querySelector('#ng-page-title');
-  move(heading,'navigate',[{translate:direction*14+'px 0'},{translate:'none'}]);
+export function workspaceTransitions({content,heading,masthead,navigation,onFinish,onError}) {
+  const doc=content.ownerDocument,html=doc.documentElement,win=doc.defaultView;
+  const motion=win.matchMedia('(prefers-reduced-motion: reduce)');
+  const regions=[content,heading];
+  let active=null;
+  const offsets=['--workie-page-top','--workie-page-bottom','--workie-page-old-top','--workie-heading-old-top'];
+  const clear=run=>{
+    if(active!==run)return;
+    active=null;
+    delete html.dataset.workiePageTransition;
+    delete html.dataset.workiePageFallback;
+    for(const property of offsets)html.style.removeProperty(property);
+  };
+  function commit(run){
+    if(active!==run||run.committed)return;
+    run.committed=true;
+    run.update();
+  }
+  function cancel({finish=false}={}){
+    const run=active;
+    if(!run)return;
+    try{if(finish)commit(run);}
+    catch(error){onError(error);}
+    finally{
+      clear(run);
+      run.native?.skipTransition();
+      for(const animation of run.animations)animation.cancel();
+      if(finish)onFinish();
+    }
+  }
+  function chromeInsets(){
+    const top=Math.max(0,masthead.getBoundingClientRect().bottom);
+    const dock=navigation.getBoundingClientRect();
+    const bottom=dock.height&&dock.top>=top?Math.max(0,win.innerHeight-dock.top):0;
+    return [top,bottom];
+  }
+  function startNative(run,direction){
+    const previousTop=regions.map(region=>region.getBoundingClientRect().top);
+    const previousInsets=chromeInsets();
+    html.dataset.workiePageTransition=direction>0?'forward':'backward';
+    run.native=doc.startViewTransition(()=>{
+      if(active!==run)return;
+      commit(run);
+      const nextInsets=chromeInsets();
+      [...nextInsets.map((inset,i)=>Math.max(inset,previousInsets[i])),
+        ...regions.map((region,i)=>previousTop[i]-region.getBoundingClientRect().top)]
+        .forEach((value,i)=>html.style.setProperty(offsets[i],value+'px'));
+    });
+    // Skipping capture still runs the update. Only an update failure is a navigation error.
+    void run.native.ready.catch(()=>{});
+    void run.native.updateCallbackDone.catch(onError);
+    void run.native.finished.catch(()=>{}).then(()=>end(run));
+  }
+  function end(run){
+    if(active!==run)return;
+    clear(run);
+    onFinish();
+  }
+  async function fallback(run,direction){
+    const style=win.getComputedStyle(html);
+    const duration=parseFloat(style.getPropertyValue('--workie-time-navigate'));
+    const travel=parseFloat(style.getPropertyValue('--workie-page-travel'))*direction;
+    const easing=style.getPropertyValue('--workie-curve-move').trim();
+    const phase=(id,frames,fraction)=>{
+      run.animations=regions.map(region=>{
+        const animation=region.animate(frames,{duration:duration*fraction,easing,fill:'both'});
+        animation.id=id;
+        return animation;
+      });
+      return Promise.all(run.animations.map(animation=>animation.finished));
+    };
+    html.dataset.workiePageFallback='';
+    try{
+      // Keep the outgoing page live until it has visibly moved, then swap at partial opacity.
+      await phase('workie-page-out',[{opacity:1,transform:'none'},{opacity:.4,transform:`translateX(${-travel}px)`}],.45);
+      if(active!==run)return;
+      for(const animation of run.animations)animation.cancel();
+      commit(run);
+      await phase('workie-page-in',[{opacity:.4,transform:`translateX(${travel}px)`},{opacity:1,transform:'none'}],.55);
+    }catch(error){
+      if(active!==run)return;
+      if(error.name!=='AbortError')onError(error);
+      try{commit(run);}catch(updateError){onError(updateError);}
+    }finally{
+      for(const animation of run.animations)animation.cancel();
+      end(run);
+    }
+  }
+  motion.addEventListener('change',()=>{if(motion.matches)cancel({finish:true});});
+  doc.addEventListener('visibilitychange',()=>{if(doc.hidden)cancel({finish:true});});
+  return {
+    get running(){return active!==null;},
+    cancel,
+    start(update,direction) {
+      if(!direction||motion.matches||doc.hidden){update();return;}
+      const run={update,committed:false,animations:[],native:null};
+      active=run;
+      if(typeof doc.startViewTransition==='function'&&CSS.supports('view-transition-name:workie-page')){
+        try{startNative(run,direction);return;}
+        catch{delete html.dataset.workiePageTransition;}
+      }
+      if(typeof content.animate==='function')void fallback(run,direction);
+      else {commit(run);end(run);}
+    },
+  };
 }
 export function landingArrival(surface) {
   if(!permitsMotion())return;

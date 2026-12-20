@@ -7,7 +7,7 @@ import {planningDeletion,preparePlanningDeletion} from './planning-deletion.mjs'
 import {displayMoney,displayMode} from './currency-display.mjs';
 import {cachedReference} from './reference-cache.mjs';
 import {createFXService} from './automatic-fx.mjs';
-import {selectionIndicator,workspaceArrival,landingArrival,waterfallArrival} from './live-motion.mjs';
+import {selectionIndicator,workspaceTransitions,landingArrival,waterfallArrival} from './live-motion.mjs';
 import {renderStageZero,clearStageZero,releaseStageZeroFollow,leaveStageZero,rebaseStageZeroPresentation,selectStageZeroBudgetCategory,selectStageZeroTrip,selectStageZeroStage,retainStageZeroDetail} from './p4-preview.mjs';
 import {schema,importRegistry,parseWtp,aiRecordModule,fxAccountIds} from './wtp.mjs';
 import {mountAIImport} from './ai-import-ui.mjs';
@@ -124,6 +124,7 @@ const chartSelections=new Map();
 let selectedAllocation='';
 let selectedWeek='';
 let transferDraft='';
+let pageTransitions;
 const reduceMotion=()=>!permitsMotion();
 const tr=text=>translate(text,ledger?.settings.language);
 const pageHeading=()=>root.querySelector('#ng-page-title');
@@ -682,7 +683,7 @@ function ratePresentationChanged({changed=false}={}){
 function flushFXPresentation(){
   // Provider metadata never advances a financial draft's revision. Apply its
   // derived presentation after the draft closes if a lookup finished meanwhile.
-  if(!fxPresentationPending||!ledger||fxService?.status==='refreshing'||inlineWeekly||inlineEditor||
+  if(!fxPresentationPending||!ledger||fxService?.status==='refreshing'||pageTransitions?.running||inlineWeekly||inlineEditor||
     document.querySelector('dialog[open],.p4-workspace[data-editing],.p4-workspace[data-stage-editing],.ng-fx-override[data-dirty=true]')||
     ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
   fxPresentationPending=false;render({preserveUndo:true});
@@ -914,6 +915,7 @@ function applyTheme(theme) {
 }
 let themeMotion;
 async function transitionTheme(update) {
+  pageTransitions?.cancel({finish:true});
   themeMotion?.skipTransition();
   const html=document.documentElement;
   html.classList.add('work-theme-transition');
@@ -3536,15 +3538,15 @@ function showImportedRecord(change) {
   const row=ledger.records.find(row=>row.id===change.record_id);
   if(!row)return;
   if(aiRecordModule(row,fxAccountIds(ledger.records))==='fx'){
-    navigate('Pre-departure',{prepTool:'fx',scroll:0});edit(row.entity,row);return;
+    navigate('Pre-departure',{prepTool:'fx',scroll:0},{immediate:true});edit(row.entity,row);return;
   }
   if(row.entity==='itinerary_stage'){selectStageZeroStage(row.data.trip_id,row.id);navigate('Trips',{trip:row.data.trip_id,scroll:0});return;}
   if(row.entity==='trip'){selectStageZeroTrip(row.id);navigate('Trips',{trip:row.id,scroll:0});return;}
-  if(row.data.trip_id)navigate('Trips',{trip:row.data.trip_id,scroll:0});
-  else if(row.entity==='budget_item')navigate('Budget',{filterCategory:row.data.category,scroll:0});
+  if(row.data.trip_id)navigate('Trips',{trip:row.data.trip_id,scroll:0},{immediate:true});
+  else if(row.entity==='budget_item')navigate('Budget',{filterCategory:row.data.category,scroll:0},{immediate:true});
   else if(row.entity==='grant')showSection('Pre-departure','subsidy');
   else if(importRegistry[row.entity].module==='preparation'){say('This record is preserved in your backup. Preparation administration is retired.');return;}
-  else navigate('Pre-departure',{prepArea:'weekly',scroll:0});
+  else navigate('Pre-departure',{prepArea:'weekly',scroll:0},{immediate:true});
   edit(row.entity,row);
 }
 let settingsDetail=null;
@@ -5841,8 +5843,7 @@ function showSection(route,id) {
   let settingsContext;
   if(route==='Settings'){
     if(id==='exchange-rates'){
-      navigate(route,{settingsDetail:'currency',scroll:0});
-      root.querySelector('#ng-page-title')?.focus({preventScroll:true});
+      navigate(route,{settingsDetail:'currency',scroll:0},{after:()=>pageHeading().focus({preventScroll:true})});
       return;
     }
     if(['gen1','transfer','welcome-settings'].includes(id)){secondarySections.add('settings-advanced');settingsPane='data';}
@@ -5852,52 +5853,45 @@ function showSection(route,id) {
     settingsContext={settingsDetail:settingsPane,scroll:0};
   }
   secondarySections.add(id);
-  navigate(route,route==='Pre-departure'?{scroll:0}:settingsContext);
-  requestAnimationFrame(()=>{
+  navigate(route,route==='Pre-departure'?{scroll:0}:settingsContext,{after:()=>{
     const label=content.querySelector('#ng-section-'+id)?.parentElement.querySelector('summary');
     (label??(route==='Settings'?content.querySelector('.ng-settings-choices [aria-current=true]'):null))?.focus();
-  });
+  }});
 }
-let navigationFrame=0;
 function leaveInlineEditor() {
   if(!inlineEditor)return true;
   if(form.querySelector('[type=submit]')?.disabled)return false;
   if(form.dataset.dirty==='true'&&!confirm('Discard unsaved changes?'))return false;
   form.dataset.dirty='false';void dismissEditor(dialogOpener);return true;
 }
-function navigate(name,context=viewState.get(name)) {
+function navigate(name,context=viewState.get(name),{after,immediate=false}={}) {
+  if(!tabs.includes(name))return;
+  pageTransitions.cancel();
   if(name==='Home'&&name===view&&arguments.length===1)return;
   if(name!==view&&content.querySelector('.ng-fx-override[data-dirty=true]')&&!confirm('Discard unsaved changes?'))return;
   if(name!==view&&!leaveStageZero())return;
   if(!leaveInlineEditor())return;
   if(!leaveInlineWeekly())return;
-  if(!tabs.includes(name))return;
   if(!ledger){
     view=name;showOpeningWorkspace();
     return;
   }
   const previous=view;
   viewState.set(view,{query,filterEntity,filterCategory,trip:currentTrip,prepTool,settingsDetail,scroll:window.scrollY});
-  settingsDetail=name==='Settings'?context?.settingsDetail??null:null;
-  if(name==='Pre-departure') {
-    prepTool=context?.prepTool??(!context&&name===previous?prepTool:null);
-  }else prepTool=null;
-  view=name;query=context?.query??'';filterEntity=context?.filterEntity??'';filterCategory=context?.filterCategory??'';
-  currentTrip=name==='Trips'?context?.trip??null:null;
-  if(name!==previous&&history.state?.workieRoute!==name)history.pushState({...history.state,workieRoute:name,workieTrip:currentTrip},'');
-  stopMotion(content,'slide');
-  say('');render();
-  cancelAnimationFrame(navigationFrame);
-  navigationFrame=requestAnimationFrame(()=>{window.scrollTo({top:context?.scroll??0,behavior:'instant'});resetChrome?.();});
-  if(name!==previous)pageHeading().focus({preventScroll:true});
-  if(name!==previous&&!reduceMotion()) {
-    content.querySelector('.v3-reveal')?.classList.remove('v3-reveal');
-    const direction=tabs.indexOf(name)>tabs.indexOf(previous)?1:-1;
-    if(['Budget','Trips'].includes(previous)&&['Budget','Trips'].includes(name)){
-      stopMotion(pageHeading(),'navigate');
-      move(content,'navigate',[{opacity:.58,translate:'0 11px'},{opacity:1,translate:'none'}]);
-    }else workspaceArrival(content,direction);
-  }
+  const update=()=>{
+    settingsDetail=name==='Settings'?context?.settingsDetail??null:null;
+    prepTool=name==='Pre-departure'?context?.prepTool??(!context&&name===previous?prepTool:null):null;
+    view=name;query=context?.query??'';filterEntity=context?.filterEntity??'';filterCategory=context?.filterCategory??'';
+    currentTrip=name==='Trips'?context?.trip??null:null;
+    if(name!==previous&&history.state?.workieRoute!==name)history.pushState({...history.state,workieRoute:name,workieTrip:currentTrip},'');
+    stopMotion(content,'slide');
+    say('');render();
+    window.scrollTo({top:context?.scroll??0,behavior:'instant'});resetChrome?.();
+    if(name!==previous)(pageHeading().getClientRects().length?pageHeading():content).focus({preventScroll:true});
+    after?.();
+  };
+  const direction=Math.sign(tabs.indexOf(name)-tabs.indexOf(previous));
+  pageTransitions.start(update,immediate||root.hasAttribute('data-stage-landing')?0:direction);
 }
 function showOpeningWorkspace(){
   const layout={Home:'home',Budget:'records',Trips:'records','Pre-departure':'prep',Settings:'settings'}[view]??'home';
@@ -5922,7 +5916,7 @@ async function start() {
   });
   root=h('section',{id:'nextgen-workspace',class:'ng-workspace-shell','aria-label':'Workie'});
   status=h('p',{id:'ng-status',role:'status',class:'ng-status'});
-  content=h('div',{id:'ng-content',class:'ng-workspace-grid'});
+  content=h('div',{id:'ng-content',class:'ng-workspace-grid',tabindex:'-1'});
 
   const destination=name=>{
     const item=button(name,()=>navigate(name));
@@ -5979,7 +5973,10 @@ async function start() {
     pageHeading().focus();
   });
   const destinations=h('nav',{id:'ng-mobile-navigation','aria-label':'Workie destinations'},...tabs.map(destination));
-  root.querySelector('.ng-masthead').append(destinations);
+  const masthead=root.querySelector('.ng-masthead');
+  masthead.append(destinations);
+  pageTransitions=workspaceTransitions({content,heading:root.querySelector('.ng-page-header'),masthead,
+    navigation:destinations,onFinish:flushFXPresentation,onError:error=>say(error.message,true)});
   document.body.classList.add('ng-mounted');
   resetChrome=adaptiveChrome(document,window);
   document.addEventListener('pointerdown',event=>{
@@ -5989,9 +5986,10 @@ async function start() {
   history.replaceState({...history.state,workieRoute:view},'');
   window.addEventListener('popstate',event=>{
     const route=event.state?.workieRoute;
-    if(ledger&&!root.hidden&&tabs.includes(route)&&(route!==view||route==='Trips'&&currentTrip!==(event.state.workieTrip??null))) {
+    if(!ledger||root.hidden||!tabs.includes(route))return;
+    if(route!==view||route==='Trips'&&currentTrip!==(event.state.workieTrip??null)) {
       navigate(route,{...viewState.get(route),trip:event.state.workieTrip});
-    }
+    }else pageTransitions.cancel();
   });
   setInterval(()=>{
     const clock=document.querySelector('#ng-timer-clock');
