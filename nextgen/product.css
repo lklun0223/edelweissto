@@ -92,17 +92,13 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .v3-instrument {
   /* Series colours are independent of the workspace accent and selection. */
   --v3-paid:#357B67;
-  --v3-grant:#9D7038;
-  --v3-grant-stripe:#7D5628;
-  --v3-cash:#61799C;
+  --v3-allocated:#61799C;
   --v3-unfunded:#6E6C67;
   --v3-grant-pattern:repeating-linear-gradient(135deg,var(--v3-grant-stripe) 0 1px,transparent 1px 5px);
 }
 :root.dark .v3-instrument {
   --v3-paid:#5BA88F;
-  --v3-grant:#DFB77D;
-  --v3-grant-stripe:#AA8350;
-  --v3-cash:#8598B9;
+  --v3-allocated:#8598B9;
   --v3-unfunded:#A09D97;
 }
 .v3-chart-block { border-radius:6px; background:var(--v3-unfunded); box-shadow:none; }
@@ -111,8 +107,7 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 }
 .v3-chart-category[aria-pressed="true"] .v3-chart-block { box-shadow:none; }
 .v3-chart-link { border-color:var(--product-muted); opacity:.65; }
-.v3-chart-covered,.v3-chart-legend i[data-swatch="0"] { background:var(--v3-cash); box-shadow:none; }
-.v3-chart-expected,.v3-chart-legend i[data-swatch="1"] { background:var(--v3-grant-pattern),var(--v3-grant); }
+.v3-chart-allocated,.v3-chart-legend i[data-swatch="0"] { background:var(--v3-allocated); box-shadow:none; }
 .v3-chart-legend i[data-swatch="2"] { background:var(--v3-unfunded); border:0; }
 .v3-chart-paid,.v3-chart-legend i[data-swatch="3"] { background:var(--v3-paid); }
 .v3-chart-caption b,.v3-insight-name>span { color:var(--product-action); }
@@ -293,3 +288,11 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 
 .workie-home-reference,.workie-home-reference-actions{display:flex;align-items:center;flex-wrap:wrap;gap:.4rem .65rem;}
 .workie-home-reference-actions[hidden]{display:none;}
+
+.ng-scenario-projection{display:grid;gap:.16rem;padding:.55rem .65rem;border-inline-start:2px solid var(--product-action);
+ background:var(--product-well);font-size:.76rem;}
+.ng-scenario-projection>span{color:var(--product-muted);}
+.ng-scenario-projection dl{display:flex;flex-wrap:wrap;gap:.24rem 1rem;margin:0;}
+.ng-scenario-projection dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;}
+.ng-undo-history{min-inline-size:12rem;max-inline-size:min(23rem,85vw);max-block-size:45dvh;overflow:auto;}
+.ng-undo-tools{flex-shrink:0;}

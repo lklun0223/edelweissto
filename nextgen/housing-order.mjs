@@ -1,3 +1,4 @@
+import {reorderHandle} from './workspace-touch.mjs';
 import {prepareBatch} from './ledger.mjs';
 import {translate} from './i18n.mjs';
 
@@ -15,6 +16,12 @@ export function housingOrderOperations(rows){
 }
 
 export function housingOrderEditor(ledger,rows,save){
+  return orderEditor(ledger,housingOrder(rows),save,{
+    title:'Housing order',reason:'Update housing order',operations:housingOrderOperations,
+  });
+}
+export function orderEditor(ledger,rows,save,{title,reason,operations}){
+
   const t=label=>translate(label,ledger.settings.language);
   const make=(tag,text='')=>{
     const node=document.createElement(tag);
@@ -24,7 +31,7 @@ export function housingOrderEditor(ledger,rows,save){
   const box=make('details'),list=make('ol'),error=make('p');
   box.className='workie-housing-order';
   error.role='alert';
-  const original=housingOrder(rows),order=[...original];
+  const original=rows,order=[...rows];
   const submit=make('button',t('Save order'));
   submit.type='button';
   submit.className='ng-button primary';
@@ -32,36 +39,38 @@ export function housingOrderEditor(ledger,rows,save){
     submit.disabled=order.every((row,index)=>row===original[index]);
     list.replaceChildren(...order.map((row,index)=>{
       const item=make('li');
-      item.append(make('span',row.data.description));
+      const grip=make('span','⠿');
+      grip.className='workie-order-grip';grip.setAttribute('aria-hidden','true');
+      item.append(grip,make('span',row.data.description));
+      const change=next=>{
+        order.splice(index,1);
+        order.splice(next,0,row);
+        draw();
+        list.children[next].querySelector('button:not(:disabled)')?.focus();
+      };
+      reorderHandle(grip,list,index,change);
       for(const offset of [-1,1]){
         const move=make('button',offset===1?'↓':'↑');
         move.type='button';
         move.className='ng-button tertiary';
         move.setAttribute('aria-label',t(offset===1?'Move down':'Move up')+' · '+row.data.description);
         move.disabled=!order[index+offset];
-        move.onclick=()=>{
-          order.splice(index,1);
-          order.splice(index+offset,0,row);
-          draw();
-          const buttons=list.children[index+offset].querySelectorAll('button');
-          const preferred=buttons[offset===1?1:0];
-          (preferred.disabled?buttons[offset===1?0:1]:preferred).focus();
-        };
+        move.onclick=()=>change(index+offset);
         item.append(move);
       }
       return item;
     }));
   };
   submit.onclick=async()=>{
-    const operations=housingOrderOperations(order);
+    const proposal=operations(order);
     for(const control of box.querySelectorAll('button'))control.disabled=true;
     try{
-      const batch={protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations};
+      const batch={protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations:proposal};
       const {next}=await prepareBatch(ledger,JSON.stringify(batch));
-      await save(next,'Update housing order');
+      await save(next,reason);
     }catch(issue){error.textContent=issue.message;draw();}
   };
-  box.append(make('summary',t('Housing order')),list,submit,error);
+  box.append(make('summary',t(title)),list,submit,error);
   draw();
   return box;
 }

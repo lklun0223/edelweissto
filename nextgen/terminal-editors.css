@@ -179,14 +179,9 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
   border-block-end:1px solid var(--product-line); padding:.5rem 0; }
 .ng-restore-point strong,.ng-restore-point time { display:block; }
 .ng-restore-point time { color:var(--product-muted); margin-block-start:.14rem; font-size:.79rem; }
-.ng-state-skeleton { display:grid; gap:.72rem; padding:.75rem 0; }
-.ng-state-skeleton i,.workie-amount-placeholder,.workie-waterfall-shape i {
+.workie-amount-placeholder,.workie-waterfall-shape i {
   display:block; background:var(--product-line); border-radius:.28rem;
 }
-.ng-state-skeleton i { height:.76rem; width:75%; animation:workie-skeleton 1.45s ease-in-out infinite alternate; }
-.ng-state-skeleton i:nth-of-type(2) { width:60%; }
-.ng-state-skeleton i:nth-of-type(3) { width:48%; }
-@keyframes workie-skeleton { from { opacity:.47; } to { opacity:1; } }
 .workie-amount-placeholder { inline-size:min(6rem,80%); block-size:1.15rem; margin-block:.4rem; }
 .workie-empty-records { display:grid; justify-items:start; align-content:center; gap:.55rem; padding:1rem; }
 .workie-empty-records p { margin:0; color:var(--product-muted); }
@@ -237,8 +232,6 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
 .v3-structure-block { display:block; position:absolute; inset:22% 8% 10%; border:1px dashed var(--product-line);
   border-radius:.4rem; background:repeating-linear-gradient(-45deg,transparent 0 7px,var(--product-well) 7px 9px); }
 .workie-section-next { display:flex; gap:.5rem; align-items:center; justify-content:space-between; flex-wrap:wrap; }
-.workie-chart-skeleton { min-block-size:94px; border-block-end:1px solid var(--product-line);
-  background:repeating-linear-gradient(to bottom,transparent 0 23px,var(--product-line) 23px 24px); position:relative; }
 .ng-savings-awaiting { margin-block:.45rem .6rem; }
 .ng-savings-ticks { position:absolute; inset:auto 0 0; display:flex; justify-content:space-around; gap:.2rem;
   color:var(--product-muted); font-size:.76rem; background:var(--product-well); }
@@ -284,7 +277,6 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
   :is(#nextgen-workspace,.ng-workie-surface) :is(input,select,textarea):not([type=checkbox],[type=radio],[type=hidden]) { font-size:max(16px,1em); }
   :is(.ng-workie-surface,.p4-workspace) :is(input,select,textarea,button,summary) { scroll-margin-block:.65rem; }
 }
-@media (prefers-reduced-motion:reduce) { .ng-state-skeleton i { animation:none; } }
 @media (min-width:860px) {
   #ng-editor.ng-payment-surface[open] { height:auto; min-height:0; max-height:calc(100dvh - 2rem); }
 }
@@ -362,3 +354,89 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
  position:relative;inset:auto;inline-size:auto;max-inline-size:100%;margin:0 0 .55rem;
  min-block-size:40px;box-shadow:none;
 }
+
+#ng-editor.ng-quick-payment[open]{width:min(26rem,calc(100vw - 2rem));}
+#ng-editor.ng-quick-payment .ng-editor-body{padding-block:.55rem .9rem;}
+#ng-editor.ng-quick-payment .ng-payment-context{margin-block:0 .4rem;}
+#ng-editor.ng-quick-payment .ng-payment-value{padding:0 0 .55rem;border:0;border-bottom:1px solid var(--product-line);border-radius:0;background:none;}
+#ng-editor.ng-quick-payment .ng-payment-value input[name=amount]{font:640 clamp(1.85rem,6vw,2.65rem)/1.1 var(--ui-font);font-variant-numeric:tabular-nums;}
+#ng-editor.ng-quick-payment .ng-quick-date{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:.38rem;align-items:end;}
+#ng-editor.ng-quick-payment .ng-quick-date label{min-width:0;}
+#ng-editor.ng-quick-payment .ng-quick-date input{inline-size:100%;min-inline-size:0;text-align:center;}
+.ng-quick-payment-suggestions{display:flex;flex-wrap:wrap;gap:.25rem;}
+.ng-quick-payment-suggestions .ng-button{font-size:.78rem;min-height:34px;}
+.ng-sheet-grip{display:none;}
+@media(max-width:760px){
+ #ng-editor.ng-quick-payment[open]{position:fixed;inset:auto 0 var(--ng-viewport-bottom,0px);margin:0;width:100%;max-width:none;
+   max-height:var(--ng-viewport-height,100dvh);border-radius:16px 16px 0 0;
+   translate:0 var(--workie-sheet-pull,0px);}
+ #ng-editor.ng-quick-payment .ng-form-actions{padding-block-end:max(.5rem,env(safe-area-inset-bottom));}
+ .ng-sheet-grip{display:grid;place-items:center;position:absolute;inset:0 25% auto;min-height:24px;touch-action:none;}
+ .ng-sheet-grip::after{content:"";inline-size:31px;block-size:3px;border-radius:3px;background:var(--product-control-edge);}
+}
+@media(max-width:690px){
+ #nextgen-workspace:has(.p4-workspace[data-open]:not([data-editing]),.ng-terminal-settings[data-focused]) > .ng-masthead > .ng-header-tools{
+   display:flex;width:max-content;margin-inline-start:auto;min-height:34px;border-radius:6px;
+ }
+ #nextgen-workspace:has(.p4-workspace[data-open],.ng-terminal-settings[data-focused]) > .ng-masthead > .ng-header-tools > :not(.ng-undo-tools){
+   display:none;
+ }
+}
+
+/* Match the shape and breakpoints of the region that will replace the placeholder. */
+.ng-skeleton[hidden],.ng-ai-review-pending[hidden]{display:none;}
+.ng-skeleton-geometry{display:grid;min-inline-size:0;gap:var(--ng-panel-gap,.7rem);align-items:start;}
+.ng-skeleton-panel{display:grid;gap:.7rem;min-inline-size:0;padding:clamp(.75rem,2cqi,1.2rem);
+  background:var(--product-surface);border:1px solid var(--product-line);border-radius:12px;}
+.ng-skeleton-line,.ng-skeleton-chart i{
+  display:block;background:var(--product-line);border-radius:4px;
+  animation:workie-skeleton 1.45s ease-in-out infinite alternate;
+}
+.ng-skeleton-line{inline-size:min(100%,var(--skeleton-width));block-size:var(--skeleton-height);}
+.ng-skeleton-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1rem;align-items:center;
+  min-block-size:3.35rem;border-block-end:1px solid var(--product-line);}
+.ng-skeleton-row>div,.ng-skeleton-figures>div{display:grid;gap:.36rem;min-inline-size:0;}
+.ng-skeleton-figures{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;align-items:center;}
+.ng-skeleton-chart{display:flex;gap:.6rem;align-items:end;block-size:clamp(7rem,15vw,13rem);padding:0 1.1rem .45rem;
+  border-block-end:1px solid var(--product-line);}
+.ng-skeleton-chart i{position:relative;flex:1;block-size:calc(var(--height) * .66);inset-block-end:var(--base);}
+.ng-skeleton[data-layout=records] .ng-skeleton-board{grid-column:1/-1;min-block-size:6rem;}
+.ng-skeleton[data-layout=recovery] .ng-skeleton-geometry{gap:0;}
+.ng-skeleton[data-layout=rates] .ng-skeleton-geometry{min-block-size:2.25rem;align-items:center;}
+.ng-ai-review-pending{align-self:stretch;inline-size:100%;margin-block:.4rem;}
+.ng-skeleton[data-layout=review] .ng-skeleton-panel{gap:0;padding:.15rem .65rem;}
+@keyframes workie-skeleton{from{opacity:.54;}to{opacity:1;}}
+@media(min-width:881px){
+  .ng-skeleton[data-layout=records] .ng-skeleton-geometry{grid-template-columns:var(--p4-list-track) var(--p4-detail-track);gap:var(--p4-column-gap);}
+  .ng-skeleton[data-layout=records] .ng-skeleton-board{grid-template-columns:repeat(2,minmax(0,1fr));}
+}
+@media(max-width:880px){
+  .ng-skeleton:is([data-layout=records],[data-layout=settings]) .ng-skeleton-detail{display:none;}
+}
+@container workie-content (min-width:51rem){
+  .ng-skeleton[data-layout=home] .ng-skeleton-geometry{grid-template-columns:minmax(0,44fr) minmax(0,56fr);}
+}
+@container workie-content (min-width:54rem){
+  .ng-skeleton[data-layout=prep] .ng-skeleton-geometry{grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);}
+  .ng-skeleton[data-layout=settings] .ng-skeleton-geometry{grid-template-columns:minmax(12rem,22rem) minmax(0,1fr);}
+}
+@media(prefers-reduced-motion:reduce){.ng-skeleton :is(.ng-skeleton-line,.ng-skeleton-chart i){animation:none;}}
+.ng-skeleton-position>i:first-child,.ng-skeleton-waterfall>.ng-skeleton-row:first-child{margin-block:.15rem .35rem;}
+.ng-skeleton-position-figures{display:grid;gap:.42rem;}
+.ng-skeleton-position .ng-skeleton-row{min-block-size:3rem;}
+.ng-skeleton-metric .ng-skeleton-help{display:flex;justify-content:space-between;align-items:center;min-block-size:2.3rem;}
+.ng-skeleton-period{display:none;place-items:center;min-block-size:2.55rem;background:var(--product-well);border-radius:6px;}
+.ng-skeleton-waterfall .ng-skeleton-chart{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));block-size:clamp(9rem,17vw,14rem);}
+.ng-skeleton-waterfall .ng-skeleton-chart i{inline-size:69%;justify-self:center;}
+@container workie-content (max-width:50.99rem){
+  .ng-skeleton-period{display:grid;}
+  .ng-skeleton-position-figures>.ng-skeleton-metric:nth-child(n+3){display:none;}
+}
+.ng-skeleton-trend{display:grid;grid-template-columns:2rem minmax(0,1fr);gap:var(--ng-space-2);}
+.ng-skeleton-axis{display:flex;flex-direction:column;justify-content:space-between;padding-block:.3rem 2.2rem;}
+.ng-skeleton-trace{position:relative;block-size:clamp(7rem,20cqi,10rem);
+ background:repeating-linear-gradient(to bottom,var(--product-line) 0 1px,transparent 1px 50%);}
+.ng-skeleton-trace i{position:absolute;inset:0;background:var(--product-control-edge);
+ clip-path:polygon(0 67%,22% 53%,39% 59%,60% 35%,78% 41%,100% 21%,100% 23%,78% 43%,60% 37%,39% 61%,22% 55%,0 69%);}
+.ng-skeleton-trend .ng-skeleton-figures{margin-top:.4rem;}
+.ng-skeleton-trend .ng-skeleton-figures .ng-skeleton-line:nth-child(2){display:none;}

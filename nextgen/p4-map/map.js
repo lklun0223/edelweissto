@@ -145,12 +145,69 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
   }
   let state=stages, selected, routeNodes=[],cityNodes=[],position,raf=0, dimension='',playing=false;
 
+  let width=0,height=0,zoom=1,panX=0,panY=0,touch=null;
+  const navigation=document.createElement('div');
+  navigation.className='p4-map-navigation';
+  const tools=new Map();
+  function bounds(){
+    const w=width/zoom,h=height/zoom;
+    panX=Math.max(0,Math.min(width-w,panX));panY=Math.max(0,Math.min(height-h,panY));
+    scene.setAttribute('viewBox',[panX,panY,w,h].join(' '));
+    scene.toggleAttribute('data-zoomed',zoom>1);
+    if(!world){tools.get('Zoom in').disabled=zoom>=3;tools.get('Zoom out').disabled=zoom<=1;}
+  }
+  function zoomAt(scale,x=width/2,y=height/2){
+    const next=Math.max(1,Math.min(3,scale));
+    panX+=x/zoom-x/next;panY+=y/zoom-y/next;zoom=next;
+    bounds();
+  }
+  const touchMetrics=list=>{
+    const [a,b]=list;
+    return b?{x:(a.clientX+b.clientX)/2,y:(a.clientY+b.clientY)/2,d:Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY)}:
+      {x:a.clientX,y:a.clientY,d:0};
+  };
+  if(!world){
+    for(const [name,mark,activate] of [
+      ['Zoom out','−',()=>zoomAt(zoom/1.35)],['Zoom in','+',()=>zoomAt(zoom*1.35)],
+      ['Reset map','↺',()=>zoomAt(1)],
+    ]){
+      const button=document.createElement('button');
+      button.type='button';button.textContent=mark;button.setAttribute('aria-label',t(name));button.title=t(name);
+      button.onclick=activate;tools.set(name,button);navigation.append(button);
+    }
+    frame.append(navigation);
+    scene.setAttribute('tabindex','0');
+    scene.addEventListener('keydown',event=>{
+      if(event.target!==scene)return;
+      const offset={ArrowLeft:[-32,0],ArrowRight:[32,0],ArrowUp:[0,-32],ArrowDown:[0,32]}[event.key];
+      if(!offset||zoom<=1)return;
+      event.preventDefault();panX+=offset[0]/zoom;panY+=offset[1]/zoom;bounds();
+    });
+    scene.addEventListener('touchstart',event=>{
+      if(event.touches.length===2||zoom>1){touch=touchMetrics(event.touches);if(event.touches.length===2)event.preventDefault();}
+    },{passive:false});
+    scene.addEventListener('touchmove',event=>{
+      if(!touch||!event.touches.length)return;
+      const next=touchMetrics(event.touches);
+      if(!next.d&&zoom<=1){touch=null;return;}
+      event.preventDefault();
+      if(next.d&&touch.d){
+        const rect=frame.getBoundingClientRect();
+        zoomAt(zoom*next.d/touch.d,touch.x-rect.left,touch.y-rect.top);
+      }
+      panX-=(next.x-touch.x)/zoom;panY-=(next.y-touch.y)/zoom;
+      touch=next;bounds();
+    },{passive:false});
+    for(const name of ['touchend','touchcancel'])scene.addEventListener(name,()=>{touch=null;});
+  }
+
   function render(){
-    const {width,height}=frame.getBoundingClientRect(), key=[width,height].join(':');
-    if(width<100||height<100||key===dimension)return;
+    const rect=frame.getBoundingClientRect(),key=[rect.width,rect.height].join(':');
+    if(rect.width<100||rect.height<100||key===dimension)return;
+    width=rect.width;height=rect.height;
     dimension=key;
     if(playing)stop();
-    scene.setAttribute('viewBox','0 0 '+width+' '+height);
+    bounds();
     const project=projectFor(state,width,height,view);
     const back=svg('g',{'aria-hidden':'true'});
     addContext(back,geography[world||state.some(row=>[row.from,row.to].some(key=>places[key].lon>35||places[key].lon< -25||places[key].lat<35))?'eurasia':'europe'],project,width,height,world,cities.map(id=>project([places[id].lon,places[id].lat])));
@@ -282,7 +339,7 @@ export function mountMap(frame,stages,{view,select,finish,language}) {
   const reduce=event=>{if(event.matches&&playing)stop({completed:true});};
   motion.addEventListener('change',reduce);
   return {update,replay,skip:()=>stop({completed:true}),destroy(){
-    resize.disconnect();
+    resize.disconnect();navigation.remove();
     motion.removeEventListener('change',reduce);
     cancelAnimationFrame(raf);
   }};

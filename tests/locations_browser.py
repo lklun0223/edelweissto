@@ -124,6 +124,7 @@ def verify(page):
             }},
         ],
     }
+    page.locator('.ng-ai-manual > summary').click()
     page.locator('#ng-transfer-input').fill(json.dumps(batch,ensure_ascii=False))
     button('Review changes').click()
     button('Confirm 2 changes').click()

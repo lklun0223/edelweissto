@@ -114,7 +114,7 @@ def verify(page, url):
              Math.abs(node.getBoundingClientRect().top-top[index])<1&&top[index]>=0&&node.getBoundingClientRect().bottom<=innerHeight+1);
         }""")
     button(dialog,'Copy Instructions').click()
-    expect(dialog.locator('#ng-transfer-input')).to_be_focused()
+    expect(dialog.locator('.ng-ai-response h3')).to_be_focused()
     instructions=page.evaluate('navigator.clipboard.readText()')
     assert 'short payment-method abbreviations' in instructions and '"recommended_payment_methods"' in instructions
     original=read_ledger(page)
@@ -130,6 +130,7 @@ def verify(page, url):
         {'op':'ADD','entity':'trip_budget_item','data':{**planned,'description':'Synthetic trip planning','trip_id':'poland'}},
         update('flight',['Revolut','Citi GW']),update('poland-outings',[]),
     ]}
+    page.locator('.ng-ai-manual > summary').click()
     dialog.locator('#ng-transfer-input').fill(json.dumps(payload))
     button(dialog,'Review changes').click()
     review=dialog.locator('.ng-ai-change > .ng-ai-new-details,.ng-ai-change > .ng-ai-changes')

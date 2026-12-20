@@ -93,7 +93,7 @@ def verify(page):
     expect(page.locator('[data-ai-stage]')).to_have_count(1)
     assert recorded('workie-morph')
     button('Copy Instructions').click()
-    expect(dialog.locator('#ng-transfer-input')).to_be_focused()
+    expect(dialog.locator('.ng-ai-response h3')).to_be_focused()
     page.keyboard.press('Escape')
     expect(dialog).to_have_count(0)
     expect(button('AI Import')).to_be_focused()

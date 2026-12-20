@@ -137,7 +137,7 @@ def verify(page, url, width, dark, language, screenshot_dir):
     copy=dialog.get_by_role('button',name='複製 Instructions' if zh else 'Copy Instructions',exact=True)
     expect(copy).to_be_enabled()
     copy.click()
-    expect(dialog.locator('#ng-transfer-input')).to_be_focused()
+    expect(dialog.locator('.ng-ai-response h3')).to_be_focused()
     prompt=page.evaluate('navigator.clipboard.readText()')
     assert 'fx_plan:' in prompt and 'budget_item:' not in prompt
     print(f'{width}px {language} {"Night" if dark else "Day"}: map, Trip anchors, Prep and AI verified')

@@ -29,7 +29,7 @@ def check_contrast(page):
         const surfaces = ['--product-paper','--product-surface','--product-elevated','--product-selected'].map(name=>colour(rgb(name)));
         const text = ['--product-ink','--product-muted','--product-action'].map(name=>colour(rgb(name)));
         const chart = getComputedStyle(document.querySelector('.v3-instrument'));
-        const series = ['--v3-paid','--v3-grant','--v3-grant-stripe','--v3-cash','--v3-unfunded']
+        const series = ['--v3-paid','--v3-allocated','--v3-unfunded']
             .map(name => colour(chart.getPropertyValue(name).trim()));
         const block = document.querySelector('.v3-chart-category[aria-pressed=true] .v3-chart-block');
         const swatch = document.querySelector('.v3-chart-legend [data-swatch="2"]');
@@ -73,6 +73,7 @@ def verify(page):
             button('Home').click()
             chart=page.locator('.v3-instrument')
             expect(chart).to_be_visible()
+            expect(chart.locator('.v3-chart-legend > span')).to_have_text(['Already paid','Allocated funding','Unfunded'])
             category=page.locator('.v3-chart-category[data-category=HOUSING]')
             category.click()
             expect(category).to_have_attribute('aria-pressed','true')
@@ -81,7 +82,7 @@ def verify(page):
                 .find(label=>label.textContent==='Unfunded').nextElementSibling.dataset.cents>0""")
             result=check_contrast(page)
             assert result['text']>=4.5 and result['boundary']>=3 and result['series']>=3, result
-            assert result['distinct']==5 and result['unfundedMatches'], result
+            assert result['distinct']==3 and result['unfundedMatches'], result
             if width==1440:
                 print('Night' if dark else 'Day', result)
             fits()

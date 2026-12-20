@@ -25,7 +25,7 @@ def verify(page):
 
     def copy():
         button('Copy Instructions').click()
-        expect(page.locator('#ng-transfer-input')).to_be_focused()
+        expect(page.locator('.ng-ai-response h3')).to_be_focused()
         return page.evaluate('navigator.clipboard.readText()')
 
     expect(page.locator('.p4-list')).to_be_visible()
@@ -51,6 +51,7 @@ def verify(page):
              cash_opening=80,bank_opening=100,reserved_hkd=800,remaining_eur=25)),
         dict(op='ADD',entity='fx_projection',data=dict(description='Test projection',period='2027-02',
              cash_eur=90,bank_eur=110,reserve_hkd=700,planned_eur=20))]
+    page.locator('.ng-ai-manual > summary').click()
     page.locator('#ng-transfer-input').fill(json.dumps(data))
     button('Review changes').click()
     expect(button('Confirm 2 changes')).to_be_visible()

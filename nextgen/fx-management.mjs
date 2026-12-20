@@ -44,7 +44,7 @@ export function fxPosition(ledger,rate,asOf=today()){
   return {plan,history,purchased,converted,target,remaining,applied,reserved,projections,next,balance,reserveSnapshot,knownOn};
 }
 
-export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,rateRecovery,remove}){
+export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,rateRecovery,remove,skeleton}){
   const position=fxPosition(ledger,openingRate),info=position.plan?.data??{};
   const accountName=id=>ledger.records.find(row=>row.id===id)?.data.description;
   const money=(value,currency)=>value===null?
@@ -146,7 +146,8 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
       months.length?h('div',{class:'ng-fx-trends'},trend('EUR holdings trend','EUR',values=>sum(values.slice(0,2))),
         trend('HKD reserve trend','HKD',values=>values[2])):null,
       openingRate?h('p',{class:'ng-caption'},tr('Planning reference')+' · '+openingRate.rate+' HKD / EUR · '+compactDate(openingRate.date)):
-        position.projections.some(item=>item.total>0)?button(tr('Add EUR/HKD rate'),rateRecovery,'secondary'):null,
+        position.projections.some(item=>item.total>0)?h('div',{'data-fx-reference-slot':'missing'},skeleton?.(),
+          button(tr('Add EUR/HKD rate'),rateRecovery,'secondary')):null,
       monthlyRows.length?table('Monthly Funding Projection',['Month','Status','Planned new FX','EUR Cash','Citi EUR','HKD Reserved Funds','Actions'],monthlyRows):
         h('p',{class:'ng-empty'},tr('No monthly exchanges planned.'))));
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-history'},

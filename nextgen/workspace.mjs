@@ -1,3 +1,6 @@
+import {workspaceSkeleton} from './workspace-skeleton.mjs';
+import {sheetGrip} from './workspace-touch.mjs';
+import {undoEntry,invertUndo} from './workspace-undo.mjs';
 import {recommendationField,recommendationTitle,recommendationLabels,recommendationEditor,readPaymentRecommendations} from './payment-recommendations.mjs';
 import {housingOrderEditor} from './housing-order.mjs';
 import {planningDeletion,preparePlanningDeletion} from './planning-deletion.mjs';
@@ -94,7 +97,7 @@ const secondarySections=new Set();
 const recordFilters=new Map();
 let ledger=null,view='Budget',editing=null,dialogOpener=null;
 let renderedModel=null;
-let root,content,status,dialog,form,undoAction;
+let root,content,status,dialog,form;
 let query='',filterEntity='',filterCategory='';
 let weeklyChartRange='8';
 let migrationRequired=false,resetChrome;
@@ -142,6 +145,35 @@ function legacyChanges() {
     return !current||['expenses','finance','tripCategories','budgetPlanning','exchangeRate',
       'sources','records','scheduled','smartExpenses','workTools'].some(key=>JSON.stringify(old[key])!==JSON.stringify(current[key]));
   } catch {return true;}
+}
+const tripScenarioKey='workie.trip-scenario.v1';
+function scenarioTrips(){
+  try {
+    const saved=JSON.parse(localStorage.getItem(tripScenarioKey+(previewMode??''))??'[]');
+    return new Set(Array.isArray(saved)?saved.filter(id=>typeof id==='string'):[]);
+  } catch {return new Set();}
+}
+function toggleScenarioTrip(id){
+  if(!leaveInlineEditor()||!leaveStageZero())return;
+  const selected=scenarioTrips();
+  if(selected.has(id))selected.delete(id);else selected.add(id);
+  try{localStorage.setItem(tripScenarioKey+(previewMode??''),JSON.stringify([...selected]));}
+  catch{say('The planning selection could not be saved on this device.',true);return;}
+  const y=scrollY;
+  render();
+  window.scrollTo({top:y,behavior:'instant'});
+  content.querySelector('[data-scenario-trip="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+}
+function scenarioProjection(model){
+  const ids=scenarioTrips();
+  const excluded=new Set(ledger.records.filter(row=>row.entity==='trip'&&ids.has(row.id)&&row.data.status==='PLANNED').map(row=>row.id));
+  if(!excluded.size)return null;
+  const remaining=sumKnown(model.obligations.filter((_,index)=>!excluded.has(model.budgetRows[index].data.trip_id)).map(row=>row.cents));
+  return h('aside',{class:'ng-scenario-projection','aria-label':tr('Scenario projection')},
+    h('strong',{},tr('Scenario projection')),
+    h('span',{},tr('{count} trips excluded from projected costs').replace('{count}',excluded.size)),
+    h('dl',{},h('div',{},h('dt',{},tr('Scenario still to pay')),h('dd',{},availableMoney(remaining))),
+      h('div',{},h('dt',{},tr('Scenario funding position')),h('dd',{},availableMoney(difference(model.expected,remaining))))));
 }
 function displayModel() {
   return planningModel(ledger,sundayHistory(ledger.settings).at(-1),today(),valuationLedger(ledger));
@@ -455,7 +487,7 @@ function openDialog(modal) {
   }
   modal.lang=ledger?.settings.language??'en';
   if(modal===dialog||modal.matches('.ng-budget-transfer-dialog'))modal.classList.add('ng-workie-surface');
-  if(modal===dialog&&['Budget','Trips'].includes(view)&&matchMedia('(min-width: 881px)').matches) {
+  if(modal===dialog&&!modal.classList.contains('ng-quick-payment')&&['Budget','Trips'].includes(view)&&matchMedia('(min-width: 881px)').matches) {
     const detail=content.querySelector('.p4-detail');
     if(detail) {
       inlineEditor=h('section',{class:'workie-inline-editor','aria-labelledby':'ng-editor-title'},form);
@@ -563,37 +595,11 @@ function adjustEditorViewport() {
       field.scrollIntoView({block:'nearest',behavior:'instant'});
   });
 }
-const notifications=[];
-let unreadNotifications=0;
-function refreshNotificationControl() {
-  const trigger=root?.querySelector('#ng-notifications');
-  if(!trigger)return;
-  const label=tr('Notifications')+(unreadNotifications?' · '+tr('Unread')+' '+unreadNotifications:'');
-  trigger.title=label;
-  trigger.setAttribute('aria-label',label);
-  const badge=trigger.querySelector('.ng-notification-count');
-  badge.hidden=!unreadNotifications;
-  badge.textContent=unreadNotifications;
-}
-function showNotifications(){
-  unreadNotifications=0;
-  refreshNotificationControl();
-  transferDialog(tr('Notifications'),modal=>{
-    if(!notifications.length){modal.append(h('p',{class:'ng-caption'},tr('No notifications this session.')));return;}
-    modal.append(h('ul',{class:'ng-notification-list'},
-      ...notifications.map(({message,error})=>h('li',{'data-error':error},tr(message)))));
-  });
-}
 function say(message,error=false) {
   status.textContent=tr(message);
   status.setAttribute('role',error?'alert':'status');
   status.toggleAttribute('data-error',error);
-  if(message){
-    notifications.unshift({message,error});
-    if(notifications.length>20)notifications.pop();
-    unreadNotifications=Math.min(notifications.length,unreadNotifications+1);
-    refreshNotificationControl();
-  }
+
 }
 function amountParts(cents,currency=null,{signed=false,native=false,...options}={}) {
   if(cents===null || !Number.isFinite(cents)) return [{type:'literal',value:'—'}];
@@ -692,7 +698,9 @@ async function save(next,reason,expectedRevision=next.revision,{previousWeek=nul
   if(journeyIntent&&!events.length)return false;
   const withoutPresentation=value=>JSON.stringify({...value,settings:{...value.settings,theme:undefined,money_display:undefined}});
   const presentationOnly=(themeTransition||reason==='Change display currency')&&withoutPresentation(ledger)===withoutPresentation(next);
+  const beforeSave=ledger;
   ledger=await commitLedger(expectedRevision,next,reason,{verifyRecovery});
+  rememberUndo(beforeSave,ledger,reason,verifyRecovery);
   // A presentation-only preference save does not stale a financial draft. Every other
   // revision still requires the existing reopen/review guard.
   if(presentationOnly){refreshCurrencyControl();inlineWeekly?.rebasePresentation?.(expectedRevision,ledger.revision);rebaseStageZeroPresentation(ledger);}
@@ -742,21 +750,67 @@ function animateAmounts(host,before,after) {
     if(before[key]!==after[key])replaceMotion(field);
   }
 }
-async function undoRevision(previousRevision,savedRevision) {
-  if(ledger.revision!==savedRevision)throw Error('More recent changes exist. Review the restore points in Settings.');
-  const point=(await restorePoints()).find(row=>row.data.revision===previousRevision);
-  if(!point)throw Error('The restore point is no longer on this device.');
-  ledger=await restoreLedger(point.id,savedRevision);
-  channel?.postMessage(ledger.revision);render();discoverRates();say('Restore completed.');
+const undoStack=[],redoStack=[];
+let undoHead,undoBarrier=false,undoBusy=false,undoControl,undoHistory,undoFeedback;
+function rememberUndo(before,after,reason,irreversible){
+  const label=reason.startsWith('Apply Workie Transfer ')?'AI Import':reason;
+  const entry=irreversible?null:undoEntry(before,after,label);
+  const lost=undoHead!==undefined&&undoHead!==before.revision||!entry;
+  if(lost){
+    undoBarrier=Boolean(undoStack.length||redoStack.length)||!entry;
+    undoStack.length=redoStack.length=0;
+  }
+  if(entry&&(entry.records.length||entry.settings.length)){
+    undoStack.push(entry);
+    if(undoStack.length>24)undoStack.shift();
+    redoStack.length=0;
+  }
+  undoHead=after.revision;
 }
-function showUndo(previousRevision,message,recordId) {
-  const savedRevision=ledger.revision;
+function refreshUndo(){
+  if(!undoControl)return;
+  const conflict=undoHead!==undefined&&undoHead!==ledger?.revision;
+  undoControl.setAttribute('aria-label',tr('Undo'));
+  const summary=undoHistory.parentElement.querySelector('summary');
+  summary.setAttribute('aria-label',tr('Undo history'));summary.title=tr('Undo history');
+  undoControl.disabled=undoBusy||conflict||!undoStack.length;
+  undoControl.title=undoStack.length?tr('Undo')+' · '+tr(undoStack.at(-1).label):tr('Undo');
+  undoHistory.replaceChildren(
+    ...[...undoStack].reverse().map((entry,index)=>button(tr(index?'Undo through':'Undo')+' · '+tr(entry.label),()=>void changeHistory('undo',index+1),'tertiary')),
+    ...(redoStack.length?[button(tr('Redo')+' · '+tr(redoStack.at(-1).label),()=>void changeHistory('redo'),'tertiary')]:[])
+  );
+  for(const control of undoHistory.querySelectorAll('button'))control.disabled=conflict||undoBusy;
+  if(conflict||undoBarrier)undoHistory.append(h('p',{class:'ng-caption'},tr('Earlier changes require review in Settings.')));
+  else if(!undoStack.length&&!redoStack.length)undoHistory.append(h('p',{class:'ng-caption'},tr('Nothing to undo yet.')));
+}
+async function changeHistory(direction,count=1){
+  if(undoBusy||document.querySelector('dialog[open],.p4-record-form,.p4-itinerary-form,.p4-edit-stage')||inlineWeekly||inlineEditor)return;
+  const from=direction==='undo'?undoStack:redoStack,to=direction==='undo'?redoStack:undoStack;
+  if(!from.length)return;
+  undoBusy=true;refreshUndo();
+  const y=scrollY;
+  try{
+    for(let i=0;i<count&&from.length;i++){
+      const entry=from.at(-1);
+      const next=invertUndo(ledger,entry,direction,undoHead);
+      ledger=await commitLedger(undoHead,next,(direction==='undo'?'Undo ':'Redo ')+entry.label);
+      undoHead=ledger.revision;from.pop();to.push(entry);
+    }
+    channel?.postMessage(ledger.revision);render();
+    window.scrollTo({top:y,behavior:'instant'});
+    const message=tr(direction==='undo'?'Change undone.':'Change redone.');
+    undoFeedback.textContent=message;say(message);
+    discoverRates();
+  }catch(issue){
+    const latest=await readLedger().catch(()=>null);
+    if(latest&&latest.revision!==ledger.revision){ledger=latest;render();}
+    undoFeedback.textContent=tr(issue.message);say(issue.message,true);
+  }
+  finally{undoBusy=false;refreshUndo();}
+}
+function showUndo(_revision,message){
   say(message);
-  undoAction.replaceChildren(h('span',{},tr(message)),actionButton('Undo','Undo2',()=>run(async()=>{
-    await undoRevision(previousRevision,savedRevision);
-    const restored=recordId&&content.querySelector('[data-record-id="'+CSS.escape(recordId)+'"] button');
-    (restored||pageHeading())?.focus({preventScroll:true});
-  })));
+  refreshUndo();
 }
 function cashEntryDefaults(data) {
   const base=renderedModel?.exchangeOverride;
@@ -948,7 +1002,7 @@ function animateHomeWaterfall(instrument,before,after) {
         {bottom:(old.start+old.width)+'%'},{bottom:(row.start+row.width)+'%'},
       ]);
     }
-    for(const field of ['paid','grant','expected']){
+    for(const field of ['paid','expected']){
       const from=allocationFraction(old,field),to=allocationFraction(row,field);
       if(old[field]!==null&&row[field]!==null&&from!==to)move(column.querySelector('[data-allocation="'+row.id+'-'+field+'"]'),
         'cascade',[{transform:'scaleY('+from+')'},{transform:'scaleY('+to+')'}]);
@@ -1049,7 +1103,7 @@ function overview() {
     h('header',{class:'ng-terminal-heading'},
       h('h2',{id:'ng-terminal-board-title'},tr('Financial position')),
       h('span',{class:'ng-terminal-currency'},currency)),
-    cash,paging,groups,
+    cash,paging,groups,scenarioProjection(model),
     ledger.settings.welcome_step||localStorage.getItem(welcomePreference)==='new-finances'?
       actionButton('Resume setup','Sparkles',()=>onboarding(ledger.settings.welcome_step??'fresh')):null,
     model.missing?h('p',{class:'ng-caption'},tr('Approved funding needs review.'),' ',button(tr('Funding details'),grantDiagnostics)):null,
@@ -1537,7 +1591,7 @@ function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
     const state=remaining?ledgerPaymentState(remaining):null;
     const historicalMissing=remaining?.linkedPayments>0&&remaining.paid===null;
     const planningMissing=remaining?.currency!=='HKD'&&remaining?.planned===null&&remaining?.required>0;
-    const balance=remaining?.complete&&state!=='Fully paid'?tr('Closed in plan'):null;
+    const balance=remaining?.complete&&state!=='Fully paid'?tr('Completed'):null;
     const metadata=[data.due_date?tr('Due')+' '+compactDate(data.due_date):null,data.subcategory,
       data.frequency&&data.frequency!=='ONCE'?tr(optionLabels[data.frequency]??data.frequency):null].filter(Boolean);
     const actions=h('div',{class:'ng-budget-row-actions'},
@@ -1558,7 +1612,7 @@ function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
         h(detail?'div':'span',{class:'folio-budget-name'},
           detail?h('h2',{class:'ng-detail-title',tabindex:'-1'},data.description):h('strong',{},data.description),
           state?h('small',{class:'ng-ledger-state','data-state':state},tr(state)):null,
-          detail&&remaining?.complete?h('small',{class:'ng-ledger-state'},tr('Closed in plan')):null,
+          detail&&remaining?.complete?h('small',{class:'ng-ledger-state'},tr('Completed')):null,
           !detail&&(metadata.length||flags.length)?h('small',{},[...metadata,...flags.map(tr)].join(' · ')):null),
         detail&&remaining?null:h('span',{class:'folio-budget-money'},
           h('strong',{},remaining?ledgerMoney(remaining.required,remaining.currency):value),
@@ -1610,7 +1664,10 @@ function openBudgetPayment(item,payment=null,refundFor=null) {
   const opener=document.activeElement;
   opener.dataset.editorAnchor='payment-'+item.id;
   expandedPayments.add(item.id);
-  edit(entity,payment,{...defaults,paymentFor:item.data.description,paymentItem:item.id});
+  const outstanding=renderedModel?.obligations.find(row=>row.id===item.id)?.remaining;
+  const prefill=!payment&&!refundFor&&Number.isSafeInteger(outstanding)&&outstanding>0?outstanding/100:undefined;
+  edit(entity,payment,{...defaults,amount:prefill,paymentFor:item.data.description,paymentItem:item.id,
+    quickPayment:!payment&&!refundFor,recommendations:recommendationLabels(item.data[recommendationField])});
 }
 function recordPosition(obligation) {
   const {required,paidNative,remaining,currency}=obligation;
@@ -1622,7 +1679,7 @@ function budgetDetailSections(item,obligation,metadata,rateAction) {
   const reference=displayQuote(ledger,obligation.currency);
   const plan=h('dl',{class:'ng-plan-facts'},...[
     ['Original estimate',ledgerMoney(obligation.originalNative,obligation.originalCurrency)],
-    ['Planning status',tr(obligation.complete?'Closed in plan':'Open in plan')],
+    ['Planning status',tr(obligation.complete?'Completed':'Open in plan')],
     ['Date completed',obligation.complete?compactDate(item.data.completed_on):null],
     ['Planning reference',reference&&obligation.currency!=='HKD'?
       '1 '+obligation.currency+' = '+reference.rate+' HKD · '+reference.date+' · '+reference.source:null],
@@ -2978,7 +3035,7 @@ function inputFor(key,rule,value) {
 function edit(entity,row=null,defaults={},options={}) {
   if(document.querySelector('dialog[open]')||inlineEditor)return;
   const quick=entity==='expense'&&!row&&defaults.quick===true;
-  const paymentFor=defaults.paymentFor, weeklyIncomeWeek=defaults.weeklyIncomeWeek;
+  const paymentFor=defaults.paymentFor, weeklyIncomeWeek=defaults.weeklyIncomeWeek, quickPayment=defaults.quickPayment;
   const expenseWeek=entity==='expense'&&!row&&!defaults.budget_item_id&&!defaults.trip_id&&!defaults.rule_id?
     settlementWeek:null;
   if(!row&&(quick||paymentFor))defaults=cashEntryDefaults({date:today(),...defaults});
@@ -2989,6 +3046,7 @@ function edit(entity,row=null,defaults={},options={}) {
   dialog.dataset.v3='true';
   dialog.toggleAttribute('data-financial-editor',Boolean(paymentFor)||['budget_item','trip_budget_item','expense','cash_event','income_entry'].includes(entity));
   dialog.classList.toggle('ng-payment-surface',Boolean(paymentFor));
+  dialog.classList.toggle('ng-quick-payment',Boolean(quickPayment));
   form.dataset.dirty='false';
   dialogOpener=document.activeElement;
   const close=actionButton('Close','X',closeEditor,{only:true});
@@ -2998,6 +3056,10 @@ function edit(entity,row=null,defaults={},options={}) {
     h('h2',{id:'ng-editor-title'},tr(weeklyIncomeWeek?(row?'Edit income':'Record income'):
       paymentFor?(row?'Edit linked transaction':defaults.kind==='REFUND'?'Record refund':'Record payment'):
       quick?'Quick expense':(row?'Edit ':'Add ')+(entity==='grant'?'subsidy':names[entity])))),close));
+  if(quickPayment){
+    const grip=h('div',{class:'ng-sheet-grip','aria-hidden':'true'});
+    form.firstElementChild.prepend(grip);sheetGrip(grip,dialog,closeEditor);
+  }
   if(paymentFor)form.append(h('p',{class:'ng-payment-context'},paymentFor));
   else if(weeklyIncomeWeek)form.append(h('p',{class:'ng-caption'},tr('A blank received date uses Sunday')+' · '+
     compactDate(calendarDay(weeklyIncomeWeek,6),{day:'numeric',month:'long',year:'numeric'})));
@@ -3020,7 +3082,7 @@ function edit(entity,row=null,defaults={},options={}) {
     savings_deposit:['description','amount','currency','date','direction'],
   };
   if(quick)principal.expense=['amount','description','payment_method','account_id'];
-  if(paymentFor)principal[entity]=['amount','currency','date','payment_method','account_id'];
+  if(paymentFor)principal[entity]=['amount','currency','date','payment_method',...(quickPayment?[]:['account_id'])];
   if(weeklyIncomeWeek)principal.cash_event=['amount','currency','description','date','student_id'];
   const core=paymentFor||view in folioTitles?principal[entity]:null;
   const mainFields=core?h('div',{class:'ng-form-grid folio-editor-fields'}):null;
@@ -3091,7 +3153,38 @@ function edit(entity,row=null,defaults={},options={}) {
       currency.querySelector('span').classList.add('ng-screen-reader');
       mainFields.append(h('div',{class:'workie-money-entry ng-payment-value'},figure,currency));
     }
-    for(const key of core)if(!paymentFor||!['amount','currency'].includes(key))mainFields.append(fields.get(key));
+    if(quickPayment){
+      const amountInput=fields.get('amount').querySelector('input');
+      const currencyInput=fields.get('currency').querySelector('input,select');
+      currencyInput.addEventListener('change',()=>{if(Number(amountInput.value)===defaults.amount)amountInput.value='';});
+      const dateField=fields.get('date'),date=dateField.querySelector('input');
+      date.max=today();
+      const shift=days=>{
+        date.value=calendarDay(date.value||today(),days);
+        date.dispatchEvent(new Event('input',{bubbles:true}));
+      };
+      const prior=actionButton('Previous day','ChevronLeft',()=>shift(-1),{only:true});
+      const next=actionButton('Next day','ChevronRight',()=>shift(1),{only:true});
+      const syncDate=()=>{next.disabled=!date.value||date.value>=today();};
+      date.addEventListener('input',syncDate);
+      date.addEventListener('click',()=>{try{date.showPicker?.();}catch{}});
+      syncDate();
+      const method=fields.get('payment_method'),select=method.querySelector('select');
+      select.required=true;
+      select.options[0].textContent=tr('Choose method');
+      mainFields.append(h('div',{class:'ng-quick-date'},prior,dateField,next),method);
+      if(defaults.recommendations.length){
+        const choices={cash:'CASH','citi gw':'CARD',revolut:'CARD',wewa:'CREDIT_CARD'};
+        const words=h('span',{class:'ng-screen-reader',role:'status'});
+        mainFields.append(h('div',{class:'ng-quick-payment-suggestions','aria-label':tr(recommendationTitle),role:'group'},
+          ...defaults.recommendations.map(name=>button(name,()=>{
+            const suggested=choices[name.toLowerCase()];
+            if(suggested){select.value=suggested;select.dispatchEvent(new Event('input',{bubbles:true}));}
+            words.textContent=tr(suggested?'Confirm the actual method and amount.':'Choose the actual payment method.');
+            select.focus({preventScroll:true});
+          },'tertiary')),words));
+      }
+    }else for(const key of core)if(!paymentFor||!['amount','currency'].includes(key))mainFields.append(fields.get(key));
     form.append(mainFields);
     if(grid.hasChildNodes()||context.children.length>1) {
       const details=h('details',{class:'folio-work-records'},h('summary',{},tr('More details')));
@@ -3148,7 +3241,7 @@ function edit(entity,row=null,defaults={},options={}) {
     const legacy=h('small',{},tr('This existing payment has counted toward weekly balance.'));
     const field=entryField(paymentFor?'Weekly balance':'Should this payment affect your weekly balance?',effect);
     field.append(hint,legacy);
-    form.append(field);
+    (quickPayment?form.querySelector('.folio-work-records')??form:form).append(field);
     const control=key=>form.elements.namedItem(key)?.value;
     function updateEffect() {
       const kind=control('kind'),refund=kind==='REFUND';
@@ -3470,7 +3563,8 @@ function settings() {
   }));
   const recoveries=h('div',{class:'ng-restore-list'});
   const readPoints=()=>{
-    recoveries.replaceChildren(loadingRows('Loading restore points'));
+    if(!recoveries.hasChildNodes()||recoveries.querySelector('[role=alert]'))recoveries.replaceChildren(
+      workspaceSkeleton(h,'recovery',tr('Loading restore points')));
     restorePoints().then(points=>recoveries.replaceChildren(...(points.length?points.slice(0,20).map(point=>{
       const timestamp=new Intl.DateTimeFormat('en-HK',{dateStyle:'medium',timeStyle:'short',timeZone:workZone}).format(new Date(point.at));
       const title=point.reason?.replace(/^Save isolated P4 preview record$/,'Edit a budget item or trip')
@@ -3616,10 +3710,6 @@ function settings() {
     if(settingsDetail||settingsColumns.matches)select(settingsDetail??settingsPane);
     else pane.hidden=true;
 }
-function loadingRows(label){
-  return h('div',{class:'ng-state-skeleton',role:'status'},h('span',{class:'ng-screen-reader'},tr(label)),
-    h('i',{'aria-hidden':'true'}),h('i',{'aria-hidden':'true'}),h('i',{'aria-hidden':'true'}));
-}
 function reviewRestorePoint(point,title,timestamp){
   const revision=ledger.revision;
   transferDialog(tr('Review restore point'),(modal,close)=>{
@@ -3685,8 +3775,19 @@ function enterManualRate() {
       feedback,submit));
   },{quick:true});
 }
+function updatePendingReferences(){
+  const pending=fxService?.status==='refreshing';
+  for(const slot of content.querySelectorAll('[data-fx-reference-slot]')){
+    if(slot.dataset.fxReferenceSlot==='known')continue;
+    const placeholder=slot.querySelector('.ng-skeleton');
+    if(placeholder)placeholder.hidden=!pending;
+    const fallback=slot.querySelector('button');
+    if(fallback)fallback.hidden=pending;
+  }
+}
 function reportRate(message) {
   fxStatus=message;
+  updatePendingReferences();
   for(const node of document.querySelectorAll('[data-fx-status]'))node.textContent=tr(fxStatus);
   for(const actions of document.querySelectorAll('.workie-home-reference-actions'))
     actions.hidden=!retryableReference(message)&&!actions.querySelector('[aria-busy=true]');
@@ -4202,7 +4303,7 @@ function reviewImportedExpenses() {
 function render({preserveUndo=false}={}) {
   if(!ledger) return;
   fxPresentationPending=false;
-  if(!preserveUndo)undoAction.replaceChildren();
+  refreshUndo();
   if(ledger.settings.theme)applyTheme(ledger.settings.theme);
   const lang=ledger.settings.language??'en';
   root.lang=lang;dialog.lang=lang;
@@ -4236,7 +4337,6 @@ function render({preserveUndo=false}={}) {
   document.body.toggleAttribute('data-stage-landing',showLanding);
   if(showLanding){landing();return;}
   document.querySelector('#ng-theme')?.setAttribute('aria-label',tr('Switch light and dark appearance'));
-  refreshNotificationControl();
   for(const item of document.querySelectorAll('[data-ng-view]')) item.setAttribute('aria-current',item.dataset.ngView===view?'page':'false');
   const navigation=document.querySelector('#ng-mobile-navigation');
   navigation?.style.setProperty('--v3-tab-index',tabs.indexOf(view));
@@ -4259,12 +4359,13 @@ function render({preserveUndo=false}={}) {
       await save(next,'Cancel trip',revision);
       showUndo(revision,'Trip cancelled.',record.id);
     },
-    tripAction:tripOpeningAction,
+    tripAction:tripOpeningAction,scenarioExcluded:scenarioTrips(),toggleScenarioTrip,
     openScopedAI:tripId=>openAIImport(view==='Trips'?'trips':'budget',{tripId}),
     beforeRecordChange:leaveInlineEditor,
     prerequisite:financialPrerequisites(view==='Budget'?planPosition(renderedModel).obligations:renderedModel.obligations),
     prerequisiteFor:financialPrerequisites,
     aiAction:()=>aiImportAction(view==='Trips'?'trips':'budget',{display:'AI Import'})});
+  updatePendingReferences();
   if(inlineWeekly&&!inlineWeekly.panel.isConnected&&inlineWeekly.panel.dataset.applying!=='true'){
     const host=content.querySelector(inlineWeekly.selector);
     if(host){inlineWeekly.host=host;inlineWeekly.children=[...host.childNodes];host.replaceChildren(inlineWeekly.panel);}
@@ -5335,13 +5436,14 @@ function importFxPlan(){
       if(!file)return;
       try{
         if(file.size>128*1024)throw Error('Choose a Workie FX starting plan under 128 KiB.');
+        preview.replaceChildren(workspaceSkeleton(h,'review',tr('Checking proposal…')));
         const operations=starterFxOperations(current,await file.text());
         const result=await prepareOperations(current,operations);
         if(ticket!==sequence||!modal.isConnected)return;
         prepared=result;revision=current.revision;confirm.disabled=false;
         preview.textContent=tr('New plan records')+' · '+operations.length;
       }catch(problem){
-        if(ticket===sequence)error.textContent=tr(problem.message);
+        if(ticket===sequence){preview.replaceChildren();error.textContent=tr(problem.message);}
       }
     };
     modal.append(h('p',{class:'ng-caption'},tr('Choose the starting plan JSON. Existing snapshots and projections are kept.')),
@@ -5362,7 +5464,7 @@ function preDeparture() {
       }
       headerActions().append(aiImportAction('fx',{display:'AI Import'}));
       content.append(fxManagement({ledger,openingRate:displayQuote(ledger,'EUR'),h,tr,moneyText,compactDate,
-        editAction,button,edit,remove,rateRecovery:()=>showSection('Settings','exchange-rates')}));
+        editAction,button,edit,remove,skeleton:()=>workspaceSkeleton(h,'rates',tr('Checking rates…')),rateRecovery:()=>showSection('Settings','exchange-rates')}));
     }
     else if(prepTool==='settlement')content.append(weeklySettlementPanel());
     else if(prepTool==='cash')content.append(financeDashboard());
@@ -5750,6 +5852,10 @@ function navigate(name,context=viewState.get(name)) {
   if(!leaveInlineEditor())return;
   if(!leaveInlineWeekly())return;
   if(!tabs.includes(name))return;
+  if(!ledger){
+    view=name;showOpeningWorkspace();
+    return;
+  }
   const previous=view;
   viewState.set(view,{query,filterEntity,filterCategory,trip:currentTrip,prepTool,settingsDetail,scroll:window.scrollY});
   settingsDetail=name==='Settings'?context?.settingsDetail??null:null;
@@ -5767,8 +5873,20 @@ function navigate(name,context=viewState.get(name)) {
   if(name!==previous&&!reduceMotion()) {
     content.querySelector('.v3-reveal')?.classList.remove('v3-reveal');
     const direction=tabs.indexOf(name)>tabs.indexOf(previous)?1:-1;
-    workspaceArrival(content,direction);
+    if(['Budget','Trips'].includes(previous)&&['Budget','Trips'].includes(name)){
+      stopMotion(pageHeading(),'navigate');
+      move(content,'navigate',[{opacity:.82},{opacity:1}]);
+    }else workspaceArrival(content,direction);
   }
+}
+function showOpeningWorkspace(){
+  const layout={Home:'home',Budget:'records',Trips:'records','Pre-departure':'prep',Settings:'settings'}[view]??'home';
+  content.replaceChildren(workspaceSkeleton(h,layout,tr('Opening your records')));
+  root.dataset.route=view;
+  root.dataset.folio=String(view in folioTitles);
+  root.querySelector('#ng-page-title').textContent=tr(folioTitles[view]??view);
+  for(const item of document.querySelectorAll('[data-ng-view]'))
+    item.setAttribute('aria-current',item.dataset.ngView===view?'page':'false');
 }
 async function start() {
   view=samplePreview?'Budget':'Home';
@@ -5784,9 +5902,8 @@ async function start() {
   });
   root=h('section',{id:'nextgen-workspace',class:'ng-workspace-shell','aria-label':'Workie'});
   status=h('p',{id:'ng-status',role:'status',class:'ng-status'});
-  undoAction=h('div',{class:'ng-undo-action'});
   content=h('div',{id:'ng-content',class:'ng-workspace-grid'});
-  content.append(loadingRows('Opening your records'));
+
   const destination=name=>{
     const item=button(name,()=>navigate(name));
     item.replaceChildren(h('i',{'data-lucide':routeIcons[name],'aria-hidden':'true'}),h('span',{class:'ng-nav-label'},name));
@@ -5797,7 +5914,7 @@ async function start() {
     const dark=!document.documentElement.classList.contains('dark');
     await changeTheme(dark?'dark':'light');
   }));
-  themeButton.id='ng-theme';themeButton.classList.add('ng-icon-button');
+  themeButton.id='ng-theme';themeButton.disabled=true;themeButton.classList.add('ng-icon-button');
   themeButton.setAttribute('aria-label','Switch light and dark appearance');
   themeButton.setAttribute('aria-pressed',String(document.documentElement.classList.contains('dark')));
   themeButton.append(h('i',{'data-lucide':'sun','aria-hidden':'true'}));
@@ -5805,14 +5922,25 @@ async function start() {
     if(!ledger)return;
     await setMoneyDisplay(displayMode(ledger)==='HKD'?'ORIGINAL':'HKD');
   }));
-  currencyButton.id='ng-currency';currencyButton.classList.add('ng-icon-button');
+  currencyButton.id='ng-currency';currencyButton.disabled=true;currencyButton.classList.add('ng-icon-button');
   currencyButton.setAttribute('aria-label','Switch display currency');
   currencyButton.append(h('i',{'data-lucide':'banknote','aria-hidden':'true'}));
-  const notificationButton=actionButton('Notifications','Bell',showNotifications,{only:true});
-  notificationButton.id='ng-notifications';
-  notificationButton.classList.add('ng-icon-button');
-  notificationButton.setAttribute('aria-haspopup','dialog');
-  notificationButton.append(h('span',{class:'ng-notification-count','aria-hidden':'true',hidden:true}));
+  undoControl=actionButton('Undo','Undo2',()=>void changeHistory('undo'),{only:true});
+  undoControl.id='ng-global-undo';
+  const historyLabel=tr('Undo history');
+  undoHistory=h('div',{class:'workie-action-popup ng-undo-history',popover:'manual','data-align':'end'});
+  undoFeedback=h('span',{class:'ng-screen-reader',role:'status'});
+  const undoTools=h('div',{class:'workie-split ng-undo-tools'},undoControl,
+    h('details',{'data-action-menu':true},h('summary',{class:'ng-icon-action','aria-label':historyLabel,title:historyLabel},
+      icon('ChevronDown')),undoHistory),undoFeedback);
+  refreshUndo();
+  document.addEventListener('keydown',event=>{
+    const key=event.key.toLowerCase();
+    if(!(event.metaKey||event.ctrlKey)||event.altKey||!['y','z'].includes(key)||
+      event.target.closest?.('input,textarea,select,[contenteditable=true]')||document.querySelector('dialog[open]'))return;
+    event.preventDefault();
+    void changeHistory(key==='y'||event.shiftKey?'redo':'undo');
+  });
   const tool=(label,icon,action)=>h('button',{type:'button',class:'ng-button v3-tool','data-ng-label':label,
     'aria-label':label,onclick:()=>{if(ledger)action();}},
     h('i',{'data-lucide':icon,'aria-hidden':'true'}),h('span',{class:'ng-nav-label'},label));
@@ -5821,9 +5949,8 @@ async function start() {
     h('a',{class:'folio-wordmark',href:'#',onclick:event=>{event.preventDefault();if(ledger)navigate('Home');}},'Workie',
       h('span',{'aria-hidden':'true'},'·')),h('span',{class:'ng-compact-title','aria-hidden':'true'})),
     h('div',{class:'ng-header-tools'},
-      notificationButton,currencyButton,themeButton)),
+      undoTools,currencyButton,themeButton)),
     workspaceHeader(),status,
-    undoAction,
     h('aside',{id:'ng-migration-choice',class:'ng-warning',hidden:true},
       h('p',{},tr('Workie found records from an earlier version. Review these records or choose a Gen 1 backup. Synced records from other devices do not load automatically.')),
       actionButton('Restore Gen 1 data','import',chooseLegacyBackup)),content);
@@ -5885,6 +6012,8 @@ async function start() {
     if(focused?.isConnected)focused.focus({preventScroll:true});
   });
   dialog.append(form);document.body.append(dialog);
+  document.body.classList.add('ng-active');
+  showOpeningWorkspace();
   if(samplePreview)sampleAssets={
     ...await import('./p4-fixture.mjs'),
     ...await import('./p4-itinerary-review.mjs'),
@@ -5905,6 +6034,7 @@ async function start() {
   });
   if(ledger)markActive();
   ledger??=emptyLedger();
+  themeButton.disabled=currencyButton.disabled=false;
   fxService=createFXService({getLedger:()=>ledger,onChange:ratePresentationChanged});
   fxService.attach();
   const startButton=button(tr('Review existing records'),()=>run(async()=>{

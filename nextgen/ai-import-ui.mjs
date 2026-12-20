@@ -1,3 +1,4 @@
+import {workspaceSkeleton} from './workspace-skeleton.mjs';
 import {recommendationField,recommendationEditor,readPaymentRecommendations} from './payment-recommendations.mjs';
 import {prepareAIWithRates,referenceFingerprint} from './ai-preparation.mjs';
 import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits,aiRecordModule,fxAccountIds} from './wtp.mjs';
@@ -8,7 +9,7 @@ import {valuationLedger} from './rates.mjs';
 import {sundayHistory} from './weekly-settlement.mjs';
 import {replaceMotion,stopMotion} from './interaction.mjs';
 import {conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
-import {selectionIndicator,dialogTransform} from './live-motion.mjs';
+import {dialogTransform} from './live-motion.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
 const movementTypes=new Set(['cash_event','savings_deposit','account_transfer','fx_exchange']);
@@ -72,7 +73,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const area=h('div',{class:'ng-ai-flow'});
   const footer=h('footer',{class:'ng-scoped-apply ng-ai-footer'});
   const steps=h('ol',{class:'ng-import-steps','aria-label':tr('Import stages')},
-    ...['Instructions','Paste response','Review'].map(label=>h('li',{},tr(label))));
+    ...['Prepare','Response','Review'].map(label=>h('li',{},h('i',{'aria-hidden':'true'}),tr(label))));
   let run=0,stage='',draft=readDraft(),plan,confirm,saving=false;
   let intent='both';
   let mode=contextPreference().mode==='new'?'new':'existing';
@@ -83,6 +84,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const caption=text=>h('p',{class:'ng-caption'},tr(text));
   const heading=(label,detail)=>h('div',{class:'ng-ai-heading'},h('h3',{tabindex:'-1'},tr(label)),caption(detail));
   const action=(name,call,kind)=>button(tr(name),call,kind);
+  function exportButtonStyle(control,glyph){const mark=icon(glyph);if(mark)control.prepend(mark);}
   const moduleLabel=key=>tr(importScopes[key]);
   const monthLabel=month=>dateLabel(month+'-01',{month:'long',year:'numeric'});
   const visibleName=row=>row?.data.description||tr(names[row?.entity]??'Record');
@@ -108,7 +110,6 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(from&&(previous==='choice'||value==='choice')){
       dialogTransform(host,from);
     }else if(previous!==value)replaceMotion(body);
-    if(index>=0&&index<3)selectionIndicator(steps,steps.querySelector('[aria-current=step]'),'workie-step-indicator');
   }
   function choices() {
     const box=h('section',{class:'ng-ai-choices','aria-label':tr('AI import actions')},
@@ -169,12 +170,10 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   function prepare() {
     const list=h('div',{class:'ng-ai-records',id:'ng-ai-record-list',role:'region','aria-labelledby':'ng-ai-records-heading',tabindex:'0'});
     const status=h('p',{class:'ng-ai-copy-status',role:'status'});
-    const totals=h('p',{class:'ng-ai-selection-total',role:'status'});
     const shownCount=h('small',{class:'ng-ai-visible-count'});
     const characters=h('small',{class:'ng-ai-char-count'});
     const included=h('strong',{class:'ng-ai-preview-total'});
     const summaryModules=h('p',{class:'ng-caption'});
-    const instructionsSummary=h('p',{class:'ng-caption'});
     const emptyModules=h('p',{class:'ng-caption'});
     const coverage=h('ul',{class:'ng-ai-coverage'});
     const includedList=h('ul',{class:'ng-ai-selected'});
@@ -190,17 +189,15 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     },'tertiary');
     const copy=action('Copy Instructions',event=>void copyInstructions(prompt(),event.currentTarget,()=>{
       paste();
-      feedback.textContent=tr('Instructions copied. Continue in your AI chat, then paste the JSON here.');
+      feedback.textContent=tr('Instructions copied. Use them in your AI chat, then paste its reply here.');
     },()=>{
       exportPreview.open=true;exact.open=true;instructions.value=prompt().text;instructions.focus();instructions.select();
       status.textContent=tr('Clipboard access failed. Download the complete TXT file or copy the selected text.');
     }).finally(()=>{if(copy.isConnected)renderSummary();}),'primary');
-    const options=h('details',{class:'ng-ai-export-options','data-action-menu':true},
-      h('summary',{class:'ng-icon-action','aria-label':tr('Instruction export options'),title:tr('Instruction export options')},icon('ChevronDown')),
-      h('div',{class:'workie-action-popup',popover:'manual'},download));
-    const split=h('div',{class:'workie-split'},copy,options);
-    const direct=action('Paste response',()=>paste(),'secondary');
-    const footerLeft=h('div',{class:'ng-ai-footer-note'},totals,status);
+    exportButtonStyle(copy,'ClipboardList');
+    const split=h('div',{class:'ng-ai-copy-action'},copy);
+    const direct=action('Paste response',()=>paste(),'tertiary');
+    const footerLeft=h('div',{class:'ng-ai-footer-note'},status);
     const requested=h('select',{'aria-label':tr('Allowed changes'),onchange:event=>{
       intent=event.target.value;changed();
     }},...Object.entries({add:'Add records',update:'Update records',both:'Add or update'}).map(([key,name])=>h('option',{value:key},tr(name))));
@@ -238,19 +235,22 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       selection.clear();changed();renderList();
     },'tertiary');
     const exportPreview=h('details',{class:'ng-ai-preview-disclosure',open:previewOpen},
-      h('summary',{class:'ng-ai-export-heading'},tr('Advanced'),characters),
-      includedDetails,h('details',{},h('summary',{},tr('Inventory coverage')),coverage),settings,exact);
+      h('summary',{class:'ng-ai-export-heading'},tr('Advanced')),
+      characters,includedDetails,h('details',{},h('summary',{},tr('Inventory coverage')),coverage),settings,exact,download);
     exportPreview.addEventListener('toggle',()=>{if(exportPreview.isConnected)previewOpen=exportPreview.open;});
     const body=h('section',{class:'ng-ai-selection-workspace'},
-      h('div',{class:'ng-ai-context-controls'},
-        h('label',{class:'ng-ai-intent'},h('span',{},tr('Chat')),conversation),
-        h('label',{class:'ng-ai-intent'},h('span',{},tr('Allowed changes')),requested)),
-      h('div',{class:'ng-ai-scope-line'},planning,caption('Only selected modules are shared.')),
+      h('div',{class:'ng-ai-section-head'},h('h3',{tabindex:'-1'},tr('Prepare for AI'))),
+      h('div',{class:'ng-ai-scope-line'},planning),
       h('div',{class:'ng-ai-prepare-grid'},
         h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},
-          h('h3',{id:'ng-ai-export-heading'},tr('Export summary')),summaryModules,instructionsSummary,included,emptyModules,exportPreview),
+          h('div',{class:'ng-ai-sharing-title'},icon('ClipboardList'),h('h4',{id:'ng-ai-export-heading'},tr('Sharing with AI'))),
+          included,summaryModules,emptyModules,
+          h('div',{class:'ng-ai-context-controls'},
+            h('label',{class:'ng-ai-intent'},h('span',{},tr('Chat')),conversation),
+            h('label',{class:'ng-ai-intent'},h('span',{},tr('Allowed changes')),requested)),
+          exportPreview),
         h('section',{class:'ng-ai-selection-column','aria-labelledby':'ng-ai-records-heading'},
-          h('header',{class:'ng-ai-record-heading'},h('h3',{id:'ng-ai-records-heading',tabindex:'-1'},tr('Select records')),shownCount),
+          h('header',{class:'ng-ai-record-heading'},h('h4',{id:'ng-ai-records-heading'},tr('Select records')),shownCount),
           h('div',{class:'ng-ai-selection-actions'},
             h('label',{class:'ng-check'},only,h('span',{},tr('Selected only'))),bulk,clear),list)));
     includedDetails.addEventListener('toggle',()=>{if(includedDetails.open)renderSummary();});
@@ -279,7 +279,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         const date=data.date??data.due_date??data.start_date??data.as_of;
         const value=data.amount!=null&&data.currency?amount(cents(data.amount),data.currency):row.entity==='fx_projection'?monthLabel(data.period):date?dateLabel(date):null;
         return h('label',{class:'ng-ai-record'},field,h('span',{class:'ng-ai-record-copy'},
-          h('strong',{},visibleName(row)),h('small',{},[tr(names[row.entity]),data.category&&textValue(row.entity,data,'category'),
+          h('strong',{},visibleName(row)),h('small',{},[!(scopes.size===1&&scopes.has('budget'))&&tr(names[row.entity]),data.category&&textValue(row.entity,data,'category'),
             data.status&&textValue(row.entity,data,'status')].filter(Boolean).join(' · '))),
           value?h('span',{class:'ng-ai-record-value'},value):null);
       }))));
@@ -296,11 +296,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       const valid=scopes.size>0&&(intent!=='update'||conversationEntities(scopes,intent,context.selected).length>0);
       const current=valid?prompt(context):null;
       const checked=rows().filter(row=>selection.has(row.id)).length,shown=filtered();
-      totals.textContent=labelCount('{count} selected',checked);
       shownCount.textContent=labelCount('{count} shown',shown.length);
       summaryModules.textContent=[...scopes].map(key=>tr(planningModules[key])).join(' · ');
-      instructionsSummary.textContent=scopes.size?tr('Instructions')+' · '+conversation.selectedOptions[0].textContent+
-        ' · '+requested.selectedOptions[0].textContent:'';
       included.textContent=valid?labelCount(total===1?'{count} record included':'{count} records included',total):
         tr(scopes.size?'Select a record in the planning scope to update.':'Choose a planning scope.');
       const empty=context.coverage.filter(item=>item.eligible===0);
@@ -330,89 +327,114 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     renderList();
   }
 
+  let pasteEditor,diagnosticCard,pasteTitle,pasteDescription,reviewPending;
   function paste(error=null) {
-    source=h('textarea',{id:'ng-transfer-input',rows:14,spellcheck:false,'aria-label':tr('AI response JSON'),
+    source=h('textarea',{id:'ng-transfer-input',rows:8,spellcheck:false,'aria-label':tr('AI response JSON'),
       'aria-describedby':'ng-transfer-diagnostic'});
     source.value=draft;
-    diagnostic=h('div',{id:'ng-transfer-diagnostic',class:'ng-transfer-diagnostic',role:'alert'});
+    diagnostic=h('div',{id:'ng-transfer-diagnostic'});
     remedies=h('div',{class:'ng-actions'});
-    feedback=h('p',{class:'ng-caption',role:'status'});
-    check=action('Review changes',()=>void validate(), 'primary');
-    check.disabled=!draft.trim();
-    source.addEventListener('input',()=>{
-      draft=source.value;writeDraft(draft);check.disabled=!draft.trim()||source.readOnly;
-      diagnostic.textContent='';remedies.replaceChildren();source.removeAttribute('aria-invalid');
-    });
+    diagnosticCard=h('section',{class:'ng-ai-issue',role:'alert',hidden:true},diagnostic,remedies);
+    feedback=h('p',{class:'ng-ai-response-note',role:'status'});
+    pasteEditor=h('details',{class:'ng-ai-manual'},h('summary',{},tr('Enter response manually')),source);
+    const title=h('h3',{tabindex:'-1'},tr('Paste response'));
+    pasteTitle=title;
+    reviewPending=h('div',{class:'ng-ai-review-pending',hidden:true},workspaceSkeleton(h,'review',tr('Checking proposal…')));
+    const intro=h('p',{class:'ng-ai-response-description'},tr('Bring your AI reply into Workie to check it before saving.'));
+    pasteDescription=intro;
+    check=action('Review changes',()=>void validate(),'primary');
     const pasteButton=action('Paste from clipboard',async()=>{
-      const field=source;
+      const field=source,editor=pasteEditor;
       try{
         const value=await navigator.clipboard.readText();
         if(!field.isConnected||field!==source||source.readOnly||stage!=='paste')return;
-        if(!value){feedback.textContent=tr('The clipboard has no text.');return;}
-        source.value=value;source.dispatchEvent(new Event('input'));source.focus();
-      }catch{if(field.isConnected){feedback.textContent=tr('Clipboard access failed. Paste directly into the field.');source.focus();}}
+        if(!value.trim()){feedback.textContent=tr('The clipboard has no text.');return;}
+        editor.open=false;
+        source.value=value;source.dispatchEvent(new Event('input'));check.focus({preventScroll:true});
+      }catch{if(field.isConnected){
+        feedback.textContent=tr('Clipboard access failed. Paste directly into the field.');
+        editor.open=true;field.focus();
+      }}
+    },'primary');
+    const canPaste=typeof navigator.clipboard?.readText==='function';
+    const manualButton=action('Enter response manually',()=>{pasteEditor.open=true;source.focus();},'primary');
+    const replace=action('Replace from clipboard',()=>pasteButton.click(),'tertiary');
+    function showResponse(){
+      const received=Boolean(draft.trim());
+      body.toggleAttribute('data-response-received',received);
+      title.textContent=tr(received?'Response ready':'Paste response');
+      intro.textContent=tr(received?'Review the proposed changes before adding them to Workie.':'Bring your AI reply into Workie to check it before saving.');
+      pasteButton.hidden=received||!canPaste;
+      manualButton.hidden=received||canPaste;
+      replace.hidden=!received||!canPaste;
+      check.hidden=!received;
+      check.disabled=!received||source.readOnly;
+    }
+    source.addEventListener('input',()=>{
+      draft=source.value;writeDraft(draft);
+      diagnosticCard.hidden=true;diagnostic.textContent='';remedies.replaceChildren();source.removeAttribute('aria-invalid');
+      feedback.textContent=draft.trim()?tr('Response received.'):'';showResponse();
     });
-    const body=h('section',{},heading('Paste response','Paste the JSON from your chat.'),
-      h('div',{class:'ng-ai-paste-bar'},h('label',{for:'ng-transfer-input'},tr('AI response JSON')),
-        typeof navigator.clipboard?.readText==='function'?pasteButton:null),
-      source,caption(tr('Up to {count} proposals and {size} KiB per batch.')
-        .replace('{count}',aiImportLimits.operations).replace('{size}',aiImportLimits.bytes/1024)),
-      diagnostic,remedies,feedback,
-      itineraryReviewSample?action('Review itinerary sample',()=>itineraryReviewSample({h,button,amount,setStage,back:()=>paste(),close})):null,
-      h('details',{class:'ng-ai-example-disclosure'},h('summary',{},tr('Valid JSON example')),
-        h('pre',{class:'ng-ai-example'},transferExample([...scopes]))));
     const recopy=action('Copy Instructions again',event=>{
       const snapshot=generated;
       if(snapshot)void copyInstructions(snapshot,event.currentTarget,
         ()=>{feedback.textContent=tr('Instructions copied.');},
         ()=>{feedback.textContent=tr('Clipboard access failed. Download the complete TXT file or copy the selected text.');});
     },'secondary');
-    recopy.disabled=!generated;
-    const txt=generated?action('Download TXT',()=>downloadInstructions(generated),'tertiary'):null;
-    setStage('paste',body,footerGroups([action('Return to export settings',prepare)], [txt,recopy,check]));
-    if(error)showError(error);else source.focus({preventScroll:true});
+    const advanced=h('details',{class:'ng-ai-paste-advanced'},h('summary',{},tr('Advanced')),
+      caption(tr('Up to {count} proposals and {size} KiB per batch.').replace('{count}',aiImportLimits.operations).replace('{size}',aiImportLimits.bytes/1024)),
+      h('details',{class:'ng-ai-example-disclosure'},h('summary',{},tr('Valid JSON example')),
+        h('pre',{class:'ng-ai-example'},transferExample([...scopes]))),
+      generated?h('div',{class:'ng-actions'},recopy,action('Download TXT',()=>downloadInstructions(generated),'tertiary')):null,
+      itineraryReviewSample?action('Review itinerary sample',()=>itineraryReviewSample({h,button,amount,setStage,back:()=>paste(),close})):null);
+    exportButtonStyle(pasteButton,'ClipboardPaste');
+    const body=h('section',{class:'ng-ai-response'},
+      h('div',{class:'ng-ai-response-kicker'},icon('ClipboardPaste')),title,intro,
+      h('div',{class:'ng-ai-response-actions'},replace),
+      feedback,reviewPending,diagnosticCard,pasteEditor,advanced);
+    showResponse();
+    setStage('paste',body,footerGroups([action('Return to export settings',prepare,'tertiary')],[pasteButton,manualButton,check]));
+    if(error)showError(error);
   }
 
   function showError(error) {
     source.setAttribute('aria-invalid','true');
+    diagnosticCard.hidden=false;
+    pasteTitle.textContent=tr('Response needs attention');
+    pasteDescription.textContent=tr('Your records are unchanged.');
     const {errors,repair}=describeAIImportFailure(error,draft);
-    const messages=errors.map(message=>h('p',{},message));
-    if(host.lang==='zh-Hant'){
-      const reason=tr(error.expected);
-      const fields=[...new Set(errors.flatMap(message=>message.match(/\$\.[\w.[\]]+/g)??[]))];
-      diagnostic.replaceChildren(caption(reason&&reason!==error.expected?reason:'Review the marked fields, then check the proposal again.'),
-        ...(fields.length?[h('p',{},fields.join(' · '))]:[]),
-        h('details',{},h('summary',{},tr('Validation details')),h('div',{lang:'en'},...messages)));
-    }else diagnostic.replaceChildren(...messages);
-    remedies.replaceChildren();
+    const reason=tr(error.expected);
+    diagnostic.replaceChildren(
+      caption(error instanceof TransferSyntaxError?'The reply could not be read. Try copying the complete reply again.':
+        reason&&reason!==error.expected?reason:'Some changes need attention. Your records are unchanged.'),
+      h('details',{},h('summary',{},tr('Validation details')),h('div',{lang:'en'},...errors.map(message=>h('p',{},message)))));
     const repairText=h('textarea',{readonly:true,rows:7,'aria-label':tr('Repair instructions'),hidden:true});
     const copyRepair=action('Copy repair instructions',async()=>{
-      try {
+      try{
         await navigator.clipboard.writeText(repair);
         feedback.textContent=tr('Repair instructions copied.');
       }catch{
         repairText.hidden=false;repairText.value=repair;repairText.focus();repairText.select();
-        feedback.textContent=tr('Clipboard access failed. Copy the selected repair instructions manually.');
       }
     });
-    remedies.append(copyRepair);
+    remedies.replaceChildren(copyRepair);
     if(error instanceof TransferSyntaxError&&error.suggestion)remedies.append(action('Remove the stray backslash',()=>{
-      source.value=error.suggestion;source.dispatchEvent(new Event('input'));source.focus();
+      source.value=error.suggestion;source.dispatchEvent(new Event('input'));check.focus();
     }));
     else if(error instanceof TransferSyntaxError&&error.index!==null&&!error.extra)
       remedies.append(action('Go to the error',()=>{
-        source.focus();source.setSelectionRange(error.index,Math.min(source.value.length,error.index+1));
+        pasteEditor.open=true;source.focus();source.setSelectionRange(error.index,Math.min(source.value.length,error.index+1));
       }));
     remedies.append(repairText);
-    feedback.textContent=tr('Batch blocked. No records were changed.');
+    feedback.textContent='';
   }
 
   async function validate() {
     const ticket=++run,current=getLedger(),text=draft;
     check.disabled=true;check.setAttribute('aria-busy','true');source.readOnly=true;feedback.textContent=tr('Checking proposal…');
-    diagnostic.textContent='';remedies.replaceChildren();
+    diagnosticCard.hidden=true;diagnostic.textContent='';remedies.replaceChildren();
+    reviewPending.hidden=false;
     try{
-      await new Promise(resolve=>setTimeout(resolve,0));
       if(ticket!==run||host.dataset.closing)return;
       const prepared=await prepareAIWithRates(current,text,{service:rateService,modules:scopes,...(generated?{intent,selection}:{})});
       if(ticket!==run||text!==draft||host.dataset.closing)return;
@@ -422,7 +444,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     }catch(error){
       if(ticket===run&&!host.dataset.closing){plan=null;showError(error);}
     }
-    finally{if(ticket===run){source.readOnly=false;check.removeAttribute('aria-busy');check.disabled=!draft.trim();}}
+    finally{if(ticket===run){reviewPending.hidden=true;source.readOnly=false;check.removeAttribute('aria-busy');check.disabled=!draft.trim();}}
   }
 
   function overviewCounts(all) {
@@ -437,14 +459,15 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const obligations=new Map(projected(after).obligations.map(row=>[row.id,row]));
     const totals=counts(changes);
     const detail=document.createElement('section');
-    const headingNode=heading('Review proposed changes','Confirm the whole batch only after checking what will be added and updated.');
+    const headingNode=heading('Review proposed changes','Check the changes before saving them together.');
+    detail.className='ng-ai-review';
     const warnings=prepared.warnings.filter(message=>message.startsWith('Possible duplicate'));
     detail.append(headingNode,h('dl',{class:'ng-ai-counts'},
       ... [['New records',totals.added],['Updates to existing records',totals.updated],['Possible duplicates',warnings.length]]
         .filter(([,value])=>value>0).map(([label,value])=>
         h('div',{},h('dt',{},tr(label)),h('dd',{},value)))));
-    if(prepared.references?.length)detail.append(h('section',{class:'ng-ai-rates','aria-label':tr('Conversion references')},
-      h('h4',{},tr('Conversion references')),
+    if(prepared.references?.length)detail.append(h('details',{class:'ng-ai-rates','aria-label':tr('Conversion references')},
+      h('summary',{},tr('Conversion references')),
       ...prepared.references.map(item=>h('p',{class:'ng-caption'},item.currency+'/HKD · '+item.date+' · '+
         (item.rate?item.rate.rate+' · '+item.rate.date+' · '+item.rate.source+' · '+tr(item.planning?'Planning estimate':'Historical reference'):
           tr('Reference unavailable · original currency retained'))))));
@@ -497,12 +520,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
           ...financial.map(({label,before,after,group})=>comparison(group?group+' · '+tr(label):tr(label),readMoney(before),readMoney(after),
             difference(comparable(before),comparable(after),'HKD')))):
           caption('No calculated budget or cash totals change. Review the original amounts in each record.'));
-    if(moneyChanges)detail.append(action('View financial impact',()=>{
-      impact.scrollIntoView({block:'nearest'});impact.focus({preventScroll:true});
-    }));
     if(pageCount>1)detail.append(controls);
     detail.append(operations);
-    if(!fxOnly)detail.append(impact);
+    if(moneyChanges)detail.append(h('details',{class:'ng-ai-impact-disclosure'},h('summary',{},tr('Financial impact')),impact));
     if(!changes.length){setStage('review',detail,footerGroups([action('Back to paste',()=>{plan=null;paste();})],[action('Done',()=>void close(),'primary')]));return;}
     confirm=action(tr('Confirm')+' '+changes.length+' '+tr(changes.length===1?'change':'changes'),()=>void apply(),'primary');
     setStage('review',detail,footerGroups([action('Back to paste',()=>{plan=null;paste();})],[confirm]));
@@ -515,6 +535,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   function comparison(label,before,after,delta) {
     return h('div',{class:'ng-ai-compare'},h('strong',{},label),
       h('div',{},h('span',{},tr('Before')),h('p',{class:'ng-ai-compare-value'},before)),
+      h('span',{class:'ng-ai-change-arrow','aria-hidden':'true'},'→'),
       h('div',{},h('span',{},tr('After')),h('p',{class:'ng-ai-compare-value'},after)),
       delta?h('div',{class:'ng-ai-delta'},h('span',{},tr('Change')),h('p',{},delta)):null);
   }
@@ -525,7 +546,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(update&&data.amount!=null&&change.before.amount!=null&&all.includes('currency')&&!all.includes('amount'))all.unshift('amount');
     const relationships=aiImportRegistry[change.entity].references.filter(key=>data[key])
       .map(key=>tr(fieldLabel(key,change.entity))+' · '+textValue(change.entity,data,key,records));
-    const fields=update?all:all.filter(key=>['display_order','payment_method',recommendationField,'remaining_eur','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
+    const fields=update?all:all.filter(key=>data[key]!=null&&data[key]!==''&&['display_order','payment_method',recommendationField,'remaining_eur','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
     const remaining=Object.keys(data).filter(key=>own(aiImportRegistry[change.entity].fields,key)&&
       !fields.includes(key)&&key!=='entry_created_at'&&key!=='description');
     const before=getLedger();
@@ -560,7 +581,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         h('summary',{},tr('Refundable details')),
         h('dl',{},...refundableMetrics.map(([label,key])=>h('div',{},h('dt',{},tr(label)),
           h('dd',{},obligation.refundable[key]===null?'—':amount(obligation.refundable[key],obligation.currency,{native:true})))))):null,
-      obligation?h('p',{class:'ng-caption'},tr('Still to pay')+' · '+
+      obligation&&(update||obligation.remaining!==obligation.required)?h('p',{class:'ng-caption'},tr('Still to pay')+' · '+
         (obligation.remaining===null?tr('Payment needs review'):amount(obligation.remaining,obligation.currency,{native:true}))):null,
       balanceEffect?h('p',{class:'ng-ai-links','data-weekly-balance-effect':balanceEffect},tr('Weekly balance effect')+' · '+
         tr(balanceEffect==='TRACKED'?(data.kind==='REFUND'?'Adds to balance':'Deducts from balance'):'Budget only')+
@@ -648,7 +669,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     draft='';writeDraft('');plan=null;
     const totals=counts(prepared.diff);
     const accounts=fxAccountIds(prepared.next.records);
-    const receipt=h('section',{class:'ng-ai-receipt'},heading('Import complete','Saved on this device. Check Sync and handoff for cloud status.'),
+    const receipt=h('section',{class:'ng-ai-receipt'},h('div',{class:'ng-ai-response-kicker'},icon('Check')),heading('Import complete','Your changes are saved on this device.'),
       overviewCounts(totals),h('h4',{},tr('View imported records')),
       h('ul',{class:'ng-ai-affected'},...prepared.diff.map(change=>h('li',{},action(change.after.description,
         async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(aiRecordModule({entity:change.entity,data:change.after},accounts)))))));
