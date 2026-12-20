@@ -1,7 +1,7 @@
 /* Canonical presentation tokens. Layout and accounting remain in their existing modules. */
 :root {
  --product-paper:#F1EFEB;--product-surface:#FFFEFC;--product-elevated:#F7F5F2;--product-selected:#F2E5E1;
- --product-ink:#242323;--product-secondary:#55504E;--product-accent:#925E5B;
+ --product-ink:#242323;--product-financial-positive:#246658;--product-secondary:#55504E;--product-accent:#925E5B;
  --product-muted:var(--product-secondary);--product-action:color-mix(in srgb,var(--product-accent) 90%,var(--product-ink));
  --product-on-action:#FFFEFC;--product-line:#D0C9C5;--product-control-edge:#89817D;
  --product-well:var(--product-elevated);--product-glow:#EAE6E1;
@@ -11,7 +11,7 @@
 }
 :root.dark {
  --product-paper:#1B1B1B;--product-surface:#282828;--product-elevated:#303030;--product-selected:#403536;
- --product-heading:#F0EEEC;--product-ink:#D6D2D0;--product-secondary:#AAA5A3;--product-accent:#D8AAA5;
+ --product-heading:#F0EEEC;--product-ink:#D6D2D0;--product-financial-positive:#A3D7C7;--product-secondary:#AAA5A3;--product-accent:#D8AAA5;
  --product-muted:var(--product-secondary);--product-action:var(--product-accent);
  --product-on-action:#1B1B1B;--product-line:#484545;--product-control-edge:#8F8984;
  --product-well:var(--product-elevated);--product-glow:#393939;
@@ -21,11 +21,12 @@
 :root.dark :is(#nextgen-workspace,#ng-editor,.ng-workie-surface,.ng-search-dialog) :is(h1,h2,h3,h4) {
  color:var(--product-heading);
 }
-:root.dark .ng-terminal-metric:not(:has([data-negative=true])) dd,
+:root.dark .ng-terminal-metric dd:not([data-negative=true]),
 :root.dark .v3-instrument-target strong,
 :root.dark .p4-board dd {
  color:var(--product-heading);
 }
+:root .ng-terminal-metric[data-finance-metric=projected] dd[data-positive=true] {color:var(--product-financial-positive);}
 body.ng-active,body.ng-active:has(#nextgen-workspace[data-route]) {background:var(--product-paper);color:var(--product-ink);}
 body.ng-active {--ui-font:'Workie Inter',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang HK','Microsoft JhengHei UI',sans-serif;}
 #nextgen-workspace,#ng-editor,.ng-workie-surface,.ng-search-dialog,.workie-inline-editor {
@@ -155,7 +156,7 @@ html.work-theme-transition::view-transition-new(root) {animation:workie-theme-in
 .ng-version-progress-row {display:grid;grid-template-columns:auto 1fr;gap:.7rem;align-items:center;font-variant-numeric:tabular-nums}
 .ng-version-progress {inline-size:100%;block-size:.35rem;accent-color:var(--p4-accent,var(--ng-accent));transform-origin:left}
 .ng-version-question {margin:0;font-size:clamp(1.15rem,4vw,1.55rem);font-weight:630;letter-spacing:-.025em}
-.ng-version-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem;align-items:start;isolation:isolate}
+.ng-version-cards {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.65rem;isolation:isolate}
 .ng-version-card {display:grid;align-content:start;gap:.58rem;min-width:0;padding:clamp(.7rem,2.5vw,1.25rem);
   color:var(--ng-ink);background:var(--ng-panel,var(--product-surface));border:1px solid var(--product-line);
   border-radius:var(--version-radius);box-shadow:0 6px 16px #05091a20;overflow-wrap:anywhere}
@@ -198,10 +199,13 @@ html.work-theme-transition::view-transition-new(root) {animation:workie-theme-in
 .p4-dossier-title {min-width:0;}
 .p4-dossier-head .p4-detail-actions{align-self:start;gap:.3rem;}
 #nextgen-workspace .p4-geography {margin-inline:clamp(.65rem,2vw,1.2rem);}
-.p4-map[data-map-empty] {height:auto;min-height:8rem;background:var(--product-elevated);border-color:var(--product-line);}
+.p4-map[data-map-empty] {background:var(--product-elevated);border-color:var(--product-line);}
+.p4-map[data-map-empty]:not([data-map-loading]) {height:auto;min-height:8rem;}
 .p4-map[data-map-empty] .p4-map-label {display:none;}
 .p4-map-pending {position:static;display:flex;justify-content:center;align-items:center;min-height:8rem;gap:.65rem;flex-wrap:wrap;padding:.6rem;color:var(--product-muted);}
-.p4-map[data-map-loading] .p4-map-pending > svg {animation:workie-skeleton 1.1s ease-in-out infinite alternate;}
+.p4-map[data-map-loading] .p4-map-pending {height:100%;}
+.p4-map-pending .ng-skeleton {inline-size:min(80%,28rem);}
+.p4-map-pending .ng-skeleton-line:nth-child(even) {justify-self:end;}
 .p4-map-caption {gap:.3rem .55rem}
 .p4-location-resolution {display:flex;flex-wrap:wrap;align-items:start;gap:.25rem .75rem;}
 .p4-location-resolution :is(.p4-unresolved-locations,.p4-resolved-locations) {min-width:0;}
@@ -224,7 +228,6 @@ html.work-theme-transition::view-transition-new(root) {animation:workie-theme-in
 .p4-local-times dd {display:flex;gap:.3rem;align-items:center;flex-wrap:wrap;min-block-size:1rem;}
 .p4-itinerary-header {gap:.4rem;}
 #nextgen-workspace .p4-itinerary-header h3 {white-space:nowrap;flex:1 0 auto;}
-@media(prefers-reduced-motion:reduce){.p4-map[data-map-loading] .p4-map-pending >svg{animation:none;}}
 
 .p4-map-sources{display:inline-flex;gap:.32rem;flex-wrap:wrap;}
 .p4-location-resolution details>summary{list-style:none;}

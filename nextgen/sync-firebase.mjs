@@ -32,7 +32,7 @@ export async function loadFirebase() {
         if(!snapshot.exists())return null;
         const {payload,updatedAt,...head}=snapshot.data();
         if(!(payload instanceof firestore.Bytes)||!updatedAt)throw Error('Cloud snapshot has invalid metadata.');
-        return {...head,payload:new TextDecoder('utf-8',{fatal:true}).decode(payload.toUint8Array())};
+        return {...head,modifiedAt:updatedAt.toDate().toISOString(),payload:new TextDecoder('utf-8',{fatal:true}).decode(payload.toUint8Array())};
       };
       return {
         owner:config.projectId+'/'+uid,

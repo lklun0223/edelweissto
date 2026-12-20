@@ -132,7 +132,7 @@ export const schema = {
   account_transfer:{description:text,amount,currency,date,
     from_account_id:{type:'string',maxLength:180},to_account_id:{type:'string',maxLength:180},note},
   fx_plan:{description:text,start_date:date,cash_account_id:reference,bank_account_id:reference,from_account_id:reference,
-    cash_target:optionalAmount,bank_target:optionalAmount,reserved_hkd:optionalAmount,
+    allocations:{type:'fx-allocations',optional:true},cash_target:optionalAmount,bank_target:optionalAmount,reserved_hkd:optionalAmount,
     cash_opening:optionalAmount,bank_opening:optionalAmount,remaining_eur:optionalAmount},
   fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,cash_eur:optionalAmount,
     bank_eur:optionalAmount,reserve_hkd:optionalAmount,reference_cost_hkd:optionalAmount,note},
@@ -157,7 +157,7 @@ export const importModules=Object.freeze({
   schedule:['student','lesson','lesson_series'],preparation:['task','course','housing_option','document'],
 });
 const relationships=new Set(['trip_id','student_id','budget_item_id','rule_id','account_id','from_account_id','to_account_id',
-  'cash_account_id','bank_account_id','fee_expense_id','balance_id','series_id','owner_id','source_id','related_id','work_income_id','included_in_general_id','included_work_ids']);
+  'cash_account_id','bank_account_id','allocations','fee_expense_id','balance_id','series_id','owner_id','source_id','related_id','work_income_id','included_in_general_id','included_work_ids']);
 export const importRegistry=Object.freeze(Object.fromEntries(Object.entries(importModules).flatMap(([module,entities])=>
   entities.map(entity=>[entity,Object.freeze({module,fields:schema[entity],
     references:Object.keys(schema[entity]).filter(field=>relationships.has(field))})]))));
@@ -166,17 +166,20 @@ const fxEntities=['fx_plan','fx_projection','fx_exchange'];
 export const aiImportModules=Object.freeze({
   budget:importModules.budget,trips:importModules.trips,
   finance:importModules.finance.filter(entity=>!fxEntities.includes(entity)),
-  fx:[...fxEntities,'balance'],
+  fx:[...fxEntities,'balance','account'],
 });
 export function fxAccountIds(records){
-  return new Set(records.flatMap(({entity,data})=>entity==='fx_plan'?[data.cash_account_id,data.bank_account_id,data.from_account_id]:
-    entity==='fx_exchange'?[data.from_account_id,data.to_account_id]:[]).filter(Boolean));
+  return new Set(records.flatMap(({id,entity,data})=>entity==='fx_plan'?
+    [data.cash_account_id,data.bank_account_id,data.from_account_id,...(data.allocations??[]).map(item=>item.account_id)]:
+    entity==='fx_exchange'?[data.from_account_id,data.to_account_id]:
+    entity==='account'&&data.currency==='EUR'?[id]:[]).filter(Boolean));
 }
 export function aiRecordModule(row,fxAccounts){
-  if(fxEntities.includes(row.entity)||row.entity==='balance'&&row.data.scope==='ACCOUNT'&&fxAccounts.has(row.data.account_id))return 'fx';
+  if(fxEntities.includes(row.entity)||row.entity==='balance'&&row.data.scope==='ACCOUNT'&&fxAccounts.has(row.data.account_id)||
+    row.entity==='account'&&(row.data.currency==='EUR'||row.data.currency==='HKD'&&fxAccounts.has(row.id)))return 'fx';
   return aiImportRegistry[row.entity]?.module;
 }
-export const aiFxRules='Use ADD for the first fx_plan and new months only. For an existing plan or month, request its selected ID and revision and use UPDATE. FX targets use fx_plan. Set cash_target and bank_target for EUR Cash and Citi EUR, cash_opening and bank_opening for known opening balances, reserved_hkd for HKD Reserved Funds and remaining_eur for a manually supplied remaining amount in EUR (only when linked exchange history cannot calculate it). Account links are optional. Never invent accounts, balances or zeroes. Monthly fields are planned_eur, cash_eur, bank_eur and reserve_hkd. A monthly forecast is fx_projection with period YYYY-MM; match the saved record ID and revision if that forecast month exists. Patch only the requested fields; do not recalculate other months. reference_cost_hkd is historical reference only. An actual dated snapshot uses balance with scope ACCOUNT and the exact linked FX account_id; keep its original currency and as_of date. An actual transaction uses fx_exchange only after confirmation. The source is HKD, destination EUR, hkd_paid is total including any fee_hkd, and eur_received is the amount delivered. Keep the provider and existing fee_expense_id only when documented. Do not reconstruct transactions from snapshots or create expenses from FX records.';
+export const aiFxRules='Use ADD for new records and UPDATE by exact ID and revision for existing records. For an existing plan or month, request its selected ID and revision and use UPDATE. FX targets use fx_plan. Set cash_target and bank_target for EUR Cash and Citi EUR, cash_opening and bank_opening for known opening balances, reserved_hkd for HKD Reserved Funds and remaining_eur for a manually supplied remaining amount in EUR (only when linked exchange history cannot calculate it). For flexible plans use allocations, an array of {account_id,target_eur,opening_eur}, one per EUR account. Only enter known targets and opening balances. Omit unknown amounts. This list supersedes the two legacy cash and bank slots when nonempty. Use [] to return to the saved legacy slots and omit allocations on UPDATE to preserve them. Use documented accounts. If the user asks to add a real account and supplies its name, kind and currency, use an account ADD with a local_ref and reference it in the same batch. Never invent accounts, balances or zeroes. Monthly fields are planned_eur, cash_eur, bank_eur and reserve_hkd. A monthly forecast is fx_projection with period YYYY-MM; match the saved record ID and revision if that forecast month exists. Patch only the requested fields; do not recalculate other months. reference_cost_hkd is historical reference only. An actual dated snapshot uses balance with scope ACCOUNT and the exact linked FX account_id; keep its original currency and as_of date. An actual transaction uses fx_exchange only after confirmation. The source is HKD, destination EUR, hkd_paid is total including any fee_hkd, and eur_received is the amount delivered. Keep the provider and existing fee_expense_id only when documented. Do not reconstruct transactions from snapshots or create expenses from FX records.';
 const tutoringFields={
   income_entry:new Set(['source_id']),
   cash_event:new Set(['student_id','work_income_id','included_work_ids','lesson_date','start_time','end_time','duration']),
@@ -303,6 +306,21 @@ function validateFields(fields, entity, path, patch, asOf) {
     } else if (rule.type==='payment-recommendations') {
       const error=recommendationError(value);
       if(error)problem(where,error);
+    } else if (rule.type==='fx-allocations') {
+      if(!Array.isArray(value)||value.length>100)problem(where,'expected up to 100 EUR account allocations');
+      const accounts=new Set();
+      for(const [index,row] of value.entries()){
+        const path=where+'['+index+']';
+        keys(row,path,['account_id','target_eur','opening_eur'],['account_id']);
+        if(typeof row.account_id!=='string'||!row.account_id.trim()||row.account_id.length>180||accounts.has(row.account_id))
+          problem(path+'.account_id','expected a distinct EUR account ID');
+        accounts.add(row.account_id);
+        for(const key of ['target_eur','opening_eur']){
+          const amount=row[key];
+          if(amount!=null&&(typeof amount!=='number'||amount<0||!Number.isSafeInteger(Math.round(amount*100))||
+            Math.round(amount*100)/100!==amount))problem(path+'.'+key,'expected a non-negative EUR amount with up to two decimals');
+        }
+      }
     } else if (rule.type==='references') {
       if(!Array.isArray(value)||value.length>100||new Set(value).size!==value.length||
         value.some(id=>typeof id!=='string'||!id.trim()||id.length>180))problem(where,'expected up to 100 distinct record IDs');
@@ -500,7 +518,8 @@ export function resolveProposalLinks(change,operation,aliases,generatedId){
       return id;
     };
     const value=fields[key];
-    change.after[key]=Array.isArray(value)?value.map(resolve):resolve(value);
+    change.after[key]=key==='allocations'?value.map(item=>({...item,account_id:resolve(item.account_id)})):
+      Array.isArray(value)?value.map(resolve):resolve(value);
   }
 }
 

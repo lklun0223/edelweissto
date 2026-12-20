@@ -1,4 +1,11 @@
 export const translations={
+  'Choose records individually':'逐筆選擇記錄','Holdings and exchange plan':'持有額及兌換計劃',
+  'Recorded EUR holdings':'已記錄歐元持有額','Actual EUR holdings':'實際歐元持有額',
+  'Recorded snapshot total':'已記錄結餘合計','Some accounts have no saved balance':'部分帳戶尚未記錄結餘',
+  'Account allocations':'帳戶資金配置','Add allocation':'新增配置','EUR account':'歐元帳戶','Opening balance':'期初結餘','Target':'目標',
+  'Authorised modules':'已授權模組',
+  'Resume previous import':'繼續上次匯入','Continue with its authorised records.':'沿用上次授權的紀錄。',
+
   'Response needs attention':'回覆需要核對',
   'Your records are unchanged.':'記錄尚未更改。',
   'Instructions copied. Use them in your AI chat, then paste its reply here.':'已複製 Instructions。請貼到 AI 對話，再將回覆貼到這裏。',

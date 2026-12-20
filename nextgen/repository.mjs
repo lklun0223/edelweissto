@@ -37,7 +37,7 @@ export async function readLedger() {
     });
   } finally {db.close();}
 }
-export async function commitLedger(expectedRevision,next,reason,{verifyRecovery=false}={}) {
+export async function commitLedger(expectedRevision,next,reason,{verifyRecovery=false,dataModifiedAt}={}) {
   let recovery;
   if(verifyRecovery) {
     const current=await readLedger();
@@ -80,7 +80,7 @@ export async function commitLedger(expectedRevision,next,reason,{verifyRecovery=
             history.set(key,entry);
           }
           saved.audit=[...history.values(),{id:crypto.randomUUID(),at:new Date().toISOString(),reason,revision:saved.revision,
-            changes,previous_source:current?.legacy?.sourceHash??null,source:saved.legacy?.sourceHash??null,
+            changes,...(dataModifiedAt!==undefined?{data_at:dataModifiedAt}:{}),previous_source:current?.legacy?.sourceHash??null,source:saved.legacy?.sourceHash??null,
             ...(JSON.stringify(current?.settings)!==JSON.stringify(saved.settings)?
               {settings_before:current?clone(current.settings):null,settings_after:clone(saved.settings)}:{})}];
           if(current||reason!=='Activate legacy migration') {
@@ -234,6 +234,25 @@ export async function restorePoints() {
       tx.onabort=()=>reject(tx.error);
     });
   } finally {db.close();}
+}
+export async function saveSyncBackup(expectedRevision,ledger,reason){
+  const backup=await exportLedger(ledger);
+  await inspectBackup(JSON.stringify(backup));
+  const db=await open();
+  try{
+    await new Promise((resolve,reject)=>{
+      const tx=db.transaction(['state','restore'],'readwrite');
+      let error;
+      tx.objectStore('state').get('current').onsuccess=event=>{
+        if((event.target.result?.revision??0)!==expectedRevision){
+          error=Error('This device changed. Review sync again.');tx.abort();return;
+        }
+        tx.objectStore('restore').add({id:crypto.randomUUID(),at:new Date().toISOString(),reason,data:ledger,backup});
+      };
+      tx.oncomplete=resolve;
+      tx.onabort=()=>reject(error??tx.error??Error('Could not protect the previous version.'));
+    });
+  }finally{db.close();}
 }
 export async function restoreLedger(id,expectedRevision) {
   const point=(await restorePoints()).find(row=>row.id===id);

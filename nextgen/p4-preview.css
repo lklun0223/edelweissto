@@ -1,13 +1,13 @@
 /* Stage 0 composition. Loaded by the isolated copy of the Workie shell. */
 #nextgen-workspace:is([data-route=Budget],[data-route=Trips]) {
   --p4-sticky-gap:10px;
-  --p4-positive:#246658; --p4-positive-bg:#e2f0eb; --p4-warn:#7d5320; --p4-warn-bg:#fbefdc;
+  --p4-positive:var(--product-financial-positive); --p4-positive-bg:#e2f0eb; --p4-warn:#7d5320; --p4-warn-bg:#fbefdc;
   --p4-negative:#a72745; --p4-plan:#b79a87; --p4-current:var(--product-action); --p4-payed:#39826f;
 }
 :root.dark #nextgen-workspace:is([data-route=Budget],[data-route=Trips]) {
 
 
-  --p4-positive:#a3d7c7; --p4-positive-bg:#253d38; --p4-warn:#f1cb89; --p4-warn-bg:#403528;
+  --p4-positive:var(--product-financial-positive); --p4-positive-bg:#253d38; --p4-warn:#f1cb89; --p4-warn-bg:#403528;
   --p4-negative:#ffadb7; --p4-plan:#9b8176; --p4-current:var(--product-action); --p4-payed:#79bea6;
 }
 
@@ -643,3 +643,5 @@
 .p4-map-navigation button:disabled{opacity:.52;cursor:default;}
 .p4-map .cartography{touch-action:pan-y;}
 .p4-map .cartography[data-zoomed]{touch-action:none;}
+
+.p4-board-side dd[data-positive] .p4-money,.p4-board-side dd[data-positive] [data-board-number=after]{color:var(--product-financial-positive);}

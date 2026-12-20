@@ -34,7 +34,7 @@ def verify(page):
     }))""")
     button('AI Import').click()
     button('Prepare for AI').click()
-    expect(page.locator('[data-record-select]:checked')).to_have_count(0)
+    assert page.locator('[data-record-select]:checked').count()==page.locator('[data-record-select]').count()>0
     page.locator('[data-record-select]').first.check()
     budget=copy()
     assert 'budget_item:' in budget and 'fx_plan:' not in budget and 'Hong Kong–Vienna' in budget

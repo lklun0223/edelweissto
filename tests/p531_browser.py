@@ -100,8 +100,8 @@ def verify(page, url):
     button(dialog,'Prepare for AI').click()
     expect(dialog.locator('.ng-ai-records')).to_be_visible()
     dialog.locator('[data-planning-scope=trips]').check()
-    dialog.locator('#ng-ai-record-list').get_by_text('Hong Kong–Vienna return flight',exact=True).click()
-    dialog.locator('#ng-ai-record-list').get_by_text('Meals, museum and ridge walk',exact=True).click()
+    expect(dialog.locator('[data-record-select=flight]')).to_be_checked()
+    expect(dialog.locator('[data-record-select=poland-outings]')).to_be_checked()
     for width,height in ((320,568),(320,900),(1440,900)):
         page.set_viewport_size({'width':width,'height':height})
         assert dialog.evaluate("""sheet=>{

@@ -47,3 +47,6 @@
 .ng-fx-table tbody th{font-weight:560;}
 .ng-fx-table tbody .ng-money{font-weight:630;}
 .ng-fx-table td small{color:var(--product-muted);}
+.ng-fx-allocations-editor{grid-column:1/-1;min-inline-size:0;}
+.ng-fx-allocation-inputs{display:grid;gap:.45rem;}
+.ng-fx-allocation-inputs select{min-inline-size:0;}

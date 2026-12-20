@@ -18,15 +18,15 @@ export function importContext(rows,inventory=rows) {
 
 
 export const planningModules={budget:'Budget',trips:'Trips and itinerary',finance:'Finance',fx:'FX Management'};
-const links=row=>aiImportRegistry[row.entity].references.flatMap(key=>row.data[key]??[]);
+const links=row=>aiImportRegistry[row.entity].references.flatMap(key=>key==='allocations'?(row.data[key]??[]).map(item=>item.account_id):row.data[key]??[]);
 const costTypes=new Set(['budget_item','trip_budget_item']);
 const actuals=new Set(['expense','bill_payment','cash_event','savings_deposit','account_transfer','balance']);
 
-export function conversationContext(records,{selected,modules,related=false,inventory='partial'}) {
+export function conversationContext(records,{selected,modules,related=false,inventory='partial',excluded=new Set()}) {
   const eligible=records.filter(row=>Object.hasOwn(aiImportRegistry,row.entity));
   const accounts=fxAccountIds(records);
   const moduleOf=row=>aiRecordModule(row,accounts);
-  const scoped=eligible.filter(row=>modules.has(moduleOf(row)));
+  const scoped=eligible.filter(row=>modules.has(moduleOf(row))&&!excluded.has(row.id));
   const explicit=scoped.filter(row=>selected.has(row.id));
   const dependencies=new Set();
   if(related){
@@ -53,7 +53,11 @@ export function conversationContext(records,{selected,modules,related=false,inve
     return importContext(rows,records).map(row=>{
       for(const key of aiImportRegistry[row.entity].references){
         const id=row.data[key];
-        if(id&&!scopedIds.has(id)&&!(modules.has('fx')&&key.endsWith('account_id')&&accounts.has(id)))delete row.data[key];
+        if(key==='allocations'&&Array.isArray(id)){
+          row.data[key]=id.filter(item=>scopedIds.has(item.account_id));
+          continue;
+        }
+        if(id&&!scopedIds.has(id)&&!(modules.has('fx')&&key.endsWith('account_id')&&accounts.has(id)&&!excluded.has(id)))delete row.data[key];
       }
       return row;
     });

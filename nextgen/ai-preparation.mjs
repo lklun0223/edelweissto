@@ -25,17 +25,17 @@ export async function prepareAIWithRates(ledger,text,{service,scope,modules=scop
   });
   const accounts=fxAccountIds(proposed.records);
   const previousAccounts=fxAccountIds(ledger.records);
-  const moduleOf=change=>aiRecordModule({entity:change.entity,data:change.after},accounts);
+  const moduleOf=(change,index)=>aiRecordModule({id:ids[index]??change.record_id,entity:change.entity,data:change.after},accounts);
   for(const [index,change] of diff.entries()){
     const before=identity.get(change.record_id);
     const reject=message=>{throw new TransferValidationError('$.operations['+index+']',message,
       {entity:change.entity,recordId:change.record_id,label:change.after.description});};
-    if(modules&&(!modules.has(moduleOf(change))||before&&!modules.has(aiRecordModule(before,previousAccounts))))
+    if(modules&&(!modules.has(moduleOf(change,index))||before&&!modules.has(aiRecordModule(before,previousAccounts))))
       reject('This record is outside the selected modules.');
     if(intent!=='both'&&intent!==change.op.toLowerCase())reject('This operation is outside the requested intent.');
     if(change.op==='UPDATE'&&selection&&!selection.has(change.record_id))reject('Select this record before updating it.');
   }
-  if(diff.length&&diff.every(change=>moduleOf(change)==='fx'))return prepareAIImport(ledger,text);
+  if(diff.length&&diff.every((change,index)=>moduleOf(change,index)==='fx'))return prepareAIImport(ledger,text);
   service??=createFXService({getLedger:()=>ledger});
   const retrieval=await service.refresh({ledger:proposed});
   const prepared=await prepareAIImport(ledger,text);

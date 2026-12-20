@@ -1,4 +1,5 @@
 import {touchRow} from './workspace-touch.mjs';
+import {workspaceSkeleton} from './workspace-skeleton.mjs';
 import {recommendationField,recommendationTitle,recommendationLabels,recommendationEditor,readPaymentRecommendations} from './payment-recommendations.mjs';
 import {housingOrder,housingOrderEditor,orderEditor} from './housing-order.mjs';
 import {translate} from './i18n.mjs';
@@ -273,7 +274,8 @@ function board(model,ledger,isTrip,empty){
   const available=isTrip?capacity.expected:model.expected;
   const balance=isTrip?capacity.expectedAfter:plan.expectedPosition;
   const valuePanel=(list,name,summary)=>'<section class="p4-board-side"><header><h2>'+t(name)+'</h2>'+summary+'</header><dl>'+
-    list.map(([key,label,value,reference])=>'<div><dt>'+t(label)+'</dt><dd'+negative(value)+'>'+
+    list.map(([key,label,value,reference])=>'<div><dt>'+t(label)+'</dt><dd'+negative(value)+
+      (value>0&&['After Budget','After Budget & Trips'].includes(label)?' data-positive':'')+'>' +
       (empty||value==null?'<span class="workie-missing-value" aria-label="'+(empty?'No saved amount':'Amount unavailable')+'">—</span>':
         '<span class="p4-money" data-board-number="'+key+'" data-cents="'+value+'">'+approxText(reference)+
         esc(fmt(value).replace(/^HKD /,''))+'</span>')+'</dd></div>').join('')+'</dl></section>';
@@ -884,7 +886,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
         mountedMap.update(mapped,active);
         if(focused)frame.querySelector('[aria-pressed=true], .p4-route-controls:not([hidden]) button')?.focus({preventScroll:true});
       }else{
-        const status=document.createElement('p');
+        const status=document.createElement('div');
         status.className='p4-map-pending';status.setAttribute('role','status');
         frame.append(status);
       }
@@ -892,10 +894,24 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const status=frame.querySelector('.p4-map-pending');
     frame.toggleAttribute('data-map-empty',!mapped.length);
     frame.toggleAttribute('data-map-loading',!mapped.length&&pending.length>0);
-    if(status)status.innerHTML=icon('Map')+'<span>'+t(pending.length?'Finding locations…':unavailable?'Location search temporarily unavailable':
-      needsReview?'Locations needed for the map':'Add a place to show the map.')+'</span>'+
-      (pending.length?'':unavailable?button(t('Location lookup'),'location-lookup'):
-        needsReview?button(t('Review locations'),'review-locations'):button(t('Edit stage'),'edit-stage','Pencil'));
+    if(status&&pending.length){
+      if(!status.firstElementChild?.matches('.ng-skeleton')){
+        const element=(tag,attrs,...children)=>{
+          const node=document.createElement(tag);
+          for(const [key,value] of Object.entries(attrs))node.setAttribute(key,value);
+          node.append(...children);
+          return node;
+        };
+        status.removeAttribute('role');
+        status.replaceChildren(workspaceSkeleton(element,'map',t('Finding locations…')));
+      }
+    }else if(status){
+      status.setAttribute('role','status');
+      status.innerHTML=icon('Map')+'<span>'+t(unavailable?'Location search temporarily unavailable':
+        needsReview?'Locations needed for the map':'Add a place to show the map.')+'</span>'+
+        (unavailable?button(t('Location lookup'),'location-lookup'):
+          needsReview?button(t('Review locations'),'review-locations'):button(t('Edit stage'),'edit-stage','Pencil'));
+    }
     const expanded=panel.querySelector('.p4-resolved-locations')?.open;
     const unresolvedOpen=panel.querySelector('.p4-unresolved-locations')?.open;
     const lookupOpen=panel.querySelector('.p4-location-lookup')?.open;

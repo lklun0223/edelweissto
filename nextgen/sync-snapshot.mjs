@@ -1,12 +1,8 @@
 import {digest,exportLedger,inspectBackup} from './repository.mjs';
-import {clone} from './ledger.mjs';
+import {clone,emptyLedger} from './ledger.mjs';
 import {calendarDay,weekOf} from './lesson-time.mjs';
-import {equal,mergeRows} from './sync-shared.mjs';
+import {equal,mergeRows,weekSettings,sharedSettings,latestModification} from './sync-shared.mjs';
 
-const weekSettings=new Set(['sunday_savings','weekly_formula_incomes','weekly_formula_expenses',
-  'weekly_openings','weekly_observations','weekly_settlements','weekly_observation_history','legacy_expense_classes']);
-const sharedSettings=new Set(['scenario','scenarios','departure_date','return_date','expense_currency',
-  'planning_basis','auto_fx','manual_eur_rate',...weekSettings]);
 const utf8=new TextEncoder();
 export const limit=700*1024;
 const sourceId=legacy=>(legacy.migrationVersion??1)+':'+legacy.sourceHash;
@@ -60,7 +56,7 @@ function syncImpact(before,after) {
 }
 
 export function syncDirection(plan) {
-  if(plan.conflicts.length)return 'conflict';
+  if(plan.needsVersionChoice||plan.conflicts.length)return 'conflict';
   if(plan.empty)return 'empty';
   if(!plan.uploads&&!plan.impact?.deviceChanged)return 'same';
   if(plan.uploads&&plan.hasChanges&&plan.impact?.deviceChanged)return 'merge';
@@ -105,10 +101,11 @@ export function projectSync(ledger) {
   return rows;
 }
 
-async function hydrate(ledger,rows) {
+async function hydrate(ledger,rows,{replace=false}={}) {
   const next=clone(ledger);
   const existing=new Map(next.records.map(row=>[row.id,row]));
   next.records=next.records.filter(row=>row.entity==='document');
+  if(replace){next.legacy=null;next.settings.timer=null;delete next.replacementDeletes;}
   const batches=new Map(next.batches.map(row=>[row.id,row]));
   next.batches=[];
   for(const key of sharedSettings)delete next.settings[key];
@@ -122,7 +119,7 @@ async function hydrate(ledger,rows) {
       const projected=before&&projectedRecord(before,ledger.legacy);
       next.records.push({...clone(value),revision:before?(equal(projected,value)?before.revision:before.revision+1):1});
     } else if(family==='batch'&&plain(value)&&value.id===id) {
-      const old=batches.get(id);
+      const old=replace?null:batches.get(id);
       if(old&&old.hash!==value.hash)throw Error('A transfer batch has a different checksum. Preserve both backups and review the source.');
       next.batches.push(old??clone(value));
     } else if(family==='setting'&&sharedSettings.has(id)&&!weekSettings.has(id)&&plain(value)&&Object.hasOwn(value,'value')) {
@@ -149,6 +146,12 @@ async function hydrate(ledger,rows) {
     next.legacy.syncedSourceKeys=Object.keys(sources);
     const imported=next.legacy.selectively_seen??={};
     for(const [source,ids] of seen)imported[source]=[...new Set([...(imported[source]??[]),...ids])];
+  }
+  if(replace){
+    const ids=new Set(next.records.map(row=>row.id));
+    for(const row of next.records)if(row.entity==='document'&&row.data.owner_id&&!ids.has(row.data.owner_id)){
+      row.data.owner_id=null;row.revision++;
+    }
   }
   await inspectBackup(JSON.stringify(await exportLedger(next)));
   return next;
@@ -198,8 +201,7 @@ export function createSnapshotSync(transport,checkpoints,repository) {
       const ledger=await repository.read();
       const local=projectSync(ledger);
       const remote=await decodeHead(await transport.read());
-      const cloudLedger=remote.revision?await hydrate({...ledger,records:[],attachments:{},legacy:null,
-        settings:{...ledger.settings,timer:null}},remote.rows):null;
+      const cloudLedger=remote.revision?await hydrate(emptyLedger(),remote.rows):null;
       const saved=await checkpoints.load(owner);
       if(saved?.revision>remote.revision||saved?.revision===remote.revision&&saved.checksum&&saved.checksum!==remote.checksum)
         throw Error('Cloud revision is older than or differs from this device’s checkpoint.');
@@ -274,17 +276,23 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         .map(([,date])=>calendarDay(weekOf(date),6)))].sort();
       const plan={revision:ledger.revision,cloudRevision:remote.revision,cloudHash:remote.checksum,conflicts,first:!saved?.rows,
         uploads:publishDeletes||!sameSyncRows(merged.values,cloud),localCount:ledger.records.length,cloudCount:cloudLedger?.records.length??0,
-        weekly:changedWeeks,deviceLedger:ledger,cloudLedger,
+        weekly:changedWeeks,deviceLedger:ledger,cloudLedger,deviceModifiedAt:latestModification(ledger),
+        cloudModifiedAt:remote.modifiedAt??null,
+        needsVersionChoice:Boolean(conflicts.length||!base&&!acknowledged&&recordsExist(local)&&recordsExist(cloud)&&!sameSyncRows(local,cloud)),
         automaticallyMerged:[...merged.values].filter(([key,value])=>key.startsWith('record/')&&
           !choices.has(key)&&(!sameSyncValue(value,local.get(key))||!sameSyncValue(value,cloud.get(key)))).length,
         fieldMerges:merged.combined.size,reviewed:choices.size>0};
       plan.empty=!remote.revision&&!recordsExist(merged.values)&&!explicit.size;
-      if(!conflicts.length&&!plan.empty) {
+      if(plan.needsVersionChoice)issued.set(plan,{ledger,local,remote,saved,choice:true});
+      if(!plan.needsVersionChoice&&!plan.empty) {
         let next;
         try{next=await hydrate(ledger,merged.values);}
         catch(error){
           if(fieldMerge&&merged.combined.size)return this.preview(choices,{fieldMerge:false});
-          throw error;
+          if(!remote.revision)throw error;
+          plan.needsVersionChoice=true;
+          issued.set(plan,{ledger,local,remote,saved,choice:true});
+          return Object.freeze(plan);
         }
         plan.next=next;
         const deviceChanged=!sameSyncRows(local,merged.values);
@@ -298,9 +306,51 @@ export function createSnapshotSync(transport,checkpoints,repository) {
       }
       return Object.freeze(plan);
     },
+    async replace(plan,side,{consent=false,active=()=>true}={}){
+      const prepared=issued.get(plan);
+      if(!consent||!prepared?.choice||!['device','cloud'].includes(side)||!prepared.remote.revision)
+        throw Error('Review and confirm this sync first.');
+      issued.delete(plan);
+      const {ledger,local,remote,saved}=prepared;
+      const revision=ledger.revision;
+      const fresh=async()=>{
+        if(!active()||(await repository.read()).revision!==revision)
+          throw Error('This device changed. Review sync again.');
+      };
+      const confirmCloud=async()=>{
+        const observed=await decodeHead(await transport.read());
+        if(observed.revision!==remote.revision||observed.checksum!==remote.checksum||observed.operationId!==remote.operationId)
+          throw Error('The cloud changed. Review sync again.');
+        return observed;
+      };
+      await ownership();await fresh();await confirmCloud();await ownership(true);
+      let written=remote;
+      const values=side==='cloud'?remote.rows:local;
+      if(side==='cloud'){
+        const next=await hydrate(ledger,values,{replace:true});
+        await confirmCloud();await fresh();
+        await repository.commit(revision,next,'Restore cloud version',{verifyRecovery:true,dataModifiedAt:remote.modifiedAt??null});
+      }else{
+        const deleted=new Set([...remote.deleted,...remote.rows.keys()].filter(key=>!values.has(key)));
+        const head=await makeHead(values,deleted,remote.revision+1);
+        const cloud=await hydrate(emptyLedger(),remote.rows);
+        await fresh();await confirmCloud();
+        await repository.backup(revision,cloud,'Cloud backup before replacement');
+        await checkpoints.save(owner,{...saved,pending:{expected:remote.revision,local:sorted(local),
+          operationId:head.operationId,checksum:head.checksum}});
+        await transport.write(remote,head,fresh);
+        written=await decodeHead(await transport.read());
+        if(written.operationId!==head.operationId||written.checksum!==head.checksum)
+          throw Error('Cloud acknowledgement changed. Review recovery before retrying.');
+      }
+      const result={revision:written.revision,checksum:written.checksum,operationId:written.operationId,
+        rows:sorted(values),syncedAt:new Date().toISOString()};
+      await checkpoints.save(owner,result);
+      return result;
+    },
     async apply(plan,{consent=false,active=()=>true}={}) {
       const prepared=issued.get(plan);
-      if(!consent||!prepared)throw Error('Review and confirm this sync first.');
+      if(!consent||!prepared||prepared.choice)throw Error('Review and confirm this sync first.');
       issued.delete(plan);
       const {next,ledger,local,remote,saved,values,explicit}=prepared;
       let revision=ledger.revision;
@@ -335,7 +385,9 @@ export function createSnapshotSync(transport,checkpoints,repository) {
         Object.assign(observed,verified);
       }
       await assertFresh();
-      if(plan.hasChanges)await repository.commit(revision,next,'Apply reviewed cloud changes',{verifyRecovery:prepared.reviewed});
+      if(plan.hasChanges)await repository.commit(revision,next,'Apply reviewed cloud changes',{
+        verifyRecovery:prepared.reviewed,dataModifiedAt:plan.uploads?(observed.modifiedAt??latestModification(ledger)):remote.modifiedAt??null,
+      });
       if(!active())throw Error('Sync was disconnected.');
       const result={revision:observed.revision,checksum:observed.checksum,operationId:observed.operationId,
         rows:sorted(values),syncedAt:new Date().toISOString()};

@@ -668,6 +668,13 @@ export function validateRelations(ledger, operations=new Map()) {
       if(id && !entities.includes(records.get(id)?.entity)) reject(row.data.description+' has an invalid '+key,key,row.id,id);
     }
     if(row.entity==='fx_plan'){
+      const allocationIds=new Set();
+      for(const allocation of row.data.allocations??[]){
+        const id=allocation.account_id,account=records.get(id);
+        if(account?.entity!=='account'||account.data.currency!=='EUR'||allocationIds.has(id))
+          reject('Choose a distinct EUR account for each allocation.','allocations',row.id,id);
+        allocationIds.add(id);
+      }
       if(fxPlan)reject('Only one FX allocation plan can be saved.','description',row.id,fxPlan);
       fxPlan=row.id;
       const {cash_account_id:cash,bank_account_id:bank,from_account_id:from}=row.data;
@@ -898,7 +905,8 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   }
   const proposedRecords=new Map(ledger.records.map(row=>[row.id,row]));
   diff.forEach((change,index)=>{
-    if(change.after)proposedRecords.set(newIds[index]??change.record_id,{entity:change.entity,data:change.after});
+    const id=newIds[index]??change.record_id;
+    if(change.after)proposedRecords.set(id,{id,entity:change.entity,data:change.after});
     else proposedRecords.delete(change.record_id);
   });
   diff.forEach((change,index)=>{

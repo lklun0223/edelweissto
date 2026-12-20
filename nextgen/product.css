@@ -92,13 +92,13 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .v3-instrument {
   /* Series colours are independent of the workspace accent and selection. */
   --v3-paid:#357B67;
-  --v3-allocated:#61799C;
+  --v3-allocated:#9D7038;
   --v3-unfunded:#6E6C67;
   --v3-grant-pattern:repeating-linear-gradient(135deg,var(--v3-grant-stripe) 0 1px,transparent 1px 5px);
 }
 :root.dark .v3-instrument {
   --v3-paid:#5BA88F;
-  --v3-allocated:#8598B9;
+  --v3-allocated:#DFB77D;
   --v3-unfunded:#A09D97;
 }
 .v3-chart-block { border-radius:6px; background:var(--v3-unfunded); box-shadow:none; }
@@ -294,5 +294,17 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .ng-scenario-projection>span{color:var(--product-muted);}
 .ng-scenario-projection dl{display:flex;flex-wrap:wrap;gap:.24rem 1rem;margin:0;}
 .ng-scenario-projection dd{margin:0;font-weight:650;font-variant-numeric:tabular-nums;}
-.ng-undo-history{min-inline-size:12rem;max-inline-size:min(23rem,85vw);max-block-size:45dvh;overflow:auto;}
+.ng-undo-history{display:grid;gap:.45rem;min-inline-size:0;}
 .ng-undo-tools{flex-shrink:0;}
+.ng-sync-whole-version{display:grid;gap:.75rem;padding:.25rem .9rem .9rem;}
+.ng-sync-whole-version>p{margin:0;}
+.ng-sync-whole-version>h3{margin:0;}
+.ng-version-card .ng-version-modified{font-variant-numeric:tabular-nums;font-weight:650;}
+.ng-version-card>strong{color:var(--product-action);font-size:.83rem;}
+
+.ng-prep-fx-card{display:grid;align-items:center;text-align:start;grid-template-columns:auto minmax(0,1fr) auto;
+gap:.55rem .72rem;inline-size:100%;padding:.65rem .8rem;border:1px solid var(--product-line);border-radius:8px;
+background:var(--product-surface);color:var(--product-ink);cursor:pointer;}
+.ng-prep-fx-card span{display:grid;gap:.12rem;min-inline-size:0;}
+.ng-prep-fx-card small{color:var(--product-muted);font-size:.75rem;}
+.ng-prep-fx-card svg{color:var(--product-action);}

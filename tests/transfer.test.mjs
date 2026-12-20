@@ -128,3 +128,25 @@ test('recommendations use short ordered labels and explicit clearing on existing
   await assert.rejects(prepareAIWithRates(seed.next,batch(update(cost,{recommended_payment_methods:[]})),
     {modules:new Set(['budget']),selection}),/outside/);
 });
+
+test('FX import resolves flexible allocations, snapshots and completed exchanges without changing other modules',async()=>{
+  const {fxPosition}=await import('../nextgen/fx-management.mjs');
+  const account=(local_ref,currency,kind)=>({...add('account',{description:local_ref,currency,kind}),local_ref});
+  const data=batch(account('fund','HKD','BANK'),account('wallet','EUR','EWALLET'),account('safe','EUR','BANK'),
+    add('fx_plan',{description:'Flexible plan',start_date:'2025-01-01',from_account_id:'$ref:fund',
+      allocations:[{account_id:'$ref:wallet',opening_eur:100,target_eur:500},{account_id:'$ref:safe',target_eur:300}]}),
+    add('balance',{description:'Starting balance',amount:50,currency:'EUR',as_of:'2025-01-01',scope:'ACCOUNT',account_id:'$ref:safe'}),
+    add('balance',{description:'Wallet today',amount:220,currency:'EUR',as_of:'2025-02-02',scope:'ACCOUNT',account_id:'$ref:wallet'}),
+    add('fx_exchange',{description:'Exchange already made',date:'2025-02-01',hkd_paid:830,eur_received:100,
+      from_account_id:'$ref:fund',to_account_id:'$ref:wallet',fee_hkd:10}));
+  const {next}=await prepareAIWithRates(emptyLedger(),data,{modules:new Set(['fx'])});
+  const position=fxPosition(next,null,'2025-03-01');
+  assert.equal(position.totalHoldings,27000);
+  assert.equal(position.remaining,55000);
+  assert.equal(position.converted,10000);
+  const plan=next.records.find(row=>row.entity==='fx_plan');
+  const wallet=next.records.find(row=>row.data.description==='wallet');
+  assert.equal(plan.data.allocations[0].account_id,wallet.id);
+  await assert.rejects(prepareAIWithRates(next,batch(update(plan,{allocations:[{account_id:wallet.id},{account_id:wallet.id}]})),
+    {modules:new Set(['fx']),selection:new Set([plan.id])}),/distinct EUR account/);
+});

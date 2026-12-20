@@ -1,5 +1,5 @@
 :root {
-  --workie-time-flip: 270ms;
+  --workie-time-flip: 415ms;
   --workie-time-slide: 220ms;
   --workie-time-morph: 240ms;
   --workie-time-reflow: 220ms;
@@ -11,7 +11,7 @@
   --workie-time-exit: 180ms;
   --workie-time-reorder: var(--workie-time-reflow);
   --workie-time-expand: 200ms;
-  --workie-time-navigate: var(--workie-time-slide);
+  --workie-time-navigate: 320ms;
   --workie-time-number: 380ms;
   --workie-time-theme: 230ms;
   --workie-time-route-draw: 850ms;

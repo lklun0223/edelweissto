@@ -24,3 +24,18 @@ jobs:
           STAGING_REPOSITORY: edelweisso/edelweissto-preview
           GH_TOKEN: ${{ secrets.WORKIE_STAGING_TOKEN }}
         run: bash staging/publish-pages.sh
+      - name: Verify the live Pages build
+        env:
+          STAGING_URL: https://edelweisso.github.io/edelweissto-preview/
+        run: |
+          for attempt in {1..36}; do
+            published=$(curl -fsS --max-time 10 "${STAGING_URL}workie-source.txt?build=${GITHUB_SHA}" || true)
+            if [[ "$published" == "$GITHUB_SHA" ]] &&
+              curl -fsS --max-time 10 "$STAGING_URL" | grep -F '<title>Workie Staging</title>' >/dev/null; then
+              printf 'Verified %s at %s\n' "$GITHUB_SHA" "$STAGING_URL"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Pages did not serve this staging revision in time.' >&2
+          exit 1

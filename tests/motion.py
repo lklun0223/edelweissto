@@ -43,7 +43,8 @@ def verify(page):
     expect(page.locator('[data-flip-mode=entrance]')).to_have_count(0)
     assert page.evaluate("""() => {
         const nav=document.querySelector('#ng-content').getAnimations().find(animation=>animation.id==='workie-navigate');
-        return !nav||nav.effect.getKeyframes().every(frame=>Math.abs(parseFloat(frame.translate)||0)<=10&&!frame.clipPath);
+        return !nav||nav.effect.getTiming().duration>=300&&nav.effect.getKeyframes().every(
+            frame=>Math.abs(parseFloat(frame.translate)||0)<=20&&!frame.clipPath);
     }""")
     expect(page.locator('[data-ng-view="Home"]:visible').first).to_have_attribute('aria-current','page')
 

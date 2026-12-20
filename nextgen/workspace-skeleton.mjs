@@ -23,6 +23,7 @@ export function workspaceSkeleton(h,layout,label){
     prep:()=>[panel('',line('7.5rem','.86rem'),...rows(4)),panel('',line('6rem','.85rem'),chart())],
     settings:()=>[panel('',...rows(5)),panel('ng-skeleton-detail',line('44%','1.25rem'),...rows(3))],
     rates:()=>[line('9rem','.78rem')],
+    map:()=>[line('25%','1rem'),line('54%','1rem'),line('37%','1rem')],
     'rate-history':()=>[h('div',{class:'ng-skeleton-trend'},
       h('div',{class:'ng-skeleton-axis'},line('2rem','.6rem'),line('2rem','.6rem'),line('2rem','.6rem')),
       h('div',{},h('div',{class:'ng-skeleton-trace'},h('i',{})),figures(3))),

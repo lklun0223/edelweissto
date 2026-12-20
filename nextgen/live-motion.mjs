@@ -30,9 +30,9 @@ export function morphSurface(node,change,focus) {
 }
 
 export function workspaceArrival(content,direction=1) {
-  move(content,'navigate',[{translate:direction*10+'px 0'},{translate:'none'}]);
+  move(content,'navigate',[{translate:direction*20+'px 0',opacity:.62},{translate:'none',opacity:1}]);
   const heading=document.querySelector('#ng-page-title');
-  move(heading,'navigate',[{translate:direction*8+'px 0'},{translate:'none'}]);
+  move(heading,'navigate',[{translate:direction*14+'px 0'},{translate:'none'}]);
 }
 export function landingArrival(surface) {
   if(!permitsMotion())return;
