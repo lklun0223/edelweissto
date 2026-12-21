@@ -49,6 +49,7 @@
  color:var(--product-heading);
 }
 :root .ng-terminal-metric[data-finance-metric=projected] dd[data-positive=true] {color:var(--product-financial-positive);}
+html:has(body.ng-active) {background-color:var(--product-paper);}
 body.ng-active,body.ng-active:has(#nextgen-workspace[data-route]) {background:var(--product-paper);color:var(--product-ink);}
 body.ng-active {--ui-font:'Workie Inter',-apple-system,BlinkMacSystemFont,'Segoe UI','PingFang HK','Microsoft JhengHei UI',sans-serif;}
 #nextgen-workspace,#ng-editor,.ng-workie-surface,.ng-search-dialog,.workie-inline-editor {
