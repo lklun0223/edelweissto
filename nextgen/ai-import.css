@@ -176,6 +176,7 @@ dialog.ng-ai-import .ng-ai-flow h3{font:650 clamp(1.3rem,3.2vw,1.7rem)/1.18 var(
 .ng-ai-import .ng-ai-compare>:nth-child(4) .ng-ai-compare-value{font-weight:650;}
 .ng-ai-import .ng-ai-correct{margin-top:.4rem;font-size:.84rem;}
 .ng-ai-import .ng-ai-receipt{text-align:center;}
+.ng-ai-receipt .ng-ai-response-kicker{background:var(--status-success-wash);color:var(--status-success);}
 .ng-ai-import .ng-ai-receipt .ng-ai-affected{text-align:start;}
 @media(max-width:760px){
  dialog.ng-budget-transfer-dialog.ng-quick-sheet.ng-ai-import:not([data-ai-stage=choice])[open]{

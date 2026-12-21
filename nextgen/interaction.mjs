@@ -19,14 +19,15 @@ function timing(role) {
 export function stopMotion(node,role) {
   motions.get(node)?.get(role)?.cancel();
 }
-export function move(node,role,frames,{delay=0,duration,easing}={}) {
+export function move(node,role,frames,{delay=0,duration,easing,paused=false}={}) {
   if(!node)return;
   stopMotion(node,role);
-  if(!permitsMotion()||!node.isConnected)return;
+  if(!permitsMotion()||!node.isConnected||typeof node.animate!=='function')return;
   let active=motions.get(node);
   if(!active){active=new Map();motions.set(node,active);}
   const defaults=timing(role);
   const animation=node.animate(frames,{...defaults,duration:duration??defaults.duration,easing:easing??defaults.easing,delay,fill:delay?'backwards':'none'});
+  if(paused){animation.pause();animation.currentTime=0;}
   animation.id='workie-'+role;
   active.set(role,animation);
   animation.finished.catch(()=>{}).finally(()=>{if(active.get(role)===animation)active.delete(role);});

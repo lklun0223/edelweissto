@@ -45,7 +45,12 @@ export function workspaceTransitions({content,heading,masthead,navigation,onFini
   function commit(run){
     if(active!==run||run.committed)return;
     run.committed=true;
-    run.update();
+    run.reveal=run.update(true);
+  }
+  function reveal(run){
+    const play=run.reveal;
+    run.reveal=null;
+    play?.();
   }
   function cancel({finish=false}={}){
     const run=active;
@@ -56,6 +61,7 @@ export function workspaceTransitions({content,heading,masthead,navigation,onFini
       clear(run);
       run.native?.skipTransition();
       for(const animation of run.animations)animation.cancel();
+      reveal(run);
       if(finish)onFinish();
     }
   }
@@ -78,13 +84,14 @@ export function workspaceTransitions({content,heading,masthead,navigation,onFini
         .forEach((value,i)=>html.style.setProperty(offsets[i],value+'px'));
     });
     // Skipping capture still runs the update. Only an update failure is a navigation error.
-    void run.native.ready.catch(()=>{});
+    void run.native.ready.then(()=>{if(active===run)reveal(run);},()=>{});
     void run.native.updateCallbackDone.catch(onError);
     void run.native.finished.catch(()=>{}).then(()=>end(run));
   }
   function end(run){
     if(active!==run)return;
     clear(run);
+    reveal(run);
     onFinish();
   }
   async function fallback(run,direction){
@@ -107,7 +114,12 @@ export function workspaceTransitions({content,heading,masthead,navigation,onFini
       if(active!==run)return;
       for(const animation of run.animations)animation.cancel();
       commit(run);
-      await phase('workie-page-in',[{opacity:.4,transform:`translateX(${travel}px)`},{opacity:1,transform:'none'}],.55);
+      const incoming=phase('workie-page-in',[
+        {opacity:.4,transform:`translateX(${travel}px)`,clipPath:direction>0?'inset(0 0 0 4%)':'inset(0 4% 0 0)'},
+        {opacity:1,transform:'none',clipPath:'inset(0)'},
+      ],.55);
+      reveal(run);
+      await incoming;
     }catch(error){
       if(active!==run)return;
       if(error.name!=='AbortError')onError(error);
@@ -123,8 +135,8 @@ export function workspaceTransitions({content,heading,masthead,navigation,onFini
     get running(){return active!==null;},
     cancel,
     start(update,direction) {
-      if(!direction||motion.matches||doc.hidden){update();return;}
-      const run={update,committed:false,animations:[],native:null};
+      if(!direction||motion.matches||doc.hidden){update(false)?.();return;}
+      const run={update,committed:false,animations:[],native:null,reveal:null};
       active=run;
       if(typeof doc.startViewTransition==='function'&&CSS.supports('view-transition-name:workie-page')){
         try{startNative(run,direction);return;}
@@ -144,9 +156,23 @@ export function landingArrival(surface) {
   surface.querySelectorAll('.ng-landing-actions>.ng-button').forEach((button,i)=>
     move(button,'cascade',[{translate:'0 22px',scale:'.97'},{translate:'none',scale:'1'}],{delay:170+i*100}));
 }
-export function waterfallArrival(instrument) {
-  instrument.querySelectorAll('.v3-chart-block,.v3-structure-block').forEach(block=>
-    move(block,'waterfall',[{translate:'0 6px'},{translate:'none'}]));
+export function waterfallArrival(instrument,{paused=false}={}) {
+  const animate=(column,selector,role,frames,delay)=>move(column.querySelector(selector),role,frames,{delay,paused});
+  const columns=[...instrument.querySelectorAll('.v3-chart-category')];
+  return [
+    ...columns.flatMap((column,index)=>{
+      const delay=index*45;
+      return [
+        animate(column,'.v3-chart-block,.v3-structure-block','waterfall',
+          [{clipPath:'inset(100% 0 0)',translate:'0 12px'},{clipPath:'inset(0)',translate:'none'}],delay),
+        animate(column,'.v3-chart-link','cascade',[{opacity:0},{opacity:.72}],85+delay),
+        animate(column,'.v3-chart-caption','cascade',[{translate:'0 8px',opacity:.3},{translate:'none',opacity:1}],100+delay),
+      ];
+    }),
+    move(instrument.querySelector('.v3-insight'),'morph',
+      [{translate:'0 16px',clipPath:'inset(0 0 20% 0)',opacity:.35},{translate:'none',clipPath:'inset(0)',opacity:1}],
+      {delay:190,paused}),
+  ].filter(Boolean);
 }
 
 /** Connect the compact entry sheet to the full dialog without cropping its content. */

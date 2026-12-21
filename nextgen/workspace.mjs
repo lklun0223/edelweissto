@@ -182,7 +182,7 @@ function displayModel() {
 const previewMode=workspacePreview();
 const localEmptyPreview=previewMode==='empty',samplePreview=previewMode==='sample';
 let sampleAssets;
-let homeArrivalPending=true,landingArrived=false;
+let homeArrivalPending=true,homeEntrance=null,landingArrived=false;
 const channel=typeof BroadcastChannel!=='undefined'?new BroadcastChannel(previewMode?'workie-terminal-'+previewMode+'-preview':'workie-nextgen'):null;
 function markActive() {
   try {if(!previewMode)localStorage.setItem('workie_nextgen_active','true');} catch {}
@@ -683,7 +683,7 @@ function ratePresentationChanged({changed=false}={}){
 function flushFXPresentation(){
   // Provider metadata never advances a financial draft's revision. Apply its
   // derived presentation after the draft closes if a lookup finished meanwhile.
-  if(!fxPresentationPending||!ledger||fxService?.status==='refreshing'||pageTransitions?.running||inlineWeekly||inlineEditor||
+  if(!fxPresentationPending||!ledger||fxService?.status==='refreshing'||pageTransitions?.running||homeEntrance||inlineWeekly||inlineEditor||
     document.querySelector('dialog[open],.p4-workspace[data-editing],.p4-workspace[data-stage-editing],.ng-fx-override[data-dirty=true]')||
     ['INPUT','TEXTAREA','SELECT'].includes(document.activeElement?.tagName))return;
   fxPresentationPending=false;render({preserveUndo:true});
@@ -1009,12 +1009,12 @@ function animateHomeWaterfall(instrument,before,after) {
     for(const field of ['paid','expected']){
       const from=allocationFraction(old,field),to=allocationFraction(row,field);
       if(old[field]!==null&&row[field]!==null&&from!==to)move(column.querySelector('[data-allocation="'+row.id+'-'+field+'"]'),
-        'cascade',[{transform:'scaleY('+from+')'},{transform:'scaleY('+to+')'}]);
+        'cascade',[{height:from*100+'%'},{height:to*100+'%'}]);
     }
   }
 }
 
-function overview() {
+function overview(deferEntrance=false) {
   const model=renderedModel;
   const funding=fundingPosition(model,ledger);
   const savings=model.reference;
@@ -1037,7 +1037,7 @@ function overview() {
   const flip=(key,parts,currencyContext=false)=>{
     const component=flipNumber(parts,{live:true,currencyContext});
     if(currencyContext)longest=Math.max(longest,Number(component.element.dataset.length));
-    figures.set(key,parts);reveals.push(component);
+    figures.set(key,parts);reveals.push({component,key});
     const old=previous?.get(key);
     if(old&&old.map(part=>part.value).join('')!==parts.map(part=>part.value).join(''))animations.push({component,old,parts});
     return component.element;
@@ -1124,9 +1124,23 @@ function overview() {
     prerequisite:financialPrerequisites(model.obligations)});
   content.append(h('div',{class:'ng-terminal-layout','data-state':empty?'empty':
     model.missing||model.available==null||!planned?'partial':'complete'},h('div',{class:'ng-terminal-left'},board,homeMilestones()),instrument));
-  if(entrance){reveals.forEach(component=>component.reveal());waterfallArrival(instrument);}
   lastHomeFigures=figures;
   lastHomeChart=chart;
+  if(entrance&&permitsMotion()){
+    const tracks=[...reveals.flatMap(({component,key},i)=>component.reveal({
+      delay:key==='coverage'?140:Math.min(i,5)*76,paused:deferEntrance,
+    })),...waterfallArrival(instrument,{paused:deferEntrance})];
+    if(tracks.length){
+      homeEntrance=tracks;
+      void Promise.allSettled(tracks.map(track=>track.finished)).then(()=>{
+        if(homeEntrance===tracks){homeEntrance=null;flushFXPresentation();}
+      });
+    }
+    return deferEntrance?()=>{
+      if(homeEntrance!==tracks)return;
+      for(const track of tracks)if(permitsMotion())track.play();else track.cancel();
+    }:undefined;
+  }
   const animate=()=>{
     if(entrance)return;
     for(const {component,old,parts} of animations){
@@ -4317,7 +4331,7 @@ function reviewImportedExpenses() {
     redraw();
   },{quick:true});
 }
-function render({preserveUndo=false}={}) {
+function render({preserveUndo=false,deferHomeEntrance=false}={}) {
   if(!ledger) return;
   fxPresentationPending=false;
   refreshUndo();
@@ -4341,6 +4355,8 @@ function render({preserveUndo=false}={}) {
     'This browser has a Gen 1 cloud configuration. Import a Gen 1 backup to bring those records into this workspace.');
   releaseStageZeroFollow();
   clearStageZero();
+  for(const animation of homeEntrance??[])animation.cancel();
+  homeEntrance=null;
   content.replaceChildren();
   content.dataset.route=view;
   root.dataset.route=view;
@@ -4359,7 +4375,8 @@ function render({preserveUndo=false}={}) {
   navigation?.style.setProperty('--v3-tab-index',tabs.indexOf(view));
   selectionIndicator(navigation,navigation?.querySelector('[aria-current=page]'),'workie-nav-indicator');
   refreshCurrencyControl();
-  if(view==='Home') overview();
+  let reveal;
+  if(view==='Home') reveal=overview(deferHomeEntrance);
   else if(view==='Settings') {
     settings();
 
@@ -4395,6 +4412,7 @@ function render({preserveUndo=false}={}) {
       detail.append(inlineEditor);
     }
   }
+  return reveal;
 }
 function sectionDisclosure(id,label,build,symbol,summaryValue=null) {
   const host=h('div',{class:'ng-secondary-body',id:'ng-section-'+id});
@@ -5878,17 +5896,20 @@ function navigate(name,context=viewState.get(name),{after,immediate=false}={}) {
   }
   const previous=view;
   viewState.set(view,{query,filterEntity,filterCategory,trip:currentTrip,prepTool,settingsDetail,scroll:window.scrollY});
-  const update=()=>{
+  const update=deferHomeEntrance=>{
     settingsDetail=name==='Settings'?context?.settingsDetail??null:null;
     prepTool=name==='Pre-departure'?context?.prepTool??(!context&&name===previous?prepTool:null):null;
     view=name;query=context?.query??'';filterEntity=context?.filterEntity??'';filterCategory=context?.filterCategory??'';
+    if(name==='Home'&&name!==previous)homeArrivalPending=true;
     currentTrip=name==='Trips'?context?.trip??null:null;
     if(name!==previous&&history.state?.workieRoute!==name)history.pushState({...history.state,workieRoute:name,workieTrip:currentTrip},'');
     stopMotion(content,'slide');
-    say('');render();
+    say('');
+    const reveal=render({deferHomeEntrance});
     window.scrollTo({top:context?.scroll??0,behavior:'instant'});resetChrome?.();
     if(name!==previous)(pageHeading().getClientRects().length?pageHeading():content).focus({preventScroll:true});
     after?.();
+    return reveal;
   };
   const direction=Math.sign(tabs.indexOf(name)-tabs.indexOf(previous));
   pageTransitions.start(update,immediate||root.hasAttribute('data-stage-landing')?0:direction);

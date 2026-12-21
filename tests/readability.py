@@ -29,25 +29,39 @@ def check_contrast(page):
         const surfaces = ['--product-paper','--product-surface','--product-elevated','--product-selected'].map(name=>colour(rgb(name)));
         const text = ['--product-ink','--product-muted','--product-action'].map(name=>colour(rgb(name)));
         const chart = getComputedStyle(document.querySelector('.v3-instrument'));
-        const series = ['--v3-paid','--v3-allocated','--v3-unfunded']
+        const series = ['--finance-paid','--v3-allocated','--v3-unfunded']
             .map(name => colour(chart.getPropertyValue(name).trim()));
-        const block = document.querySelector('.v3-chart-category[aria-pressed=true] .v3-chart-block');
+        const block = document.querySelector('.v3-chart-category[aria-pressed=true] .v3-chart-block')??
+            document.querySelector('.v3-chart-block[data-known="true"]');
         const swatch = document.querySelector('.v3-chart-legend [data-swatch="2"]');
         const allocated = [...document.querySelectorAll('.v3-chart-allocated,.v3-chart-legend [data-swatch="0"]')];
         const allocatedStyles = allocated.map(node=>getComputedStyle(node));
-        const stroke = colour(allocatedStyles[0].boxShadow.match(/^rgba?\([^)]*\)/)[0]);
+        const stroke = colour(chart.getPropertyValue('--v3-allocated-edge'));
+        const neutralEdge = colour(chart.getPropertyValue('--v3-unfunded-edge'));
+        const visualFrame = getComputedStyle(block,'::after').boxShadow;
+        const chartSurfaces = [surfaces[1],colour(chart.getPropertyValue('--finance-selected'))];
         const paid = [...document.querySelectorAll('.v3-chart-paid,.v3-chart-legend [data-swatch="3"]')];
+        const expectedFill = document.documentElement.classList.contains('dark')?'f1e2bf':'f3e5bc';
+        const pattern = allocatedStyles[0].backgroundImage;
         return {
             text:Math.min(...surfaces.flatMap(bg=>text.map(fg=>contrast(fg,bg)))),
             boundary:Math.min(...surfaces.map(bg=>contrast(colour(rgb('--product-control-edge')),bg))),
-            series:Math.min(...[surfaces[1],surfaces[3]].flatMap(bg=>[
-                contrast(series[0],bg),Math.max(contrast(series[1],bg),contrast(stroke,bg)),contrast(series[2],bg)
+            series:Math.min(...chartSurfaces.flatMap(bg=>[
+                contrast(series[0],bg),Math.max(contrast(series[1],bg),contrast(stroke,bg)),contrast(neutralEdge,bg)
             ])),
             distinct: new Set(series).size,
-            paidMatches: paid.length>1&&paid.every(node=>colour(getComputedStyle(node).backgroundColor)===series[0]),
-            unfundedMatches: [block,swatch].every(node => colour(getComputedStyle(node).backgroundColor) === series.at(-1)),
+            paidMatches: paid.length>1&&paid.every(node=>{
+                const style=getComputedStyle(node);return colour(style.backgroundColor)===series[0]&&style.backgroundImage==='none';
+            }),
+            unfundedMatches: [block,swatch].every(node=>{
+                const style=getComputedStyle(node);
+                return colour(style.backgroundColor)===series.at(-1)&&style.backgroundImage.startsWith('linear-gradient');
+            }),
             allocatedMatches: allocated.length>1&&allocatedStyles.every(style=>
-                colour(style.backgroundColor)==='edc99d'&&style.boxShadow===allocatedStyles[0].boxShadow),
+                colour(style.backgroundColor)===expectedFill&&style.backgroundImage===pattern&&
+                style.boxShadow===allocatedStyles[0].boxShadow)&&pattern.startsWith('repeating-linear-gradient(135deg')&&
+                pattern.includes('1px')&&pattern.includes('5px'),
+            selectedDepth:visualFrame.includes('inset')&&getComputedStyle(block).boxShadow!=='none',
         };
     }""")
 
@@ -91,7 +105,8 @@ def verify(page):
                 .find(label=>label.textContent==='Unfunded').nextElementSibling.dataset.cents>0""")
             result=check_contrast(page)
             assert result['text']>=4.5 and result['boundary']>=3 and result['series']>=3, result
-            assert result['distinct']==3 and result['paidMatches'] and result['unfundedMatches'] and result['allocatedMatches'], result
+            assert result['distinct']==3 and all(result[key] for key in
+                ('paidMatches','unfundedMatches','allocatedMatches','selectedDepth')), result
             if width==1440:
                 print('Night' if dark else 'Day', result)
             fits()

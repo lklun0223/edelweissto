@@ -86,8 +86,8 @@ export function flipNumber(initialParts,{live=false,currencyContext=false}={}) {
     const group=active;
     Promise.allSettled(group.map(animation=>animation?.finished)).then(()=>{if(active===group)finish();});
   }
-  function reveal({delay=0}={}) {
-    if(!element.isConnected||!permitsMotion())return;
+  function reveal({delay=0,paused=false}={}) {
+    if(!element.isConnected||!permitsMotion()||typeof element.animate!=='function')return [];
     finish();element.dataset.flipping='';element.dataset.flipMode='entrance';
     preference.addEventListener('change',onPreference);
     let index=0;
@@ -96,9 +96,9 @@ export function flipNumber(initialParts,{live=false,currencyContext=false}={}) {
       tile.append(oldBottom,departure,arrival);pending.push(oldBottom,departure,arrival);
       const wait=delay+index++*12;
       const digitAnimations=[
-        move(departure,'flip',[{transform:'rotateX(0deg)'},{transform:'rotateX(-90deg)',offset:.5},{transform:'rotateX(-90deg)'}],{delay:wait}),
-        move(oldBottom,'flip',[{opacity:1},{opacity:1,offset:.499},{opacity:0,offset:.5},{opacity:0}],{delay:wait}),
-        move(arrival,'flip',[{transform:'rotateX(90deg)'},{transform:'rotateX(90deg)',offset:.5},{transform:'rotateX(0deg)'}],{delay:wait}),
+        move(departure,'flip',[{transform:'rotateX(0deg)'},{transform:'rotateX(-90deg)',offset:.5},{transform:'rotateX(-90deg)'}],{delay:wait,paused}),
+        move(oldBottom,'flip',[{opacity:1},{opacity:1,offset:.499},{opacity:0,offset:.5},{opacity:0}],{delay:wait,paused}),
+        move(arrival,'flip',[{transform:'rotateX(90deg)'},{transform:'rotateX(90deg)',offset:.5},{transform:'rotateX(0deg)'}],{delay:wait,paused}),
       ];
       active.push(...digitAnimations);
       // Each flap settles independently; completed blank faces must not reset
@@ -108,6 +108,7 @@ export function flipNumber(initialParts,{live=false,currencyContext=false}={}) {
       });
     }
     const group=active;Promise.allSettled(group.map(animation=>animation?.finished)).then(()=>{if(active===group)finish();});
+    return group;
   }
   set(initialParts,{animate:false});
   return {element,set,reveal};

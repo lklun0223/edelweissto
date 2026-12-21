@@ -1,22 +1,44 @@
-/* Canonical presentation tokens. Layout and accounting remain in their existing modules. */
+/* Surface families are calibrated in OKLCH. Day reading surfaces span L .90–.99 and C .006–.018. */
 :root {
- --product-paper:#F1EFEB;--product-surface:#FFFEFC;--product-elevated:#F7F5F2;--product-selected:#F2E5E1;
- --product-ink:#242323;--product-financial-positive:#246658;--product-secondary:#55504E;--product-accent:#925E5B;
- --product-muted:var(--product-secondary);--product-action:color-mix(in srgb,var(--product-accent) 90%,var(--product-ink));
- --product-on-action:#FFFEFC;--product-line:#D0C9C5;--product-control-edge:#89817D;
- --product-well:var(--product-elevated);--product-glow:#EAE6E1;
- --product-shadow:0 1px 2px #24232313,0 12px 28px #24232312;
- --product-backdrop:color-mix(in srgb,#191918 50%,transparent);
- --workie-time-landing:400ms;--workie-time-waterfall:350ms;
+ --product-paper:#F4F2EC;--product-surface:#FCFAF6;--product-elevated:#EFEEE8;
+ --product-ink:#353531;--product-secondary:#595750;--product-muted:var(--product-secondary);
+ --product-line:#D7D3C8;--product-well:var(--product-elevated);--product-glow:#E5E5DF;
+ --product-selected:#E9D9D7;--product-accent:#73575D;--product-action:var(--product-accent);
+ --product-on-action:#FCFAF6;--product-focus:#635571;--product-control-edge:#827A71;
+ --workie-primary-face:#E1DDE8;--workie-primary-ink:#49434E;--workie-primary-edge:#857589;
+ --product-highlight:#fff9;--product-lift:0 3px 9px #35353112;
+ --product-shadow:inset 0 1px var(--product-highlight),0 7px 20px #35353114;
+ --product-backdrop:color-mix(in srgb,#353531 46%,transparent);
+
+ --product-financial-positive:#246658;--product-financial-negative:#983D49;
+ --finance-paid:#507F71;--finance-credit:#507F71;--finance-debit:#A15A64;
+ --finance-plot-ink:#3F6774;--finance-plot-soft:#D7E0E6;--finance-grid:#DFDBD0;
+ --finance-connector:#77776E;--finance-selected:#F2EDE0;
+
+ --status-success:#3B6454;--status-success-wash:#D6E0D3;
+ --status-warning:#755839;--status-warning-wash:#F3EBD7;--status-error:#864352;
+ --product-danger:var(--status-error);
+ --workie-loading-fill:#DCDBD3;
+ --workie-time-landing:400ms;--workie-time-waterfall:350ms;--workie-time-loading:1.45s;
 }
 :root.dark {
  --product-paper:#1B1B1B;--product-surface:#282828;--product-elevated:#303030;--product-selected:#403536;
- --product-heading:#F0EEEC;--product-ink:#D6D2D0;--product-financial-positive:#A3D7C7;--product-secondary:#AAA5A3;--product-accent:#D8AAA5;
- --product-muted:var(--product-secondary);--product-action:var(--product-accent);
- --product-on-action:#1B1B1B;--product-line:#484545;--product-control-edge:#8F8984;
+ --product-heading:#F0EEEC;--product-ink:#D6D2D0;--product-secondary:#AAA5A3;--product-accent:#D8AAA5;
+ --product-on-action:#1B1B1B;--product-line:#484545;--product-control-edge:#8F8984;--product-focus:#D8AAA5;
  --product-well:var(--product-elevated);--product-glow:#393939;
- --product-shadow:0 1px 0 #f0eeec0a inset,0 12px 28px #10101036;
+ --workie-primary-face:#D6D2D0;--workie-primary-ink:#282828;--workie-primary-edge:transparent;
+ --product-highlight:#ffffff0e;--product-lift:0 4px 12px #10101034;
+ --product-shadow:inset 0 1px var(--product-highlight),0 9px 22px #10101036;
  --product-backdrop:color-mix(in srgb,#1B1B1B 50%,transparent);
+
+ --product-financial-positive:#A3D7C7;--product-financial-negative:#F1AFB7;
+ --finance-paid:#78AE9B;--finance-credit:#78AE9B;--finance-debit:#CA8993;
+ --finance-plot-ink:#ADC6D0;--finance-plot-soft:#3A484E;--finance-grid:#484747;
+ --finance-connector:#A19D96;--finance-selected:#333130;
+
+ --status-success:#A6CBB7;--status-success-wash:#2B3B34;
+ --status-warning:#E3C694;--status-warning-wash:#3D352B;--status-error:#EDACB4;
+ --workie-loading-fill:#454343;
 }
 :root.dark :is(#nextgen-workspace,#ng-editor,.ng-workie-surface,.ng-search-dialog) :is(h1,h2,h3,h4) {
  color:var(--product-heading);
@@ -41,10 +63,11 @@ body.ng-active {--ui-font:'Workie Inter',-apple-system,BlinkMacSystemFont,'Segoe
  --p4-ink:var(--product-ink);--p4-secondary:var(--product-muted);--p4-line:var(--product-line);--p4-accent:var(--product-action);--p4-select:var(--product-selected);
 }
 #nextgen-workspace :is(.ng-terminal-board,.v3-instrument,.p4-board,.p4-list,.p4-detail,.ng-settings-pane,.ng-finance-panel,.ng-weekly-formula,.ng-week-savings-chart) {
- border-color:var(--product-line);background:var(--product-surface);border-radius:18px;box-shadow:none;
+ border-color:var(--product-line);background:var(--product-surface);border-radius:18px;
+ box-shadow:inset 0 1px var(--product-highlight);
 }
 #nextgen-workspace .ng-home-milestones,#nextgen-workspace .ng-header-tools,#ng-mobile-navigation {background:var(--product-elevated);border-color:var(--product-line);}
-:is(#nextgen-workspace,.ng-workie-surface,#ng-editor) :is(button,summary,input,textarea,select):focus-visible {outline:2px solid var(--product-action);outline-offset:3px;}
+:is(#nextgen-workspace,.ng-workie-surface,#ng-editor) :is(button,summary,input,textarea,select):focus-visible {outline:2px solid var(--product-focus);outline-offset:3px;}
 .ng-search-dialog,.ng-workie-surface {color:var(--product-ink);background:var(--product-surface);border-color:var(--product-line);border-radius:18px;font-family:var(--ui-font);}
 .ng-workie-surface::backdrop,.ng-search-dialog::backdrop {background:var(--product-backdrop);backdrop-filter:none;}
 :is(.ng-workie-surface,.workie-inline-editor,#nextgen-workspace) :is(input,textarea,select) {color:var(--product-ink);accent-color:var(--product-action);}
@@ -67,7 +90,7 @@ body.ng-active {--ui-font:'Workie Inter',-apple-system,BlinkMacSystemFont,'Segoe
 .workie-nav-indicator {position:absolute;z-index:-1;inset:0 auto auto 0;border-radius:999px;background:var(--product-selected);border:1px solid var(--product-control-edge);box-sizing:border-box;pointer-events:none;}
 .ng-active #ng-mobile-navigation::before {content:none;}
 .v3-chart-columns {position:relative;isolation:isolate;}
-.v3-category-indicator {position:absolute;inset:0 auto auto 0;z-index:-1;border:1px solid var(--product-action);border-radius:14px;background:var(--product-selected);pointer-events:none;box-sizing:border-box;}
+.v3-category-indicator {position:absolute;inset:0 auto auto 0;z-index:-1;border:1px solid var(--finance-connector);border-radius:14px;background:var(--finance-selected);pointer-events:none;box-sizing:border-box;}
 .v3-chart-columns .v3-chart-category[aria-pressed=true] {background:transparent;box-shadow:none;}
 .ng-terminal-landing {position:relative;border:1px solid var(--product-line);border-radius:24px;background:linear-gradient(130deg,var(--product-surface),var(--product-elevated));padding:clamp(1.4rem,5vw,4rem);box-shadow:var(--product-shadow);}
 .ng-landing-brand h1 {color:var(--product-ink);}

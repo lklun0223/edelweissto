@@ -112,17 +112,17 @@
   inset: 0 auto 0 50%;
   width: 50%;
   border-radius: 999px;
-  background: linear-gradient(90deg,var(--product-action),color-mix(in srgb,var(--product-action),var(--product-surface) 25%));
+  background: linear-gradient(90deg,var(--finance-credit),color-mix(in oklch,var(--finance-credit),var(--product-surface) 16%));
   transform-origin: left;
   transform: scaleX(var(--week-positive,0));
 }
 .ng-week-track i[data-side="negative"] {
   inset: 0 50% 0 auto;
-  background: var(--product-danger);
+  background: linear-gradient(270deg,var(--finance-debit),color-mix(in oklch,var(--finance-debit),var(--product-surface) 16%));
   transform-origin: right;
   transform: scaleX(var(--week-negative,0));
 }
-.ng-weekly [data-negative="true"] { color: var(--product-danger); }
+.ng-weekly [data-negative="true"] { color: var(--product-financial-negative); }
 .ng-week-equation {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);

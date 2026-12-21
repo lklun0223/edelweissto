@@ -389,8 +389,8 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
 .ng-skeleton-panel{display:grid;gap:.7rem;min-inline-size:0;padding:clamp(.75rem,2cqi,1.2rem);
   background:var(--product-surface);border:1px solid var(--product-line);border-radius:12px;}
 .ng-skeleton-line,.ng-skeleton-chart i{
-  display:block;background:var(--product-line);border-radius:4px;
-  animation:workie-skeleton 1.45s ease-in-out infinite alternate;
+  display:block;background:var(--workie-loading-fill);border-radius:4px;
+  animation:workie-skeleton var(--workie-time-loading) ease-in-out infinite alternate;
 }
 .ng-skeleton-line{inline-size:min(100%,var(--skeleton-width));block-size:var(--skeleton-height);}
 .ng-skeleton-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1rem;align-items:center;

@@ -13,13 +13,14 @@
 .ng-fx-table :is(th,td){padding:.38rem .48rem;border-block-end:1px solid var(--product-line);text-align:start;white-space:nowrap;}
 .ng-fx-table :is(th,td):first-child{padding-inline-start:0;}
 .ng-fx-trends{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.75rem;}
-.ng-fx-trend{margin:0;padding:.55rem .68rem;border:1px solid var(--product-line);border-radius:.55rem;}
+.ng-fx-trend{margin:0;padding:.55rem .68rem;border:1px solid var(--finance-grid);border-radius:.55rem;
+  background:linear-gradient(155deg,var(--product-surface),color-mix(in oklch,var(--finance-plot-soft),var(--product-surface) 56%));}
 .ng-fx-trend figcaption{font-size:.75rem;font-weight:650;}
 .ng-fx-trend small{font-size:.72rem;color:var(--product-muted);}
 .ng-fx-trend svg{width:100%;max-height:4rem;display:block;}
-.ng-fx-trend polyline{fill:none;stroke:var(--product-muted);stroke-width:1.4;stroke-dasharray:5 3;}
-.ng-fx-trend circle{fill:var(--product-muted);}
-.ng-fx-trend circle[data-actual=true]{fill:var(--product-accent);}
+.ng-fx-trend polyline{fill:none;stroke:var(--finance-plot-ink);stroke-width:1.4;stroke-dasharray:5 3;}
+.ng-fx-trend circle{fill:var(--finance-plot-ink);}
+.ng-fx-trend circle[data-actual=true]{fill:var(--finance-paid);}
 .ng-fx-row-actions{display:flex;gap:.25rem;}
 .ng-fx-table tbody :is(th,.ng-money){font-size:14px;}
 .ng-fx-table td small{display:block;}

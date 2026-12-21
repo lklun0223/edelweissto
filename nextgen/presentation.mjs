@@ -52,7 +52,7 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
   }
   for(const [index,row] of chart.rows.entries()) {
     const fill=(field,style)=>h('span',{class:'v3-chart-fill v3-chart-'+style,'data-allocation':row.id+'-'+field,
-      'data-allocation-axis':'y',style:'transform:scaleY('+allocationFraction(row,field)+')'});
+      style:'height:'+allocationFraction(row,field)*100+'%'});
     const control=h('button',{class:'v3-chart-category',type:'button','data-category':row.id,'aria-pressed':'false',
       'aria-label':tr(row.name)+'. '+tr('Estimated total cost')+' '+amount(row.cost)+'. '+tr('Still to pay')+' '+amount(row.target),
       onclick:()=>inspect(row,{animate:true}),
@@ -65,7 +65,8 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
         inspect(chart.rows[choice],{animate:true});
       }},
       h('span',{class:'v3-chart-slot','aria-hidden':'true',style:'--floor:'+row.start+'%;--height:'+row.width+'%;--rim:'+(row.start+row.width)+'%'},
-        row.cost===0?h('span',{class:'v3-chart-zero'},amount(0)):known&&row.cost!==null&&row.width>0?h('span',{class:'v3-chart-block','data-known':String(row.gap!==null)},
+        row.cost===0?h('span',{class:'v3-chart-zero'},amount(0)):known&&row.cost!==null&&row.width>0?h('span',{class:'v3-chart-block',
+          'data-known':String(row.gap!==null),'data-unfunded':String(row.gap>0)},
           fill('expected','allocated'),fill('paid','paid')):
           row.cost===null?h('span',{class:'v3-structure-block','aria-hidden':'true'}):null,
         known&&index<chart.rows.length-1?h('span',{class:'v3-chart-link'}):null),

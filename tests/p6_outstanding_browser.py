@@ -29,7 +29,7 @@ def scope_and_finance(page, url, dark):
     expect(theme).to_have_attribute('aria-pressed', str(dark).lower())
     expect(page.locator('.v3-chart-legend')).to_contain_text('Allocated funding')
     palette = page.locator('.v3-chart-legend').evaluate("node=>getComputedStyle(node).getPropertyValue('--v3-allocated').trim().toUpperCase()")
-    assert palette == '#EDC99D', palette
+    assert palette == ('#F1E2BF' if dark else '#F3E5BC'), palette
     expect(page.locator('.ng-undo-tools button')).to_have_count(1)
     positive = 'rgb(163, 215, 199)' if dark else 'rgb(36, 102, 88)'
     expect(page.locator('.ng-terminal-metric[data-finance-metric=projected] dd[data-positive=true]')).to_have_css('color', positive)
