@@ -664,6 +664,19 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
 
   function editProposedFields(index,batch,records) {
     const op=batch.operations[index],original=op.data??op.changes;
+    const change=plan.prepared.diff.find(item=>item.operationIndex===index);
+    const fxLinks=op.entity==='fx_plan'?{from_account_id:['HKD'],cash_account_id:['EUR','CASH'],bank_account_id:['EUR','BANK']}:
+      op.entity==='fx_exchange'?{from_account_id:['HKD'],to_account_id:['EUR']}:
+      op.entity==='balance'&&change?.after.scope==='ACCOUNT'?{account_id:[change.after.currency]}:{};
+    let accounts=[];
+    if(Object.keys(original).some(key=>key==='allocations'||Object.hasOwn(fxLinks,key))){
+      const aliases=new Map(plan.prepared.diff.flatMap(item=>{
+        const alias=batch.operations[item.operationIndex].local_ref;
+        return alias?[[item.record_id,'$ref:'+alias]]:[];
+      }));
+      accounts=[...records.values()].filter(row=>row.entity==='account')
+        .map(row=>({...row,id:aliases.get(row.id)??row.id}));
+    }
     const fields=new Map();
     const panel=h('div',{class:'ng-ai-field-editor'});
     const note=h('p',{role:'status',class:'ng-caption'});
@@ -674,18 +687,16 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         return editor;
       }
       const rule=schema[op.entity][key];
-      if(rule.type==='fx-allocations'){
-        const aliases=new Map(plan.prepared.diff.flatMap(change=>{
-          const alias=batch.operations[change.operationIndex].local_ref;
-          return alias?[[change.record_id,'$ref:'+alias]]:[];
-        }));
-        const accounts=[...records.values()].filter(row=>row.entity==='account'&&row.data.currency==='EUR')
-          .map(row=>({...row,id:aliases.get(row.id)??row.id}));
-        const editor=fxAllocationEditor({h,button,tr,value,accounts});
+      if(key==='allocations'){
+        const editor=fxAllocationEditor({h,button,tr,value,accounts:accounts.filter(row=>row.data.currency==='EUR'),
+          projection:op.entity==='fx_projection'});
         fields.set(key,editor);
         return editor.element;
       }
-      const input=rule.enum?h('select',{},...rule.enum.map(id=>h('option',{value:id},
+      const fxLink=fxLinks[key];
+      const input=fxLink?h('select',{},h('option',{value:''},tr('Choose…')),
+        ...accounts.filter(row=>row.data.currency===fxLink[0]&&(!fxLink[1]||row.data.kind===fxLink[1]))
+          .map(row=>h('option',{value:row.id},row.data.description))):rule.enum?h('select',{},...rule.enum.map(id=>h('option',{value:id},
         fieldValue(op.entity,{[key]:id},key)))):h('input',{type:rule.type==='boolean'?'checkbox':'text'});
       if(rule.type==='boolean')input.checked=value;
       else input.value=typeof value==='object'&&value!==null?JSON.stringify(value):value??'';
@@ -702,7 +713,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
             continue;
           }
           const rule=schema[op.entity][key];
-          if(rule.type==='fx-allocations'){target[key]=input.read();continue;}
+          if(key==='allocations'){target[key]=input.read({validate:true});continue;}
           const value=input.value;
           target[key]=rule.type==='boolean'?input.checked:value===''&&rule.nullable?null:
             ['shares','references','coordinates'].includes(rule.type)?JSON.parse(value):

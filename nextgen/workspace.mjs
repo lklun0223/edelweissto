@@ -28,7 +28,7 @@ import {actionIcons,adaptiveChrome,positionActionPopup,displayedNumbers,installC
 import {celebrationsEnabled,exchangeProgress,setCelebrations,journeySettings,journeyTimeline,
   journeyThresholds,milestones as journeyTitles,recordJourneyChange,setJourneyTarget,tripMotifs} from './exchange-progress.mjs';
 import {displayQuote,planningOverride,rateIsStale,rateRequirements,valuationLedger} from './rates.mjs';
-import {fxPosition,fxManagement,starterFxOperations,fxAllocationEditor} from './fx-management.mjs';
+import {fxEntryCard,fxManagement,starterFxOperations,fxAllocationEditor,fxLegacyFields} from './fx-management.mjs';
 import {currencyInstrument} from './currency-centre.mjs';
 import {exportWorkData,inspectWorkData,requireWorkScope} from './work-data.mjs';
 import {clone,today,cents,expenseClassification,prepareBatch,reconcileBalance,quote,convert,paymentValue,isBudgetPayment,weeklyBalanceEffect,billOccurrences,workIncome,generateSeries,activeBudget,accountBalances,isSnapshotSettlement,includedExpenseDetails,emptyLedger} from './ledger.mjs';
@@ -629,9 +629,9 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   lesson_date:'Lesson date (optional)',end_time:'End time',rate_override:'Hourly rate override',
   related_id:'Original record',budget_item_id:'Budget item',rule_id:'Bill rule',trip_id:'Journey',
   included_in_general_id:'Included in General total',
-  display_order:'Housing order',payment_method:'Payment Method',account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'Citi EUR account',
-  allocations:'Account allocations',remaining_eur:'Remaining Planned FX (EUR reference)',cash_target:'EUR Cash target',bank_target:'Citi EUR target',reserved_hkd:'HKD Reserved Funds',cash_eur:'EUR Cash allocation',
-  bank_eur:'Projected Citi EUR balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening Citi EUR',
+  display_order:'Housing order',payment_method:'Payment Method',account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'EUR bank account',
+  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'Remaining Planned FX (EUR reference)',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
+  bank_eur:'Projected bank balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening bank balance',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
   fee_expense_id:'Existing fee expense',provider:'Exchange provider',source_id:'Related source',note:'Notes',income:'Stored lesson income',
@@ -654,8 +654,11 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});
   const lookup=id=>(records instanceof Map?records.get(id):records.find(row=>row.id===id))?.data.description??id;
   if(key===recommendationField)return recommendationLabels(value).join(' · ')||tr('None');
-  if(rule?.type==='fx-allocations')return value.map(row=>lookup(row.account_id)+' · '+tr('Target')+' '+
-    amount(cents(row.target_eur),'EUR',{native:true})+' · '+tr('Opening balance')+' '+amount(cents(row.opening_eur),'EUR',{native:true})).join(' / ')||'—';
+  if(key==='allocations'){
+    const money=value=>value==null?tr('Not set'):amount(cents(value),'EUR',{native:true});
+    return value.map(row=>lookup(row.account_id)+' · '+(entity==='fx_projection'?money(row.balance_eur):
+      tr('Target')+' '+money(row.target_eur)+' · '+tr('Opening balance')+' '+money(row.opening_eur))).join(' / ')||'—';
+  }
   if(rule?.type==='shares')return value.map(row=>row.name+' · '+Math.round(row.share*100)+'%').join(' · ');
   if(rule?.type==='references')return value.map(lookup).join(' · ')||'—';
   if(importRegistry[entity]?.references.includes(key))return lookup(value);
@@ -2995,10 +2998,10 @@ function walletHistory(host=content) {
 }
 function inputFor(key,rule,value) {
   let control;
-  if(rule.type==='fx-allocations'){
+  if(key==='allocations'){
     const hidden=h('input',{type:'hidden',name:key,value:value?JSON.stringify(value):''});
     const accounts=ledger.records.filter(row=>row.entity==='account'&&row.data.currency==='EUR');
-    const {element,read}=fxAllocationEditor({h,button,tr,value,accounts});
+    const {element,read}=fxAllocationEditor({h,button,tr,value,accounts,projection:editing.entity==='fx_projection'});
     element.addEventListener('input',()=>{
       hidden.value=JSON.stringify(read());
       form.dataset.dirty='true';
@@ -3038,8 +3041,11 @@ function inputFor(key,rule,value) {
     balance_id:['balance'],series_id:['lesson_series'],owner_id:Object.keys(schema),source_id:['student','lesson'],included_in_general_id:['expense'],
     fee_expense_id:['expense'],related_id:['grant','loan','expense','cash_event','budget_item','trip_budget_item']};
   if(rule.enum || links[key]) {
+    const fxAccountType=['fx_plan','fx_exchange'].includes(editing?.entity)?
+      {from_account_id:['HKD'],to_account_id:['EUR'],cash_account_id:['EUR','CASH'],bank_account_id:['EUR','BANK']}[key]:null;
     const choices=rule.enum??ledger.records.filter(row=>links[key].includes(row.entity)&&row.id!==editing?.row?.id&&
-      (key!=='included_in_general_id'||row.data.type==='GENERAL'&&row.data.entry_week)).map(row=>row.id);
+      (key!=='included_in_general_id'||row.data.type==='GENERAL'&&row.data.entry_week)&&
+      (!fxAccountType||row.data.currency===fxAccountType[0]&&(!fxAccountType[1]||row.data.kind===fxAccountType[1]))).map(row=>row.id);
     control=h('select',{},h('option',{value:''},tr(['payment_method','account_id'].includes(key)?'Unspecified':rule.optional?'Optional':'Choose…')),
       ...choices.map(choice=>h('option',{value:choice},rule.enum?tr(optionLabels[choice]??choice):ledger.records.find(row=>row.id===choice)?.data.description??choice)));
     control.value=value??'';
@@ -3116,6 +3122,8 @@ function edit(entity,row=null,defaults={},options={}) {
   const core=paymentFor||view in folioTitles?principal[entity]:null;
   const mainFields=core?h('div',{class:'ng-form-grid folio-editor-fields'}):null;
   const fields=new Map();
+  const legacyFx=fxLegacyFields[entity]??[];
+  const legacyGrid=h('div',{class:'ng-form-grid'});
   const context=h('fieldset',{class:'ng-form-context ng-form-grid'},h('legend',{},tr('Details and references')));
   const contextual=new Set(['source','source_date','confidence','note','related_id','budget_item_id','trip_id','rule_id','completed_on',
     'balance_id','account_id','owner_id','after_balance','voided','settlement_hkd']);
@@ -3133,6 +3141,10 @@ function edit(entity,row=null,defaults={},options={}) {
     const effective=entity==='expense'&&key==='type'&&row?expenseClassification(ledger,row):null;
     const value=weeklyIncomeWeek&&key==='date'&&row?.data.receipt_week===weeklyIncomeWeek?'':effective==='ARCHIVE'?
       row.data[key]??fallback[key]:effective??row?.data[key]??defaults[key]??fallback[key];
+    if(legacyFx.includes(key)){
+      if(row&&legacyFx.some(field=>row.data[field]!=null))legacyGrid.append(inputFor(key,rule,value));
+      continue;
+    }
     const linkedFields=entity==='expense'?['budget_item_id','trip_id','category']:['related_id','kind'];
     const tutoringField=['student_id','lesson_date','start_time','end_time','duration'].includes(key);
     if(['entry_week','entry_created_at','retrieved','display_order'].includes(key)||row?.data.entry_week&&['date','type'].includes(key)||
@@ -3225,6 +3237,8 @@ function edit(entity,row=null,defaults={},options={}) {
     form.append(grid);
     if(context.children.length>1)form.append(context);
   }
+  if(legacyGrid.hasChildNodes())form.append(h('details',{class:'ng-secondary'},
+    h('summary',{},tr('Legacy FX fields')),legacyGrid));
   if(entity==='fx_exchange'){
     const eur=form.elements.namedItem('eur_received'),hkd=form.elements.namedItem('hkd_paid'),fee=form.elements.namedItem('fee_hkd');
     const output=h('output',{class:'ng-caption','aria-live':'polite'});
@@ -3330,14 +3344,16 @@ async function submitEditor(event) {
     const revision=ledger.revision;
     for(const [key,rule] of Object.entries(schema[entity])) {
       const control=form.elements.namedItem(key);
-      if(key==='retrieved'||key===recommendationField||key==='weekly_balance_effect'||key==='settlement_hkd'&&weeklyIncomeWeek)continue;
+      if((fxLegacyFields[entity]?.includes(key)&&(!control||!control.value&&!Object.hasOwn(row?.data??{},key)))||
+        key==='retrieved'||key===recommendationField||
+        key==='weekly_balance_effect'||key==='settlement_hkd'&&weeklyIncomeWeek)continue;
       if(key==='type'&&entity==='expense'&&row&&expenseClassification(ledger,row)==='ARCHIVE'&&!control.dataset.explicitType)continue;
       if(rule.type==='boolean') data[key]=control.type==='hidden'?control.value==='true':control.checked;
       else if(control.value==='') {
         if(rule.nullable) data[key]=null;
         else if(rule.allowEmpty) data[key]='';
         else if(!rule.optional) data[key]='';
-      } else data[key]=['shares','references','fx-allocations'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
+      } else data[key]=key==='allocations'||['shares','references'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
         rule.type==='currency'?control.value.toUpperCase():control.value;
     }
     if(Object.hasOwn(schema[entity],recommendationField)){
@@ -5513,17 +5529,11 @@ function preDeparture() {
   const settlement=report.observed!==null?tr('Confirmed Sunday balance'):
     tr(report.end>today()?'Week in progress':report.estimate===null?incompleteWeekStatus(report):'Settlement pending');
   const finances=h('div',{class:'ng-pre-finances'},weeklyFormulaPanel(report,settlement),weeklyRecords(report));
-  const rate=displayQuote(ledger,'EUR'),fxState=fxPosition(ledger,rate);
-  const holdings=fxState.totalHoldings;
-  const fx=h('button',{type:'button',class:'ng-prep-fx-card','aria-label':tr('FX Management'),onclick:()=>openPrepTool('fx')},
-    icon('ArrowLeftRight'),h('span',{},h('strong',{},tr('FX Management')),
-      h('small',{},holdings===null?tr('Holdings and exchange plan'):tr('Recorded EUR holdings')+' · '+amount(holdings,'EUR',{native:true})),
-      rate?h('small',{},'EUR / HKD '+rate.rate):null),icon('ChevronRight'));
+  const fx=fxEntryCard({h,tr,icon,ledger,moneyText,open:()=>openPrepTool('fx')});
   const work=actionButton('Work and income','BriefcaseBusiness',()=>{
     secondarySections.add('income');openPrepTool('work');
   },{kind:'navigation'});
   const transactions=actionButton('Transactions and bills','ReceiptText',()=>openPrepTool('transactions'),{kind:'navigation'});
-  fx.dataset.prepTool='fx';
   work.dataset.prepTool='work';
   transactions.dataset.prepTool='transactions';
   const tools=h('nav',{class:'ng-prep-utilities','aria-label':tr('Preparation tools')},fx,work,transactions);

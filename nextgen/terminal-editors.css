@@ -339,7 +339,7 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
 #nextgen-workspace .ng-prep-utilities{
  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:var(--ng-panel-gap);
 }
-#nextgen-workspace .ng-prep-utilities>.ng-button:first-child{grid-column:1/-1;}
+#nextgen-workspace .ng-prep-utilities>.ng-prep-fx-card{grid-column:1/-1;}
 #nextgen-workspace .ng-prep-utilities>.ng-button{
  justify-content:flex-start;text-align:start;min-block-size:44px;padding-inline:clamp(.45rem,2vw,.8rem);
  border:1px solid var(--product-line);background:var(--product-surface);border-radius:var(--ng-panel-radius);

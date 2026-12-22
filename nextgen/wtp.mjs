@@ -134,7 +134,7 @@ export const schema = {
   fx_plan:{description:text,start_date:date,cash_account_id:reference,bank_account_id:reference,from_account_id:reference,
     allocations:{type:'fx-allocations',optional:true},cash_target:optionalAmount,bank_target:optionalAmount,reserved_hkd:optionalAmount,
     cash_opening:optionalAmount,bank_opening:optionalAmount,remaining_eur:optionalAmount},
-  fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,cash_eur:optionalAmount,
+  fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,allocations:{type:'fx-projection-allocations',optional:true},cash_eur:optionalAmount,
     bank_eur:optionalAmount,reserve_hkd:optionalAmount,reference_cost_hkd:optionalAmount,note},
   fx_exchange:{description:text,date,hkd_paid:amount,eur_received:amount,
     from_account_id:text,to_account_id:text,fee_hkd:optionalAmount,fee_expense_id:reference,
@@ -179,7 +179,16 @@ export function aiRecordModule(row,fxAccounts){
     row.entity==='account'&&(row.data.currency==='EUR'||row.data.currency==='HKD'&&fxAccounts.has(row.id)))return 'fx';
   return aiImportRegistry[row.entity]?.module;
 }
-export const aiFxRules='Use ADD for new records and UPDATE by exact ID and revision for existing records. For an existing plan or month, request its selected ID and revision and use UPDATE. FX targets use fx_plan. Set cash_target and bank_target for EUR Cash and Citi EUR, cash_opening and bank_opening for known opening balances, reserved_hkd for HKD Reserved Funds and remaining_eur for a manually supplied remaining amount in EUR (only when linked exchange history cannot calculate it). For flexible plans use allocations, an array of {account_id,target_eur,opening_eur}, one per EUR account. Only enter known targets and opening balances. Omit unknown amounts. This list supersedes the two legacy cash and bank slots when nonempty. Use [] to return to the saved legacy slots and omit allocations on UPDATE to preserve them. Use documented accounts. If the user asks to add a real account and supplies its name, kind and currency, use an account ADD with a local_ref and reference it in the same batch. Never invent accounts, balances or zeroes. Monthly fields are planned_eur, cash_eur, bank_eur and reserve_hkd. A monthly forecast is fx_projection with period YYYY-MM; match the saved record ID and revision if that forecast month exists. Patch only the requested fields; do not recalculate other months. reference_cost_hkd is historical reference only. An actual dated snapshot uses balance with scope ACCOUNT and the exact linked FX account_id; keep its original currency and as_of date. An actual transaction uses fx_exchange only after confirmation. The source is HKD, destination EUR, hkd_paid is total including any fee_hkd, and eur_received is the amount delivered. Keep the provider and existing fee_expense_id only when documented. Do not reconstruct transactions from snapshots or create expenses from FX records.';
+export const aiFxRules=[
+  'Use ADD for confirmed new records and UPDATE by exact selected ID and revision for existing records.',
+  'Actual dated EUR holdings use balance with scope ACCOUNT, the confirmed EUR amount, currency EUR, as_of date, and exact account_id. Update an existing snapshot for the same account and date. Ask for any missing required details.',
+  'Completed exchanges use fx_exchange only when confirmed. Provide the actual date, source HKD and destination EUR account IDs, total hkd_paid including any fee_hkd, and actual eur_received. Keep the documented provider or existing fee_expense_id only when supplied. A forecast or balance alone cannot establish a transaction. Do not create expenses or links to Budget records.',
+  'Workie uses a dated balance as the account total through that date, including same-day activity. A separately confirmed exchange may be recorded in history, but must never be added again to the balance. Plan opening amounts describe the start of the plan day, before that day’s exchanges.',
+  'Departure targets use fx_plan with allocations: [{account_id,target_eur,opening_eur}], one entry per EUR account. Enter only confirmed opening amounts and agreed targets. reserved_hkd is a plan figure. Use remaining_eur only for a separately supplied planning reference.',
+  'Monthly forecasts use fx_projection with period YYYY-MM, planned_eur for new EUR to exchange that month, allocations: [{account_id,balance_eur}] for its projected month-end EUR balances, and reserve_hkd for projected HKD reserve. reference_cost_hkd is historical reference only. Update the same month by ID and revision. Forecast values never create actual balances or exchanges.',
+  'A nonempty allocations list takes precedence over legacy cash and bank fields. Omit the list on UPDATE to keep it, or replace it with the full desired list. Preserve legacy values as recorded. Use [] only to restore the legacy fields or explicitly clear the list.',
+  'Use existing account IDs. If the user confirms a new account and supplies its name, kind and currency, ADD account with local_ref and use $ref:alias. Do not invent accounts, balances or zeroes. Use zero only when explicitly supplied.',
+].join(' ');
 const tutoringFields={
   income_entry:new Set(['source_id']),
   cash_event:new Set(['student_id','work_income_id','included_work_ids','lesson_date','start_time','end_time','duration']),
@@ -306,16 +315,17 @@ function validateFields(fields, entity, path, patch, asOf) {
     } else if (rule.type==='payment-recommendations') {
       const error=recommendationError(value);
       if(error)problem(where,error);
-    } else if (rule.type==='fx-allocations') {
+    } else if (['fx-allocations','fx-projection-allocations'].includes(rule.type)) {
       if(!Array.isArray(value)||value.length>100)problem(where,'expected up to 100 EUR account allocations');
       const accounts=new Set();
+      const amounts=rule.type==='fx-allocations'?['target_eur','opening_eur']:['balance_eur'];
       for(const [index,row] of value.entries()){
         const path=where+'['+index+']';
-        keys(row,path,['account_id','target_eur','opening_eur'],['account_id']);
+        keys(row,path,['account_id',...amounts],['account_id']);
         if(typeof row.account_id!=='string'||!row.account_id.trim()||row.account_id.length>180||accounts.has(row.account_id))
           problem(path+'.account_id','expected a distinct EUR account ID');
         accounts.add(row.account_id);
-        for(const key of ['target_eur','opening_eur']){
+        for(const key of amounts){
           const amount=row[key];
           if(amount!=null&&(typeof amount!=='number'||amount<0||!Number.isSafeInteger(Math.round(amount*100))||
             Math.round(amount*100)/100!==amount))problem(path+'.'+key,'expected a non-negative EUR amount with up to two decimals');

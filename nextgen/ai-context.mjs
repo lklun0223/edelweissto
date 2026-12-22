@@ -104,6 +104,8 @@ const typeRules={
   coordinates:'coordinates: 2–500 verified [longitude,latitude] pairs; longitude −180…180, latitude −90…90.',
   shares:'shares: up to 50 {name,share,self} entries with distinct nonempty names. Nonempty lists total 1 and identify exactly one self:true.',
   references:'references: up to 100 distinct existing IDs or batch aliases as allowed for that field.',
+  'fx-allocations':'fx-allocations: up to 100 {account_id,target_eur,opening_eur} entries with distinct EUR account IDs or batch aliases. Amounts use EUR.',
+  'fx-projection-allocations':'fx-projection-allocations: up to 100 {account_id,balance_eur} entries with distinct EUR account IDs or batch aliases. Amounts are projected month-end EUR balances.',
 };
 
 export function conversationInstructions({modules,intent,mode,context,batchId=crypto.randomUUID()}) {

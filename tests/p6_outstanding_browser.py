@@ -156,7 +156,7 @@ def fx_import(page):
     expect(page.locator('.ng-fx-holdings')).to_contain_text('220.00')
     expect(page.locator('.ng-fx-holdings')).to_contain_text('Some accounts have no saved balance')
     expect(page.locator('#ng-fx-history')).to_contain_text('100.00')
-    expect(page.locator('.ng-fx-panel')).to_contain_text('560.00')
+    expect(page.locator('.ng-fx-panel')).to_contain_text('540.00')
     button(page, 'Back to Prep').click()
     expect(page.locator('.ng-prep-fx-card')).to_contain_text('220.00')
     print('FX AI Import review, saved actual EUR holdings, opening allocations and completed exchange passed')

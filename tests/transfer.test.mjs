@@ -137,16 +137,45 @@ test('FX import resolves flexible allocations, snapshots and completed exchanges
       allocations:[{account_id:'$ref:wallet',opening_eur:100,target_eur:500},{account_id:'$ref:safe',target_eur:300}]}),
     add('balance',{description:'Starting balance',amount:50,currency:'EUR',as_of:'2025-01-01',scope:'ACCOUNT',account_id:'$ref:safe'}),
     add('balance',{description:'Wallet today',amount:220,currency:'EUR',as_of:'2025-02-02',scope:'ACCOUNT',account_id:'$ref:wallet'}),
-    add('fx_exchange',{description:'Exchange already made',date:'2025-02-01',hkd_paid:830,eur_received:100,
-      from_account_id:'$ref:fund',to_account_id:'$ref:wallet',fee_hkd:10}));
+    add('fx_exchange',{description:'Exchange on plan start',date:'2025-01-01',hkd_paid:830,eur_received:100,
+      from_account_id:'$ref:fund',to_account_id:'$ref:wallet',fee_hkd:10}),
+    add('fx_exchange',{description:'Exchange included in wallet snapshot',date:'2025-02-02',hkd_paid:166,eur_received:20,
+      from_account_id:'$ref:fund',to_account_id:'$ref:wallet'}),
+    add('fx_exchange',{description:'Exchange after wallet snapshot',date:'2025-02-03',hkd_paid:166,eur_received:20,
+      from_account_id:'$ref:fund',to_account_id:'$ref:wallet'}),
+    add('fx_projection',{description:'March forecast',period:'2025-03',planned_eur:0,
+      allocations:[{account_id:'$ref:wallet',balance_eur:410},{account_id:'$ref:safe',balance_eur:0}]}));
   const {next}=await prepareAIWithRates(emptyLedger(),data,{modules:new Set(['fx'])});
   const position=fxPosition(next,null,'2025-03-01');
   assert.equal(position.totalHoldings,27000);
-  assert.equal(position.remaining,55000);
-  assert.equal(position.converted,10000);
+  assert.equal(position.remaining,51000);
+  assert.equal(position.converted,14000);
+  assert.equal(position.thisMonth,0);
+  assert.deepEqual(position.projections[0].projected.map(({name,balance})=>[name,balance]),[['wallet',41000],['safe',0]]);
+  const start=fxPosition(next,null,'2025-01-01');
+  assert.equal(start.remaining,55000);
+  assert.equal(start.converted,10000);
   const plan=next.records.find(row=>row.entity==='fx_plan');
   const wallet=next.records.find(row=>row.data.description==='wallet');
+  const fund=next.records.find(row=>row.data.description==='fund');
+  const forecast=next.records.find(row=>row.entity==='fx_projection');
   assert.equal(plan.data.allocations[0].account_id,wallet.id);
+  await assert.rejects(prepareAIWithRates(next,batch(update(forecast,{allocations:[{account_id:fund.id,balance_eur:10}]})),
+    {...fx,selection:new Set([forecast.id])}),/distinct EUR account/);
+  await assert.rejects(prepareAIWithRates(next,batch(update(forecast,{allocations:[{account_id:wallet.id,balance_eur:10.001}]})),
+    {...fx,selection:new Set([forecast.id])}),/up to two decimals/);
   await assert.rejects(prepareAIWithRates(next,batch(update(plan,{allocations:[{account_id:wallet.id},{account_id:wallet.id}]})),
     {modules:new Set(['fx']),selection:new Set([plan.id])}),/distinct EUR account/);
+});
+
+test('FX prompts distinguish confirmed holdings, completed exchanges, departure targets and dated forecasts',()=>{
+  const modules=new Set(['fx']);
+  const context=conversationContext([],{selected:new Set(),modules});
+  const prompt=conversationInstructions({modules,context,intent:'both',mode:'new'});
+  assert.match(prompt,/Actual dated EUR holdings use balance with scope ACCOUNT/);
+  assert.match(prompt,/Completed exchanges use fx_exchange only when confirmed/);
+  assert.match(prompt,/Departure targets use fx_plan/);
+  assert.match(prompt,/Monthly forecasts use fx_projection with period YYYY-MM/);
+  assert.match(prompt,/\{account_id,balance_eur\}/);
+  assert.match(prompt,/must never be added again to the balance/);
 });

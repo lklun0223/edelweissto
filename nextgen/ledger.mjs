@@ -667,7 +667,7 @@ export function validateRelations(ledger, operations=new Map()) {
       const id=row.data[key];
       if(id && !entities.includes(records.get(id)?.entity)) reject(row.data.description+' has an invalid '+key,key,row.id,id);
     }
-    if(row.entity==='fx_plan'){
+    if(['fx_plan','fx_projection'].includes(row.entity)){
       const allocationIds=new Set();
       for(const allocation of row.data.allocations??[]){
         const id=allocation.account_id,account=records.get(id);
@@ -675,6 +675,8 @@ export function validateRelations(ledger, operations=new Map()) {
           reject('Choose a distinct EUR account for each allocation.','allocations',row.id,id);
         allocationIds.add(id);
       }
+    }
+    if(row.entity==='fx_plan'){
       if(fxPlan)reject('Only one FX allocation plan can be saved.','description',row.id,fxPlan);
       fxPlan=row.id;
       const {cash_account_id:cash,bank_account_id:bank,from_account_id:from}=row.data;
