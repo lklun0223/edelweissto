@@ -1,4 +1,4 @@
-import {aiImportModules,aiImportRegistry,aiBatchRules,aiUpdateRules,aiSequenceRules,aiTimeRules,refundableRules,aiFxRules,fxAccountIds,aiRecordModule} from './wtp.mjs';
+import {aiImportModules,aiImportRegistry,aiBatchRules,aiUpdateRules,aiSequenceRules,aiTimeRules,refundableRules,aiFxRules,fxAccountIds,aiRecordModule,aiPaymentRules,linkablePayment,costPaymentLink} from './wtp.mjs';
 import {recommendationRules} from './payment-recommendations.mjs';
 
 const privateContextFields=new Set(['contact','address','location']);
@@ -25,10 +25,15 @@ const actuals=new Set(['expense','bill_payment','cash_event','savings_deposit','
 export function conversationContext(records,{selected,modules,related=false,inventory='partial',excluded=new Set()}) {
   const eligible=records.filter(row=>Object.hasOwn(aiImportRegistry,row.entity));
   const accounts=fxAccountIds(records);
-  const moduleOf=row=>aiRecordModule(row,accounts);
-  const scoped=eligible.filter(row=>modules.has(moduleOf(row))&&!excluded.has(row.id));
+  const byId=new Map(records.map(row=>[row.id,row]));
+  const moduleOf=row=>aiRecordModule(row,accounts,byId,modules);
+  const sharingCosts=modules.has('budget')||modules.has('trips');
+  const scoped=eligible.filter(row=>!excluded.has(row.id)&&(modules.has(moduleOf(row))||
+    sharingCosts&&selected.has(row.id)&&linkablePayment(row)));
   const explicit=scoped.filter(row=>selected.has(row.id));
   const dependencies=new Set();
+  const selectedCosts=new Set(explicit.filter(row=>costTypes.has(row.entity)).map(row=>row.id));
+  for(const row of scoped)if(selectedCosts.has(costPaymentLink(row,byId)))dependencies.add(row.id);
   if(related){
     const trips=new Set(explicit.filter(row=>row.entity==='trip').map(row=>row.id));
     const children=scoped.filter(row=>trips.has(row.data.trip_id)&&
@@ -150,10 +155,11 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     [...types].map(type=>typeRules[type]).filter(Boolean).join('\n'),
     money&&!(modules.size===1&&modules.has('fx'))?'Keep plans, estimates and actual payments separate. Do not convert original amounts, invent rates, or use a reference quote for settlement_hkd. The latter is only a verified HKD settlement. Preserve linked payments on edits unless the owner confirms otherwise.':'',
     entities.some(entity=>costTypes.has(entity))?refundableRules+' '+recommendationRules:null,
-    entities.some(entity=>costTypes.has(entity))?'Housing display order: use display_order only on HOUSING costs. Lower positive integers appear first, null restores default order. To reorder existing items, UPDATE only display_order using explicitly selected IDs and revisions. Never change amounts or add replacement records.':'',
+    entities.some(entity=>costTypes.has(entity))?'Preserve the existing display order. New items append to their category.':'',
+    entities.some(entity=>['expense','cash_event'].includes(entity))?aiPaymentRules:'',
     entities.some(entity=>costTypes.has(entity))?'Assign the financial category by type (insurance and general administration: OTHERS). Avoid counting both a lump sum and its breakdown. A Trip cost links by trip_id.':'',
     entities.includes('itinerary_stage')?'Each stage links to its Trip and has a unique active sequence. Link budget_item_id only to a cost of the same Trip. Use both endpoints for transport and one known location for a Stay. Use verified exact place names and countries, paired coordinates and sourced route geometry; omit unverified coordinates and geometry. Exact times need a location and IANA zone. Keep approximate duration separate and use local dates when exact times are unknown. Preserve planning and verified booking status independently. A stage does not create a payment.':'',
-    entities.some(entity=>actuals.has(entity)&&entity!=='balance')?'Use actual dates for linked payments; never fabricate receipts. Linked Budget payments and their refunds default to BUDGET_ONLY. Use TRACKED only when explicitly confirmed and counted once. Preserve weekly_balance_effect on UPDATE unless instructed. Unlinked General weekly expenses and income totals use their Hong Kong week-ending Sunday.':'',
+    entities.some(entity=>actuals.has(entity)&&entity!=='balance')?'Use actual dates for linked payments; never fabricate receipts. New linked payments default to BUDGET_ONLY. A refund inherits its original payment’s weekly treatment. Use TRACKED for a payment affecting weekly funds, and preserve existing weekly treatment unless instructed.':'',
     modules.has('fx')&&entities.some(entity=>aiImportModules.fx.includes(entity))?aiFxRules:'',
     entities.includes('fx_quote')?'Use positive HKD per unit, actual observation date and reliable source. Check existing quotes before adding; conflicting quotes require review.':'',
     money&&modules.has('finance')&&!entities.includes('fx_quote')?'If an exchange-rate record is required, ask for the relevant Finance schema or have the rate added in Workie.':'',

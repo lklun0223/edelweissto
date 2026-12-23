@@ -1,14 +1,16 @@
 import {conversationContext,conversationInstructions,planningModules} from './ai-context.mjs';
 import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
-  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiRecordModule,fxAccountIds} from './wtp.mjs';
+  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiModuleLookup,aiPaymentRules} from './wtp.mjs';
 
 const date='2026-01-04';
 const money={amount:10,currency:'HKD'};
 const plan={...money,category:'TRANSPORT',priority:'MEDIUM',due_date:null,confidence:'ESTIMATE'};
 const samples={
-  budget_item:['Campus transit',plan],trip:['Example visit',{destination:'Brno',status:'PLANNED'},'trip'],
+  budget_item:['Campus transit',plan,'cost'],trip:['Example visit',{destination:'Brno',status:'PLANNED'},'trip'],
   itinerary_stage:['Train to Brno',{trip_id:'$ref:trip',sequence:0,mode:'train',departure_location:'Wien Hauptbahnhof',departure_country:'Austria',arrival_location:'Brno',arrival_country:'Czechia',arrival_lat:49.1922443,arrival_lon:16.6113382,source:'OpenStreetMap relation 438171 via Photon',departure_zone:'Europe/Vienna',arrival_zone:'Europe/Prague',duration_minutes:92,timing:'ESTIMATE',planning_status:'PROPOSED',booking_status:'UNVERIFIED'},null,['trip']],
-  trip_budget_item:['Rail estimate',{...plan,trip_id:'$ref:trip'},null,['trip']],
+  trip_budget_item:['Rail estimate',{...plan,trip_id:'$ref:trip'},'trip-cost',['trip']],
+  budget_payment:['Actual transit payment',{...money,date,type:'SPECIAL',budget_item_id:'$ref:cost',payment_instrument:'Cash'},null,['budget_item']],
+  trip_payment:['Actual rail payment',{...money,date,type:'SPECIAL',budget_item_id:'$ref:trip-cost',payment_instrument:'Wise'},null,['trip_budget_item']],
   income_entry:['Reported income',{...money,date}],
   expense:['Confirmed expense',{...money,date,type:'SPECIAL'}],
   cash_event:['Confirmed receipt',{...money,date,kind:'INCOME'}],grant:['Potential subsidy',{...money,status:'可申請'}],
@@ -23,6 +25,7 @@ const samples={
   fx_projection:['Example monthly forecast',{period:'2027-01',planned_eur:100,reserve_hkd:1500}],
   fx_exchange:['Example recorded conversion',{date,from_account_id:'$ref:account',to_account_id:'$ref:euro',
     hkd_paid:860,eur_received:100,fee_hkd:6,provider:'Example exchange provider'},null,['account','euro']],
+  fx_total:['Example confirmed exchange total',{as_of:date,amount:100}],
   euro:['Example EUR account',{kind:'BANK',currency:'EUR'},'euro'],
   task:['Check travel options',{done:false,trip_id:'$ref:trip',group:'PACKING'},null,['trip']],
   course:['Example course',{credits:3,home_approval:'PENDING',host_approval:'PENDING'}],
@@ -42,14 +45,16 @@ function sampleBatch(entities,batch_id) {
     if(operations.has(key))return;
     const [description,data,alias,dependencies=[]]=samples[key];
     for(const dependency of dependencies)add(dependency);
-    operations.set(key,{op:'ADD',entity:['other','euro'].includes(key)?'account':key,...(alias?{local_ref:alias}:{}),data:{description,...data}});
+    const entity=['other','euro'].includes(key)?'account':key.endsWith('_payment')&&key!=='bill_payment'?'expense':key;
+    operations.set(key,{op:'ADD',entity,...(alias?{local_ref:alias}:{}),data:{description,...data}});
   };
   for(const entity of entities)add(entity);
   return {protocol:'workie-transfer',version:1,batch_id,operations:[...operations.values()]};
 }
 export function transferExample(scope='all',batchId=crypto.randomUUID()) {
   const scopes=Array.isArray(scope)?scope:[scope];
-  const entities=scopes.flatMap(key=>key==='fx'?['fx_projection']:scopeEntities(key));
+  const examples={fx:['fx_projection'],budget:['budget_payment'],trips:['itinerary_stage','trip_payment']};
+  const entities=scopes.flatMap(key=>examples[key]??scopeEntities(key));
   return JSON.stringify(sampleBatch(entities,batchId),null,2);
 }
 
@@ -57,8 +62,9 @@ export const importIntents=Object.freeze({add:'Add new records',update:'Update e
 export {importContext} from './ai-context.mjs';
 
 export function inventoryCoverage(eligible,context,complete) {
-  const accounts=fxAccountIds(eligible);
-  const inventory=(rows,module)=>rows.filter(row=>aiRecordModule(row,accounts)===module);
+  const normalized=eligible.map(row=>({...row,id:row.id??row.record_id}));
+  const moduleOf=aiModuleLookup(normalized);
+  const inventory=(rows,module)=>rows.filter(row=>moduleOf({...row,id:row.id??row.record_id})===module);
   return Object.keys(aiImportModules).map(module=>{
     const total=inventory(eligible,module).length,included=inventory(context,module);
     return {module,count:included.length,coverage:complete||total===included.length&&included.length>0?
@@ -183,6 +189,8 @@ export function describeAIImportFailure(error,source) {
     if(field&&registry?.references.includes(field))
       sections.add('Link with exact existing Workie IDs. Use "$ref:alias" only for a matching ADD local_ref in the same batch. Do not invent links.');
     if(fieldPath?.endsWith('refundable_amount'))sections.add(refundableRules);
+    if(['expense','cash_event'].includes(entity))sections.add(aiPaymentRules);
+    if(['balance','fx_plan','fx_total','fx_exchange','fx_projection'].includes(entity))sections.add(aiFxRules);
     if(fieldPath==='record_id'||fieldPath==='expected_revision'||/record changed/.test(expected)){
       sections.add(aiUpdateRules);
       if(/record changed/.test(expected))

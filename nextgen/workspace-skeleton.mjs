@@ -1,3 +1,8 @@
+export const missingAmountLabel='No saved amount';
+export function unrecordedValue(h,tr){
+  return h('span',{class:'ng-skeleton-line ng-unrecorded',role:'img','aria-label':tr(missingAmountLabel),title:tr(missingAmountLabel)});
+}
+
 // Placeholders describe pending regions. Callers own the request and replace the
 // placeholder on completion, so cached/local content never waits for animation.
 export function workspaceSkeleton(h,layout,label){

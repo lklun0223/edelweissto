@@ -169,17 +169,10 @@ def surface(page):
     touch(client,'touchMove',[(x,y+95)])
     touch(client,'touchEnd',[])
     expect(editor).to_have_count(0)
-    housing=page.locator('.workie-housing-order')
-    housing.locator('summary').click()
-    housing.locator('li').last.scroll_into_view_if_needed()
-    first=housing.locator('.workie-order-grip').first.bounding_box()
-    last=housing.locator('.workie-order-grip').last.bounding_box()
-    x=last['x']+last['width']/2
-    touch(client,'touchStart',[(x,last['y']+last['height']/2)])
-    touch(client,'touchMove',[(x,first['y']+first['height']/2)])
-    touch(client,'touchEnd',[])
-    expect(housing.locator('li').first).to_contain_text('Synthetic housing alternative')
-    button(housing,'Save order').click()
+    housing=page.locator('[data-expense-group="Budget:HOUSING"] .p4-category-records')
+    housing.locator('.p4-row').last.scroll_into_view_if_needed()
+    housing.locator('.p4-row').last.press('Alt+ArrowUp')
+    expect(housing.locator('.p4-row').first).to_contain_text('Synthetic housing alternative')
     page.wait_for_function("""async()=> {
       const {readLedger}=await import('./nextgen/repository.mjs');
       return (await readLedger()).records.some(row=>row.id==='p6-housing'&&row.data.display_order===1);

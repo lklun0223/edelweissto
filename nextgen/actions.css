@@ -66,13 +66,22 @@ details[data-action-menu][open]::details-content{opacity:1;translate:0 0}
 .p4-record-options>div>.p4-danger:first-of-type{margin-block-start:.15rem;}
 .p4-overflow>summary svg path{stroke-linecap:round;stroke-width:2.85;}
 #nextgen-workspace .p4-commands{border:0;border-radius:9px;padding:.22rem;gap:.16rem;}
-#nextgen-workspace .p4-route-controls button,
-#nextgen-workspace .p4-detail-actions .p4-payment-action{
+#nextgen-workspace .p4-route-controls button{
  --action-face:var(--product-elevated);--action-hover:var(--product-selected);
  --action-pressed:color-mix(in srgb,var(--product-selected) 85%,var(--product-ink));
  box-shadow:inset 0 0 0 1px var(--product-line);
 }
-#nextgen-workspace .p4-detail-actions .p4-payment-action{font-weight:710;}
+#nextgen-workspace .p4-detail-actions .p4-payment-action{
+  --action-face:var(--product-selected);--action-hover:var(--workie-command-hover);
+  --action-pressed:var(--workie-command-pressed);font-weight:650;
+}
+#nextgen-workspace .ng-header-tools{padding:.16rem;gap:.12rem;flex-wrap:nowrap;align-items:center;}
+#nextgen-workspace .ng-header-tools button{
+  inline-size:var(--action-min-inline,2.25rem);min-inline-size:2.25rem;block-size:2.25rem;min-block-size:2.25rem;
+  justify-content:center;padding:0;border:0;border-radius:50%;
+}
+#nextgen-workspace .ng-header-tools button:is(:hover,[aria-pressed=true]){background:var(--workie-command-hover);}
+#nextgen-workspace .ng-header-tools button:active{background:var(--workie-command-pressed);}
 @media(max-width:720px),(pointer:coarse){
  :is(#nextgen-workspace,#ng-editor,.ng-search-dialog,.ng-workie-surface,.workie-inline-editor)
  :is(button.ng-button,button.p4-btn,details[data-action-menu]>summary):not(:where([data-ng-view])){min-block-size:var(--workie-action-touch);}

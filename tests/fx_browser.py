@@ -101,7 +101,7 @@ def verify(page, url, zh, dark, mode, shots):
     layout(page)
     card = page.locator('.ng-prep-fx-card')
     if mode == 'clipboard':
-        expect(card.locator('[data-fx-summary=holdings]')).to_contain_text('Not set')
+        expect(card.locator('[data-fx-summary=holdings] .ng-unrecorded')).to_have_attribute('aria-label', 'No saved amount')
         expect(card.locator('progress')).to_have_count(0)
         budget = [row for row in records(page) if row['entity'] == 'budget_item']
         card.click()
@@ -149,7 +149,7 @@ def verify(page, url, zh, dark, mode, shots):
     holdings = page.locator('.ng-fx-holdings')
     expect(holdings.locator('div').filter(has=page.get_by_text('Alpine Savings', exact=True)).locator('dd').last).to_contain_text('0.00')
     if mode != 'legacy':
-        expect(holdings.locator('div').filter(has=page.get_by_text('Spare Wallet', exact=True)).locator('dd').last).to_contain_text(label('Not set', '未設定'))
+        expect(holdings.locator('div').filter(has=page.get_by_text('Spare Wallet', exact=True)).locator('dd .ng-unrecorded').last).to_have_attribute('aria-label', label('No saved amount', '尚未記錄金額'))
     history = page.locator('#ng-fx-history')
     expect(history.locator('tbody tr')).to_have_count(2)
     expect(page.locator('#ng-fx-allocation')).to_contain_text('140.00')
@@ -157,7 +157,7 @@ def verify(page, url, zh, dark, mode, shots):
     expect(forecast).to_contain_text(label('Projected EUR balances', '預計歐元結餘'))
     expect(forecast.locator('tbody tr').first).to_contain_text('725.00' if mode == 'clipboard' else '700.00')
     for name in ('Harbour Purse', 'Alpine Savings'):
-        expect(forecast.locator('figcaption').get_by_text(name, exact=True)).to_be_visible()
+        expect(forecast.locator('.ng-fx-chart-values dt').get_by_text(name, exact=True)).to_be_visible()
         expect(forecast.locator('tbody tr').first).to_contain_text(name)
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     if shots:
@@ -168,6 +168,7 @@ def verify(page, url, zh, dark, mode, shots):
         legacy_plan = next(row['data'] for row in records(page) if row['entity'] == 'fx_plan')
         assert legacy_plan['cash_target'] == 500 and legacy_plan['bank_target'] == 3500 and 'allocations' not in legacy_plan
     if mode == 'clipboard':
+        page.locator('.ng-fx-account-settings summary').click()
         button(page, 'Add EUR account').click()
         editor = page.locator('#ng-editor')
         editor.locator('[name=description]').fill('Metro Purse')
@@ -176,7 +177,7 @@ def verify(page, url, zh, dark, mode, shots):
         editor.locator('button[type=submit]').click()
         expect(editor).not_to_have_attribute('open', '')
         expect(holdings).to_contain_text('Metro Purse')
-        button(forecast.locator('tbody tr').last, 'Edit month').click()
+        forecast.locator('tbody tr').last.locator('.ng-fx-month-open').click()
         add_allocation = button(editor, 'Add projected balance')
         add_allocation.click()
         new_allocation = editor.locator('.ng-fx-allocation-inputs > div').last

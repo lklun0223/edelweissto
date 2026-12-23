@@ -393,6 +393,10 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
   animation:workie-skeleton var(--workie-time-loading) ease-in-out infinite alternate;
 }
 .ng-skeleton-line{inline-size:min(100%,var(--skeleton-width));block-size:var(--skeleton-height);}
+.ng-skeleton-line.ng-unrecorded{
+  display:inline-block;inline-size:min(100%,4em);block-size:.72em;
+  vertical-align:.04em;animation:none;
+}
 .ng-skeleton-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:1rem;align-items:center;
   min-block-size:3.35rem;border-block-end:1px solid var(--product-line);}
 .ng-skeleton-row>div,.ng-skeleton-figures>div{display:grid;gap:.36rem;min-inline-size:0;}

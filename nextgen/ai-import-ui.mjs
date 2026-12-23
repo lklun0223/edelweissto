@@ -1,7 +1,7 @@
 import {workspaceSkeleton} from './workspace-skeleton.mjs';
 import {recommendationField,recommendationEditor,readPaymentRecommendations} from './payment-recommendations.mjs';
 import {prepareAIWithRates,referenceFingerprint} from './ai-preparation.mjs';
-import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits,aiRecordModule,fxAccountIds} from './wtp.mjs';
+import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits,aiModuleLookup,linkablePayment,costPaymentLink} from './wtp.mjs';
 import {importScopes,transferExample,describeAIImportFailure} from './wtp-prompt.mjs';
 import {cents,paymentValue,prepareAIImport,today,weeklyBalanceEffect} from './ledger.mjs';
 import {budgetBreakdown,planPosition,planningModel,refundableMetrics,travelCapacity} from './product-finance.mjs';
@@ -89,10 +89,11 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   let related=Boolean(saved.related),inventory=['partial','identities','details'].includes(saved.inventory)?saved.inventory:'partial';
   let partial=Boolean(saved.partial);
   const selection=new Set(ids(saved.selection)),excluded=new Set(ids(saved.excluded));
+  const linkPayments=new Set(ids(saved.linkPayments));
   function persist(){
     try{
       localStorage.setItem(scopeKey+key,JSON.stringify({modules:[...scopes],intent,mode,related,inventory,
-        partial,selection:[...selection],excluded:[...excluded],authorized,nextAuthorization,draft}));
+        partial,selection:[...selection],excluded:[...excluded],linkPayments:[...linkPayments],authorized,nextAuthorization,draft}));
       if(draft.trim()||authorized||nextAuthorization)localStorage.setItem(pendingKey,key);
       else if(localStorage.getItem(pendingKey)===key)localStorage.removeItem(pendingKey);
     }catch{}
@@ -152,13 +153,18 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   let onlySelected=false,sharingOpen=false,previewOpen=false;
   const recordModules=options;
   const rows=()=>getLedger().records.filter(row=>own(aiImportRegistry,row.entity));
+  const costScope=()=>scopes.has('budget')||scopes.has('trips');
+  const isExtra=row=>costScope()&&linkPayments.has(row.id)&&linkablePayment(row);
   function includedIds(records=rows()){
-    const accounts=fxAccountIds(records);
-    return new Set(records.filter(row=>scopes.has(aiRecordModule(row,accounts))&&!excluded.has(row.id)&&
-      (!partial||selection.has(row.id))).map(row=>row.id));
+    const moduleOf=aiModuleLookup(records,scopes);
+    return new Set(records.filter(row=>!excluded.has(row.id)&&(isExtra(row)||
+      scopes.has(moduleOf(row))&&(!partial||selection.has(row.id)))).map(row=>row.id));
   }
   const buildContext=()=>conversationContext(getLedger().records,{selected:includedIds(),modules:scopes,inventory,related,excluded});
-  const authorize=()=>({modules:[...scopes],intent,ids:[...includedIds()]});
+  const authorize=()=>{
+    const {selected,references,identities}=buildContext();
+    return {modules:[...scopes],intent,ids:[...includedIds()],links:[...selected,...references,...identities].map(row=>row.record_id)};
+  };
   function saveDraft(value){draft=value;persist();}
   function prompt(context=buildContext()) {
     const signature=JSON.stringify([[...scopes],intent,mode,context]);
@@ -266,6 +272,12 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       onlySelected=only.checked=false;
       changed();renderList();
     });
+    const linkSelector=h('select',{'aria-label':tr('Link an existing payment'),onchange:()=>{
+      if(!linkSelector.value)return;
+      linkPayments.add(linkSelector.value);excluded.delete(linkSelector.value);
+      changed();renderList();
+    }});
+    const linkField=h('label',{class:'ng-field'},h('span',{},tr('Link an existing payment')),linkSelector);
     const bulk=action('Select all shown',()=>{
       for(const row of filtered()){selection.add(row.id);excluded.delete(row.id);}
       changed();renderList();
@@ -276,7 +288,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     },'tertiary');
     const exportPreview=h('details',{class:'ng-ai-preview-disclosure',open:previewOpen},
       h('summary',{class:'ng-ai-export-heading'},tr('Advanced')),
-      characters,includedDetails,h('details',{},h('summary',{},tr('Inventory coverage')),coverage),settings,exact,download);
+      characters,includedDetails,h('details',{},h('summary',{},tr('Inventory coverage')),coverage),settings,linkField,exact,download);
     exportPreview.addEventListener('toggle',()=>{if(exportPreview.isConnected)previewOpen=exportPreview.open;});
     const body=h('section',{class:'ng-ai-selection-workspace'},
       h('div',{class:'ng-ai-section-head'},h('h3',{tabindex:'-1'},tr('Prepare for AI'))),
@@ -298,14 +310,14 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     function changed(){
       generated=null;persist();saveContextPreference({mode});status.textContent='';renderSummary();
     }
-    function filtered(records=rows(),accounts=fxAccountIds(records)){
+    function filtered(records=rows(),moduleOf=aiModuleLookup(records,scopes)){
       const included=includedIds(records);
-      return records.filter(row=>scopes.has(aiRecordModule(row,accounts))&&(!onlySelected||included.has(row.id)));
+      return records.filter(row=>(scopes.has(moduleOf(row))||isExtra(row))&&(!onlySelected||included.has(row.id)));
     }
     function renderList(){
-      const records=rows(),accounts=fxAccountIds(records),groups=new Map(),shown=filtered(records,accounts),included=includedIds(records);
+      const records=rows(),moduleOf=aiModuleLookup(records,scopes),groups=new Map(),shown=filtered(records,moduleOf),included=includedIds(records);
       for(const row of shown){
-        const group=moduleLabel(aiRecordModule(row,accounts));
+        const group=isExtra(row)?tr('Selected payments'):moduleLabel(moduleOf(row));
         if(!groups.has(group))groups.set(group,[]);
         groups.get(group).push(row);
       }
@@ -325,8 +337,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
           value?h('span',{class:'ng-ai-record-value'},value):null);
       }))));
       if(!shown.length){
-        const records=rows(),accounts=fxAccountIds(records);
-        const emptyScope=scopes.size>0&&!records.some(row=>scopes.has(aiRecordModule(row,accounts)));
+        const emptyScope=scopes.size>0&&!records.some(row=>scopes.has(moduleOf(row)));
         list.append(caption(emptyScope?(intent==='update'?'No existing records to update. Choose Add records to import new records.':
           'No existing records. You can still import new records.'):'No records match this view.'));
       }
@@ -338,7 +349,12 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       const current=valid?prompt(context):null;
       const selected=includedIds(),checked=selected.size,shown=filtered();
       shownCount.textContent=labelCount('{count} shown',shown.length);
-      summaryModules.textContent=[...scopes].map(key=>tr(planningModules[key])).join(' · ');
+      summaryModules.textContent=[...scopes].map(key=>tr(planningModules[key])).join(' · ')+
+        (scopes.size?' · '+tr(partial?'Selected records':'Whole modules'):'');
+      linkField.hidden=!costScope()||intent==='add';
+      linkSelector.replaceChildren(h('option',{value:''},tr('Choose…')),...rows()
+        .filter(row=>linkablePayment(row)&&!selected.has(row.id)).map(row=>h('option',{value:row.id},
+          visibleName(row)+' · '+dateLabel(row.data.date)+' · '+amount(cents(row.data.amount),row.data.currency,{native:true}))));
       included.textContent=valid?labelCount(total===1?'{count} record included':'{count} records included',total):
         tr(scopes.size?'Select a record in the planning scope to update.':'Choose a planning scope.');
       const empty=context.coverage.filter(item=>item.eligible===0);
@@ -454,6 +470,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     pasteTitle.textContent=tr('Response needs attention');
     pasteDescription.textContent=tr('Your records are unchanged.');
     const {errors,repair}=describeAIImportFailure(error,draft);
+    const allowed=ids((authorized??authorize()).modules).map(key=>planningModules[key]).filter(Boolean);
+    const scopedRepair='Keep every change within the authorised Workie modules: '+allowed.join(', ')+'.\n\n'+repair;
     const reason=tr(error.expected);
     diagnostic.replaceChildren(
       caption(error instanceof TransferSyntaxError?'The reply could not be read. Try copying the complete reply again.':
@@ -462,10 +480,10 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const repairText=h('textarea',{readonly:true,rows:7,'aria-label':tr('Repair instructions'),hidden:true});
     const copyRepair=action('Copy repair instructions',async()=>{
       try{
-        await navigator.clipboard.writeText(repair);
+        await navigator.clipboard.writeText(scopedRepair);
         feedback.textContent=tr('Repair instructions copied.');
       }catch{
-        repairText.hidden=false;repairText.value=repair;repairText.focus();repairText.select();
+        repairText.hidden=false;repairText.value=scopedRepair;repairText.focus();repairText.select();
       }
     });
     remedies.replaceChildren(copyRepair);
@@ -490,7 +508,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       const scope=authorized??authorize();
       const modules=new Set(ids(scope.modules).filter(key=>options.includes(key)));
       const prepared=await prepareAIWithRates(current,text,{service:rateService,modules,
-        intent:scope.intent,selection:new Set(ids(scope.ids))});
+        intent:scope.intent,selection:new Set(ids(scope.ids)),links:new Set(ids(scope.links??scope.ids))});
       if(ticket!==run||text!==draft||host.dataset.closing)return;
       if(current.revision!==getLedger().revision)throw Error('Records changed while building the preview. Preview again.');
       plan={prepared,text,revision:current.revision,references:referenceFingerprint(prepared.next)};
@@ -553,8 +571,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       if(focus)range.focus({preventScroll:true});
     }
     if(pageCount)go(0,false);
-    const accounts=fxAccountIds(after.records);
-    const fxOnly=changes.length>0&&changes.every(change=>aiRecordModule({id:change.record_id,entity:change.entity,data:change.after},accounts)==='fx');
+    const moduleOf=aiModuleLookup(after.records);
+    const fxOnly=changes.length>0&&changes.every(change=>moduleOf({id:change.record_id,entity:change.entity,data:change.after})==='fx');
     const moneyChanges=!fxOnly&&changes.some(row=>row.entity==='fx_quote'||row.entity==='trip'&&row.op==='UPDATE'||
       row.after.amount!=null&&row.entity!=='trip'&&(row.op==='ADD'||changedFields(row).some(key=>key!==recommendationField)));
     const financial=moneyChanges?financialProjection(current,after,changes):[];
@@ -614,10 +632,12 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const payment=updated.records.find(row=>row.id===change.record_id);
     const balanceEffect=weeklyBalanceEffect(payment,records);
     const foreignPayment=payment&&paymentTypes.has(change.entity)&&data.currency!=='HKD'&&data.date;
-    const module=aiRecordModule({id:change.record_id,entity:change.entity,data},fxAccountIds(updated.records));
+    const module=aiModuleLookup(updated.records,scopes)({id:change.record_id,entity:change.entity,data});
+    const cost=records.get(costPaymentLink(payment,records));
     const fxLabel=module!=='fx'?null:
       change.entity==='fx_projection'?(data.reference_cost_hkd!=null?'Historical reference':'Forecast'):
-      change.entity==='balance'?'Actual snapshot':change.entity==='fx_exchange'?'FX transaction':'FX allocation settings';
+      change.entity==='balance'?'Actual snapshot':change.entity==='fx_total'?'Confirmed exchange total':
+        change.entity==='fx_exchange'?'FX transaction':'FX allocation settings';
     const period=change.entity==='fx_projection'?monthLabel(data.period):null;
     return h('article',{class:'ng-ai-change','data-import-module':module,
       'data-operation-index':change.operationIndex},
@@ -626,6 +646,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         h('div',{},h('h5',{},update?change.before.description:data.description),
           h('small',{},[moduleLabel(module),tr(fxLabel??names[change.entity]),period].filter(Boolean).join(' · ')))),
       relationships.length?h('p',{class:'ng-ai-links'},tr('Linked records')+' · '+relationships.join(' · ')):null,
+      cost?h('p',{class:'ng-ai-links','data-payment-review':''},tr(data.kind==='REFUND'?'Refund':data.kind==='SECURITY_PAYMENT'?'Deposit paid':'Actual payment')+
+        ' · '+amount(cents(data.amount),data.currency,{native:true})+' · '+dateLabel(data.date)+
+        (data.payment_instrument?' · '+data.payment_instrument:'')+' · '+cost.data.description):null,
       retained.length?h('p',{class:'ng-caption'},tr('Retained fields')+' · '+retained.map(key=>
         tr(fieldLabel(key,change.entity))+' '+textValue(change.entity,data,key,records)).join(' · ')):null,
       historical.length?h('div',{class:'ng-warning'},h('strong',{},tr('Review existing payment associations')),
@@ -746,11 +769,11 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     finally{delete host.dataset.applying;saving=false;}
     authorized=nextAuthorization=null;saveDraft('');plan=null;
     const totals=counts(prepared.diff);
-    const accounts=fxAccountIds(prepared.next.records);
+    const moduleOf=aiModuleLookup(prepared.next.records);
     const receipt=h('section',{class:'ng-ai-receipt'},h('div',{class:'ng-ai-response-kicker'},icon('Check')),heading('Import complete','Your changes are saved on this device.'),
       overviewCounts(totals),h('h4',{},tr('View imported records')),
       h('ul',{class:'ng-ai-affected'},...prepared.diff.map(change=>h('li',{},action(change.after.description,
-        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(aiRecordModule({id:change.record_id,entity:change.entity,data:change.after},accounts)))))));
+        async()=>{await close(undefined,{returnToSetup:false});onView(change);}),h('small',{},moduleLabel(moduleOf({id:change.record_id,entity:change.entity,data:change.after})))))));
     setStage('done',receipt,footerGroups([],[action('Done',()=>void close(),'primary')]));
     onDone(current.revision);
   }

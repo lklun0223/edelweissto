@@ -45,6 +45,7 @@ const payment = {description:text,amount,currency,date,...cashScope};
 export const paymentMethod={...enumerated(['CASH','CARD','DEBIT_CARD','CREDIT_CARD','BANK_TRANSFER','E_WALLET','OTHER']),optional:true,nullable:true};
 const settlementHkd={...amount,optional:true,nullable:true};
 const weeklyBalanceEffect={...enumerated(['BUDGET_ONLY','TRACKED']),optional:true,nullable:true};
+const paymentInstrument={type:'payment-instrument',optional:true,nullable:true};
 const budgetCategory=enumerated(CATEGORIES.map(({id})=>id));
 const weeklyEntry = {entry_week:optionalDate,entry_created_at:{type:'string',maxLength:24,optional:true,nullable:true}};
 const displayOrder={type:'number',integer:true,minimum:1,maximum:1000000,optional:true,nullable:true};
@@ -55,6 +56,7 @@ const budgetFields={
   category:budgetCategory,
   due_date:optionalDate,priority:enumerated(['HIGH','MEDIUM','LOW']),
   subcategory:{...text,optional:true},trip_id:reference,completed_on:optionalDate,
+  obligation_status:{...enumerated(['WAIVED','CANCELLED']),optional:true,nullable:true},
   frequency:{...enumerated(['ONCE','MONTHLY','DAILY']),optional:true},
   start_date:optionalDate,end_date:optionalDate,share:{type:'number',minimum:0,maximum:1,optional:true},
   participants:{type:'shares',optional:true},source:{...note},source_date:optionalDate,
@@ -67,7 +69,7 @@ export const schema = {
   expense:{
     description:{type:'string',maxLength:240}, amount:{type:'money'}, currency:{type:'currency'},
     date:{type:'date'}, type:enumerated(['GENERAL','SPECIAL']), fixed:{type:'boolean',optional:true},
-    payee:{...text,optional:true,nullable:true},payment_method:paymentMethod,
+    payee:{...text,optional:true,nullable:true},payment_method:paymentMethod,payment_instrument:paymentInstrument,
     category:{...budgetCategory,optional:true,nullable:true},
     bill:{...enumerated(['rent','water','electricity','internet','phone','other']),nullable:true,optional:true},
     budget_item_id:reference,trip_id:reference,rule_id:reference,note,
@@ -81,14 +83,14 @@ export const schema = {
     expected_date:optionalDate,due_date:optionalDate,source:{...note},source_date:optionalDate,note},
   loan:{description:text,amount,currency,due_date:optionalDate,
     repayment_amount:{...amount,optional:true},repayment_frequency:{...enumerated(['MONTHLY','WEEKLY','ONCE']),optional:true},note},
-  cash_event:{...payment,payment_method:paymentMethod,kind:enumerated(['INCOME','REFUND','LOAN_DRAW','LOAN_REPAYMENT','INTEREST','SECURITY_PAYMENT']),
+  cash_event:{...payment,payment_method:paymentMethod,payment_instrument:paymentInstrument,kind:enumerated(['INCOME','REFUND','LOAN_DRAW','LOAN_REPAYMENT','INTEREST','SECURITY_PAYMENT']),
     settlement_hkd:settlementHkd,weekly_balance_effect:weeklyBalanceEffect,
     ...weeklyEntry,
     related_id:reference,student_id:reference,work_income_id:reference,receipt_week:optionalDate,
     included_work_ids:{type:'references',optional:true},
     lesson_date:optionalDate,start_time:{type:'time',optional:true,nullable:true},end_time:{type:'time',optional:true,nullable:true},
     duration:{type:'number',minimum:0.00001,maximum:24,optional:true,nullable:true},note},
-  trip:{description:text,destination:note,currency:{...currency,optional:true},start_date:optionalDate,end_date:optionalDate,
+  trip:{description:text,display_order:displayOrder,destination:note,currency:{...currency,optional:true},start_date:optionalDate,end_date:optionalDate,
     status:{...enumerated(['PLANNED','CONFIRMED','CANCELLED']),optional:true},scenario:{...text,optional:true},note},
   trip_budget_item:{...budgetFields,trip_id:{type:'string',maxLength:180}},
   itinerary_stage:{description:text,trip_id:{type:'string',maxLength:180},
@@ -136,12 +138,13 @@ export const schema = {
     cash_opening:optionalAmount,bank_opening:optionalAmount,remaining_eur:optionalAmount},
   fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,allocations:{type:'fx-projection-allocations',optional:true},cash_eur:optionalAmount,
     bank_eur:optionalAmount,reserve_hkd:optionalAmount,reference_cost_hkd:optionalAmount,note},
-  fx_exchange:{description:text,date,hkd_paid:amount,eur_received:amount,
-    from_account_id:text,to_account_id:text,fee_hkd:optionalAmount,fee_expense_id:reference,
+  fx_exchange:{description:text,date,hkd_paid:optionalAmount,eur_received:optionalAmount,
+    from_account_id:reference,to_account_id:reference,fee_hkd:optionalAmount,fee_expense_id:reference,
     provider:{...text,optional:true,nullable:true},note},
+  fx_total:{description:text,amount,as_of:date,start_date:optionalDate,account_id:reference,note},
   fx_quote:{description:text,currency,rate:{type:'number',minimum:0.00000001,maximum:1e9},date,source:text,
     retrieved:{type:'boolean',optional:true}},
-  balance:{description:text,amount,currency,as_of:date,scope:{...enumerated(['EXCHANGE','ACCOUNT']),optional:true},account_id:reference},
+  balance:{description:text,amount,currency,as_of:date,scope:{...enumerated(['EXCHANGE','ACCOUNT','FX_HOLDINGS']),optional:true},account_id:reference},
   document:{description:text,file_name:text,media_type:text,owner_id:reference,note},
   course:{description:text,credits:{type:'number',minimum:0,maximum:120},
     home_approval:enumerated(['PENDING','APPROVED','REJECTED']),host_approval:enumerated(['PENDING','APPROVED','REJECTED']),
@@ -153,7 +156,7 @@ export const schema = {
 };
 export const importModules=Object.freeze({
   budget:['budget_item'],trips:['trip','trip_budget_item','itinerary_stage'],
-  finance:['income_entry','expense','cash_event','grant','loan','savings_deposit','balance','account','account_transfer','fixed_bill_rule','bill_payment','fx_quote','fx_plan','fx_projection','fx_exchange'],
+  finance:['income_entry','expense','cash_event','grant','loan','savings_deposit','balance','account','account_transfer','fixed_bill_rule','bill_payment','fx_quote','fx_plan','fx_projection','fx_exchange','fx_total'],
   schedule:['student','lesson','lesson_series'],preparation:['task','course','housing_option','document'],
 });
 const relationships=new Set(['trip_id','student_id','budget_item_id','rule_id','account_id','from_account_id','to_account_id',
@@ -162,9 +165,9 @@ export const importRegistry=Object.freeze(Object.fromEntries(Object.entries(impo
   entities.map(entity=>[entity,Object.freeze({module,fields:schema[entity],
     references:Object.keys(schema[entity]).filter(field=>relationships.has(field))})]))));
 // Ordinary transfers, backup and sync retain the full record registry.
-const fxEntities=['fx_plan','fx_projection','fx_exchange'];
+const fxEntities=['fx_plan','fx_projection','fx_exchange','fx_total'];
 export const aiImportModules=Object.freeze({
-  budget:importModules.budget,trips:importModules.trips,
+  budget:[...importModules.budget,'expense','cash_event'],trips:[...importModules.trips,'budget_item','expense','cash_event'],
   finance:importModules.finance.filter(entity=>!fxEntities.includes(entity)),
   fx:[...fxEntities,'balance','account'],
 });
@@ -174,15 +177,45 @@ export function fxAccountIds(records){
     entity==='fx_exchange'?[data.from_account_id,data.to_account_id]:
     entity==='account'&&data.currency==='EUR'?[id]:[]).filter(Boolean));
 }
-export function aiRecordModule(row,fxAccounts){
-  if(fxEntities.includes(row.entity)||row.entity==='balance'&&row.data.scope==='ACCOUNT'&&fxAccounts.has(row.data.account_id)||
+export function costPaymentLink(row,records){
+  if(row?.entity==='expense')return row.data.budget_item_id??null;
+  if(row?.entity!=='cash_event')return null;
+  if(row.data.kind==='SECURITY_PAYMENT')return row.data.related_id??null;
+  if(row.data.kind!=='REFUND')return null;
+  const original=records?.get(row.data.related_id);
+  return original?.data.kind==='REFUND'?null:costPaymentLink(original,records);
+}
+export function linkablePayment(row){
+  const d=row?.data;
+  return row?.entity==='expense'&&d.type==='SPECIAL'&&d.amount>0&&!d.budget_item_id&&!d.rule_id&&
+    !d.entry_week&&!d.included_in_general_id&&!d.voided&&!row.representedBy;
+}
+export function aiRecordModule(row,fxAccounts,records,modules){
+  if(fxEntities.includes(row.entity)||row.entity==='balance'&&(row.data.scope==='FX_HOLDINGS'||
+    row.data.scope==='ACCOUNT'&&fxAccounts.has(row.data.account_id))||
     row.entity==='account'&&(row.data.currency==='EUR'||row.data.currency==='HKD'&&fxAccounts.has(row.id)))return 'fx';
+  const cost=records?.get(costPaymentLink(row,records))??row;
+  if(cost.entity==='trip_budget_item')return 'trips';
+  if(cost.entity==='budget_item')return cost.data.trip_id&&modules?.has('trips')&&!modules.has('budget')?'trips':'budget';
+  if(row.entity==='expense'&&row.data.trip_id)return 'trips';
   return aiImportRegistry[row.entity]?.module;
 }
+export function aiModuleLookup(records,modules){
+  const accounts=fxAccountIds(records),byId=new Map(records.map(row=>[row.id,row]));
+  return row=>aiRecordModule(row,accounts,byId,modules);
+}
+export const aiPaymentRules=[
+  'A completed date is planning only. For explicitly confirmed payments, ADD an expense with type SPECIAL and budget_item_id for the selected Budget or Trip cost. Record its actual amount, currency and date. Use UPDATE with exact ID and revision if already recorded. Link a selected existing payment by updating budget_item_id; keep its existing amounts and date unless explicitly corrected.',
+  'For refundable deposits use cash_event kind SECURITY_PAYMENT with related_id pointing to the cost. For an actual refund use kind REFUND and related_id pointing to its original actual payment. Record separate, genuinely distinct instalments as separate transactions. Do not duplicate or void payments to mark a cost paid.',
+  'Use payment_instrument for a confirmed short name such as Citi GW, Wise, WeWa or Cash. Use payment_method only for a known payment type. Recommendations are independent. Never guess a date, payment method, settled HKD, exchange rate, or balance.',
+  'Paid status comes from linked actual payments. Use obligation_status WAIVED or CANCELLED only when the outstanding obligation is explicitly waived or cancelled. Do not use a completion date to clear a balance.',
+].join(' ');
 export const aiFxRules=[
   'Use ADD for confirmed new records and UPDATE by exact selected ID and revision for existing records.',
-  'Actual dated EUR holdings use balance with scope ACCOUNT, the confirmed EUR amount, currency EUR, as_of date, and exact account_id. Update an existing snapshot for the same account and date. Ask for any missing required details.',
-  'Completed exchanges use fx_exchange only when confirmed. Provide the actual date, source HKD and destination EUR account IDs, total hkd_paid including any fee_hkd, and actual eur_received. Keep the documented provider or existing fee_expense_id only when supplied. A forecast or balance alone cannot establish a transaction. Do not create expenses or links to Budget records.',
+  'Actual dated EUR holdings use balance with scope ACCOUNT and the exact account_id for an account balance, or scope FX_HOLDINGS without an account for a confirmed total. Use currency EUR and as_of. Update an existing snapshot for the same account or scope and date.',
+  'Completed exchanges use fx_exchange only when confirmed, with the actual date and confirmed hkd_paid (including fees), eur_received, or both. Omit unknown values and unknown account IDs. Keep the documented provider or existing fee_expense_id only when supplied. A forecast or balance alone cannot establish a transaction. Do not create expenses or links to Budget records.',
+  'A confirmed cumulative EUR exchange amount uses fx_total with amount, as_of and an explicit start_date only when known. Include account_id only for an account-specific total. Do not reconstruct transactions or add a total to snapshots and individual exchanges describing the same funds.',
+  'Use a generic description such as “FX transaction” when a confirmed value has no user-supplied name. Update a previously recorded transaction to complete its missing details instead of adding it again.',
   'Workie uses a dated balance as the account total through that date, including same-day activity. A separately confirmed exchange may be recorded in history, but must never be added again to the balance. Plan opening amounts describe the start of the plan day, before that day’s exchanges.',
   'Departure targets use fx_plan with allocations: [{account_id,target_eur,opening_eur}], one entry per EUR account. Enter only confirmed opening amounts and agreed targets. reserved_hkd is a plan figure. Use remaining_eur only for a separately supplied planning reference.',
   'Monthly forecasts use fx_projection with period YYYY-MM, planned_eur for new EUR to exchange that month, allocations: [{account_id,balance_eur}] for its projected month-end EUR balances, and reserve_hkd for projected HKD reserve. reference_cost_hkd is historical reference only. Update the same month by ID and revision. Forecast values never create actual balances or exchanges.',
@@ -195,7 +228,7 @@ const tutoringFields={
 };
 export const aiImportRegistry=Object.freeze(Object.fromEntries([...new Set(Object.values(aiImportModules).flat())].map(entity=>{
   const {module,fields,references}=importRegistry[entity];
-  const allowed=Object.fromEntries(Object.entries(fields).filter(([key])=>!tutoringFields[entity]?.has(key)));
+  const allowed=Object.fromEntries(Object.entries(fields).filter(([key])=>key!=='display_order'&&!tutoringFields[entity]?.has(key)));
   return [entity,Object.freeze({module,fields:Object.freeze(allowed),
     references:Object.freeze(references.filter(key=>Object.hasOwn(allowed,key)))})];
 })));
@@ -290,7 +323,7 @@ function validateFields(fields, entity, path, patch, asOf) {
       if (!validCurrency.has(value)) problem(where,'must be a supported ISO currency code');
     } else if (rule.type==='date') {
       if (!validDate(value)) problem(where,'must be a valid calendar date (YYYY-MM-DD)');
-      if (['date','as_of'].includes(key) && ['expense','savings_deposit','bill_payment','cash_event','balance','account_transfer','fx_exchange'].includes(entity) && asOf && value>asOf) {
+      if (['date','as_of'].includes(key) && ['expense','savings_deposit','bill_payment','cash_event','balance','account_transfer','fx_exchange','fx_total'].includes(entity) && asOf && value>asOf) {
         const week=weekOf(asOf);
         const isAggregate=entity==='expense'&&fields.type==='GENERAL'||entity==='cash_event'&&fields.kind==='INCOME';
         const period=fields.entry_week??(entity==='cash_event'?fields.receipt_week:null);
@@ -312,6 +345,9 @@ function validateFields(fields, entity, path, patch, asOf) {
     } else if (rule.type==='coordinates') {
       if(!Array.isArray(value)||value.length<2||value.length>500||value.some(point=>!Array.isArray(point)||point.length!==2||
         !Number.isFinite(point[0])||point[0]<-180||point[0]>180||!Number.isFinite(point[1])||point[1]<-90||point[1]>90))problem(where,'expected 2–500 real [longitude, latitude] points');
+    } else if (rule.type==='payment-instrument') {
+      const error=recommendationError([value]);
+      if(error)problem(where,error);
     } else if (rule.type==='payment-recommendations') {
       const error=recommendationError(value);
       if(error)problem(where,error);
@@ -575,6 +611,7 @@ export const schemaForPrompt = (entities=null,{ai=false}={}) => {
     itinerary_stage:'One ordered transport stage or destination stay linked to a Trip. UTC instants require the exact local location and IANA zone. Omit unknown times; duration_minutes may be a labelled estimate. departure_date/arrival_date can retain dates with unknown times. booking_status and planning_status are separate. budget_item_id links an existing Trip cost without creating payments. For transport use both departure and arrival locations. A Stay needs only one known location. Use exact place and country names. Verified departure_lat/departure_lon and arrival_lat/arrival_lon are decimal degrees, supplied as pairs. route_geometry contains only verified actual route [longitude, latitude] points, never a guessed line. Missing coordinates are geocoded from place names and countries; ambiguous results require selection.',
     fx_quote:'rate is HKD per one unit of currency, with a recorded date and source.',
     refundable_amount:refundableRules,
+    ...(ai&&supported.includes('expense')?{payment:aiPaymentRules}:{}),
     ...(supported.some(entity=>schema[entity].recommended_payment_methods)?{recommended_payment_methods:recommendationRules}:{}),
     weekly_balance_effect:'For linked Budget payments and their refunds only. BUDGET_ONLY excludes the movement from weekly funds; TRACKED includes it once. New payments default to BUDGET_ONLY. Omit on UPDATE to preserve the existing treatment.',
     shares:'participants is an array of {name, share, self}. share ranges from 0 to 1, totals 1, and exactly one participant has self:true.',

@@ -116,7 +116,7 @@ def verify(page):
             if not row.is_visible():
                 button('All items').click()
             expect(row.locator('strong')).to_have_css('font-size','14px')
-            expect(row.locator('.p4-row-values b')).to_have_css('font-size','14px')
+            expect(row.locator('.p4-row-amount')).to_have_css('font-size','14px')
             expect(row.locator('.p4-pill')).to_have_css('font-size','12px')
             expect(page.locator('.p4-category-subtotal').first).to_have_css('font-size','12px')
             row.click()

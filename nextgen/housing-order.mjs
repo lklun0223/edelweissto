@@ -3,23 +3,18 @@ import {prepareBatch} from './ledger.mjs';
 import {translate} from './i18n.mjs';
 
 // Stable sort preserves the existing order of legacy rows and ties.
-export function housingOrder(rows){
+export function recordOrder(rows){
   const rank=row=>row.data.display_order??Infinity;
   return [...rows].sort((a,b)=>rank(a)-rank(b));
 }
 
-export function housingOrderOperations(rows){
+export function recordOrderOperations(rows){
   return rows.flatMap((row,index)=>row.data.display_order===index+1?[]:[{
     op:'UPDATE',entity:row.entity,record_id:row.id,expected_revision:row.revision,
     changes:{display_order:index+1},
   }]);
 }
 
-export function housingOrderEditor(ledger,rows,save){
-  return orderEditor(ledger,housingOrder(rows),save,{
-    title:'Housing order',reason:'Update housing order',operations:housingOrderOperations,
-  });
-}
 export function orderEditor(ledger,rows,save,{title,reason,operations}){
 
   const t=label=>translate(label,ledger.settings.language);

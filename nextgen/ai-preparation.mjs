@@ -1,10 +1,10 @@
-import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,fxAccountIds,TransferValidationError} from './wtp.mjs';
+import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,fxAccountIds,TransferValidationError,costPaymentLink,linkablePayment} from './wtp.mjs';
 import {clone,prepareAIImport,today} from './ledger.mjs';
 import {rateRequirements} from './rates.mjs';
 import {createFXService} from './automatic-fx.mjs';
 // Resolve only validated currency/date dependencies. This provisional ledger is
 // disposable; opening a review never writes financial records or batch history.
-export async function prepareAIWithRates(ledger,text,{service,scope,modules=scope&&scope!=='all'?new Set([scope==='subsidy'?'finance':scope]):null,intent='both',selection}={}){
+export async function prepareAIWithRates(ledger,text,{service,scope,modules=scope&&scope!=='all'?new Set([scope==='subsidy'?'finance':scope]):null,intent='both',selection,links=selection}={}){
   const batch=parseWtp(text,{asOf:today(),ai:true});
   if(ledger.batches.some(row=>row.id===batch.batch_id))return prepareAIImport(ledger,text);
   const identity=new Map(ledger.records.map(row=>[row.id,row]));
@@ -25,15 +25,33 @@ export async function prepareAIWithRates(ledger,text,{service,scope,modules=scop
   });
   const accounts=fxAccountIds(proposed.records);
   const previousAccounts=fxAccountIds(ledger.records);
-  const moduleOf=(change,index)=>aiRecordModule({id:ids[index]??change.record_id,entity:change.entity,data:change.after},accounts);
+  const proposedById=new Map(proposed.records.map(row=>[row.id,row]));
+  const added=new Set(ids.filter(Boolean));
+  const moduleOf=(change,index)=>aiRecordModule(proposedById.get(ids[index]??change.record_id),accounts,proposedById,modules);
   for(const [index,change] of diff.entries()){
     const before=identity.get(change.record_id);
     const reject=message=>{throw new TransferValidationError('$.operations['+index+']',message,
       {entity:change.entity,recordId:change.record_id,label:change.after.description});};
-    if(modules&&(!modules.has(moduleOf(change,index))||before&&!modules.has(aiRecordModule(before,previousAccounts))))
+    const module=moduleOf(change,index),paymentScope=module==='budget'||module==='trips';
+    const linkExisting=paymentScope&&linkablePayment(before)&&selection?.has(before.id);
+    if(modules&&(!modules.has(module)||before&&!linkExisting&&!modules.has(aiRecordModule(before,previousAccounts,identity,modules))))
       reject('This record is outside the selected modules.');
     if(intent!=='both'&&intent!==change.op.toLowerCase())reject('This operation is outside the requested intent.');
     if(change.op==='UPDATE'&&selection&&!selection.has(change.record_id))reject('Select this record before updating it.');
+    const operation=batch.operations[index],fields=operation.data??operation.changes;
+    const paymentLink=costPaymentLink(proposedById.get(ids[index]??change.record_id),proposedById);
+    if(paymentScope&&paymentLink&&links&&(Object.hasOwn(fields,'budget_item_id')||Object.hasOwn(fields,'related_id'))){
+      const allowed=id=>links.has(id)||added.has(id);
+      if(!allowed(paymentLink)||change.after.kind==='REFUND'&&!allowed(change.after.related_id))
+        reject('Include the linked cost and original payment in the sharing scope.');
+    }
+    if(paymentScope&&paymentLink&&change.entity==='expense'&&change.after.type!=='SPECIAL')
+      reject('A linked actual payment must be a Special expense.');
+    if(paymentLink&&linkExisting&&before.data.trip_id&&before.data.trip_id!==proposedById.get(paymentLink)?.data.trip_id)
+      reject('Choose a cost belonging to the payment’s existing trip.');
+    if(paymentScope&&paymentLink&&change.after.kind==='SECURITY_PAYMENT'&&
+      proposedById.get(paymentLink)?.data.kind!=='SECURITY_DEPOSIT')
+      reject('Choose a refundable deposit for this payment.');
   }
   if(diff.length&&diff.every((change,index)=>moduleOf(change,index)==='fx'))return prepareAIImport(ledger,text);
   service??=createFXService({getLedger:()=>ledger});

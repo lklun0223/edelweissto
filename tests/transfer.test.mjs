@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {conversationContext,conversationInstructions} from '../nextgen/ai-context.mjs';
 import {prepareAIWithRates} from '../nextgen/ai-preparation.mjs';
-import {emptyLedger} from '../nextgen/ledger.mjs';
+import {emptyLedger,financialModel,prepareBatch,today} from '../nextgen/ledger.mjs';
 
 const batch=(...operations)=>JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations});
 const add=(entity,data)=>({op:'ADD',entity,data});
@@ -13,7 +13,7 @@ const month=period=>add('fx_projection',{period,description:period,planned_eur:2
 const initial=batch(allocation,month('2025-03'));
 const records=[
   ['budget_item','BudgetTitle',{trip_id:'TripTitle'}],['trip','TripTitle',{}],
-  ['expense','ExpenseTitle',{budget_item_id:'BudgetTitle'}],['fx_quote','QuoteTitle',{}],
+  ['expense','ExpenseTitle',{budget_item_id:'BudgetTitle'}],['expense','PrivateExpense',{}],['fx_quote','QuoteTitle',{}],
   ['account','AccountTitle',{}],['fx_plan','PlanTitle',{cash_account_id:'AccountTitle'}],
   ['fx_exchange','ExchangeTitle',{fee_expense_id:'ExpenseTitle'}],
   ['balance','SnapshotTitle',{scope:'ACCOUNT',account_id:'AccountTitle'}],
@@ -26,7 +26,9 @@ for(const mode of ['existing','new'])for(const module of ['fx','budget']){
       const context=conversationContext(records,{selected,modules,related:true,inventory});
       const text=conversationInstructions({modules,context,intent:'both',mode});
       assert.deepEqual(context.coverage.map(x=>x.module),[module]);
-      assert.doesNotMatch(text,/TripTitle|ExpenseTitle|QuoteTitle|AccountTitleDescription/);
+      assert.doesNotMatch(text,/TripTitle|PrivateExpense|QuoteTitle|AccountTitleDescription/);
+      if(module==='budget')assert.match(text,/ExpenseTitle/);
+      else assert.doesNotMatch(text,/ExpenseTitle/);
       assert.match(text,module==='fx'?/PlanTitle/:/BudgetTitle/);
       assert.doesNotMatch(text,module==='fx'?/BudgetTitle|budget_item:/:/PlanTitle|SnapshotTitle|AccountTitle|fx_plan:/);
     }
@@ -53,7 +55,7 @@ test('initial plan and mixed monthly edits preserve untouched fields and reject 
   await assert.rejects(prepareAIWithRates(next,ops,{modules:new Set(['budget'])}),/outside/);
 });
 
-import {housingOrder,housingOrderOperations} from '../nextgen/housing-order.mjs';
+import {recordOrder,recordOrderOperations} from '../nextgen/housing-order.mjs';
 import {prepareAIImport} from '../nextgen/ledger.mjs';
 test('Housing uses stable display order without changing IDs, amounts, or baseline',async()=>{
   const ledger=emptyLedger();
@@ -61,16 +63,17 @@ test('Housing uses stable display order without changing IDs, amounts, or baseli
   const cost=description=>add('budget_item',{description,category:'HOUSING',priority:'MEDIUM',amount:100,currency:'HKD',due_date:null});
   const {next}=await prepareAIImport(ledger,batch(cost('Room'),cost('Deposit')));
   const [a,b]=next.records;
-  assert.deepEqual(housingOrder(next.records),[a,b]);
-  const source=batch(...housingOrderOperations([b,a]));
-  const saved=(await prepareAIImport(next,source)).next;
-  assert.deepEqual(housingOrder(saved.records).map(r=>r.id),[b.id,a.id]);
+  assert.deepEqual(recordOrder(next.records),[a,b]);
+  const source=batch(...recordOrderOperations([b,a]));
+  await assert.rejects(prepareAIImport(next,source),/outside AI Import scope/);
+  const saved=(await prepareBatch(next,source)).next;
+  assert.deepEqual(recordOrder(saved.records).map(r=>r.id),[b.id,a.id]);
   for(const [i,row] of saved.records.entries()){
     assert.deepEqual(row.data,{...next.records[i].data,display_order:2-i});
     assert.equal(row.budgetBaseline,undefined);
   }
-  await assert.rejects(prepareAIImport(next,batch(update(a,{display_order:1.5}))),/outside supported/);
-  await assert.rejects(prepareAIImport(saved,batch(update(a,{display_order:2}))),/record changed/);
+  await assert.rejects(prepareBatch(next,batch(update(a,{display_order:1.5}))),/outside supported/);
+  await assert.rejects(prepareBatch(saved,batch(update(a,{display_order:2}))),/record changed/);
 });
 
 import {importContext,importInstructions,transferExample} from '../nextgen/wtp-prompt.mjs';
@@ -81,9 +84,9 @@ test('legacy prompt and examples keep module boundaries',()=>{
   assert.match(fxText,/PlanTitle/);
   const budgetText=importInstructions('budget',{intent:'both',context});
   assert.match(budgetText,/BudgetTitle/);
-  assert.doesNotMatch(budgetText,/fx_plan:|PlanTitle|ExpenseTitle|TripTitle|QuoteTitle/);
+  assert.doesNotMatch(budgetText,/fx_plan:|PlanTitle|PrivateExpense|TripTitle|QuoteTitle/);
   const example=JSON.parse(transferExample(['fx','budget']));
-  assert.deepEqual(example.operations.map(op=>op.entity),['fx_projection','budget_item']);
+  assert.deepEqual(example.operations.map(op=>op.entity),['fx_projection','budget_item','expense']);
 });
 
 test('recommendations use short ordered labels and explicit clearing on existing cost IDs',async()=>{
@@ -178,4 +181,71 @@ test('FX prompts distinguish confirmed holdings, completed exchanges, departure 
   assert.match(prompt,/Monthly forecasts use fx_projection with period YYYY-MM/);
   assert.match(prompt,/\{account_id,balance_eur\}/);
   assert.match(prompt,/must never be added again to the balance/);
+});
+
+test('scoped actual payments reconcile Budget and Trips independently of planning completion',async()=>{
+  const date=today();
+  const service={refresh:async()=>[]};
+  const hkd=(description,amount=100)=>({description,amount,currency:'HKD',category:'OTHERS',priority:'MEDIUM',due_date:null});
+  const {next:initial}=await prepareBatch(emptyLedger(),batch(
+    add('fx_quote',{description:'Confirmed dated rate',currency:'EUR',date,rate:9,source:'Synthetic'}),
+    add('balance',{description:'Exchange cash',scope:'EXCHANGE',as_of:date,currency:'HKD',amount:4000}),
+    add('budget_item',{...hkd('Swisscare ISIE Comfort',85.8),currency:'EUR',completed_on:date,recommended_payment_methods:['Wise']}),
+    {...add('trip',{description:'Synthetic journey'}),local_ref:'journey'},
+    add('trip_budget_item',{...hkd('Refundable lodging'),trip_id:'$ref:journey',kind:'SECURITY_DEPOSIT'}),
+    add('expense',{description:'Existing policy receipt',type:'SPECIAL',amount:15.8,currency:'EUR',date}),
+    add('expense',{description:'Unrelated expense',type:'SPECIAL',amount:70,currency:'EUR',date})));
+  const [, ,item, ,deposit,existing,unrelated]=initial.records;
+  const position=(ledger,row)=>financialModel(ledger).obligations.find(value=>value.id===row.id);
+  assert.equal(position(initial,item).remaining,8580);
+  assert.equal(position(initial,item).paidNative,0);
+  const scope={service,modules:new Set(['budget']),selection:new Set([item.id,existing.id])};
+  const pay=add('expense',{description:'Confirmed insurance payment',type:'SPECIAL',budget_item_id:item.id,
+    date,amount:70,currency:'EUR',payment_instrument:'Citi GW'});
+  const {next:partial}=await prepareAIWithRates(initial,batch(pay),scope);
+  assert.equal(position(partial,item).remaining,1580);
+  assert.equal(position(partial,item).paidNative,7000);
+  await assert.rejects(prepareAIWithRates(partial,batch(pay),scope),/identical payment/);
+  await assert.rejects(prepareAIWithRates(partial,batch(update(unrelated,{budget_item_id:item.id})),scope),/outside/);
+  const {next:full}=await prepareAIWithRates(partial,batch(update(existing,{budget_item_id:item.id,payment_instrument:'Citi GW'})),scope);
+  assert.equal(position(full,item).remaining,0);
+  assert.equal(position(full,item).paidNative,8580);
+  assert.equal(position(full,item).paid,77220);
+  assert.equal(position(full,item).linkedPayments,2);
+  assert.equal(full.records.filter(row=>row.entity==='expense').length,3);
+  assert.deepEqual(full.records.find(row=>row.id===item.id).data.recommended_payment_methods,['Wise']);
+  const replacement=full.records.find(row=>row.id===existing.id);
+  const {next:corrected}=await prepareAIWithRates(full,batch(update(replacement,{payment_instrument:'Wise'})),scope);
+  assert.equal(position(corrected,item).paidNative,8580);
+  await assert.rejects(prepareAIWithRates(full,batch(update(item,{display_order:1})),scope),/outside AI Import scope/);
+  const {next:refunded}=await prepareAIWithRates(full,batch(
+    {...add('cash_event',{description:'Confirmed refundable payment',amount:100,currency:'HKD',date,kind:'SECURITY_PAYMENT',related_id:deposit.id}),local_ref:'paid'},
+    add('cash_event',{description:'Deposit returned',amount:100,currency:'HKD',date,kind:'REFUND',related_id:'$ref:paid'})
+  ),{service,modules:new Set(['trips']),selection:new Set([deposit.id])});
+  assert.equal(position(refunded,deposit).paidNative,10000);
+  assert.equal(position(refunded,deposit).remaining,0);
+  assert.equal(position(refunded,deposit).paid,0);
+  const {next:waived}=await prepareAIWithRates(initial,batch(update(item,{obligation_status:'WAIVED'})),scope);
+  assert.equal(position(waived,item).remaining,0);
+  assert.equal(position(waived,item).paidNative,0);
+});
+
+test('independent FX actuals accept unknown accounts and keep cumulative and snapshot amounts separate',async()=>{
+  const {fxPosition}=await import('../nextgen/fx-management.mjs');
+  const date=today(),period=date.slice(0,7),start=period+'-01';
+  const records=batch(
+    add('balance',{description:'Confirmed EUR total',currency:'EUR',as_of:date,amount:200,scope:'FX_HOLDINGS'}),
+    add('fx_total',{description:'Converted this month',as_of:date,start_date:start,amount:80}),
+    add('fx_exchange',{description:'Actual exchange',date,eur_received:80}),
+    add('fx_plan',{description:'Departure FX target',start_date:start,cash_target:500}),
+    add('fx_projection',{description:'Current month',period,planned_eur:150}));
+  const {next}=await prepareAIWithRates(emptyLedger(),records,fx);
+  const model=fxPosition(next);
+  assert.equal(model.totalHoldings,20000);
+  assert.equal(model.remaining,30000);
+  assert.equal(model.remainingThisMonth,7000);
+  assert.equal(model.history[0].data.to_account_id,undefined);
+  assert.equal(financialModel(next).base,null);
+  assert.equal(financialModel(next).applied.length,0);
+  await assert.rejects(prepareAIWithRates(next,batch(add('fx_exchange',{description:'No known amount',date})),fx),/confirmed positive/);
 });

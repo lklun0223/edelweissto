@@ -1,4 +1,4 @@
-export function touchRow(row,reveal){
+export function touchRow(row,reveal,{hold=true}={}){
   let start,timer,suppressUntil=0;
   const stop=()=>{clearTimeout(timer);start=null;};
   const revealOnce=()=>{
@@ -9,7 +9,7 @@ export function touchRow(row,reveal){
     stop();
     if(event.pointerType!=='touch'||!event.isPrimary)return;
     start={x:event.clientX,y:event.clientY};
-    timer=setTimeout(revealOnce,520);
+    if(hold)timer=setTimeout(revealOnce,520);
   });
   row.addEventListener('pointermove',event=>{
     if(!start)return;
@@ -25,6 +25,91 @@ export function touchRow(row,reveal){
   },true);
   row.addEventListener('contextmenu',event=>{
     if(performance.now()<suppressUntil||start){event.preventDefault();}
+  });
+}
+
+export function reorderRows(group,commit){
+  const rows=()=>[...group.children].filter(row=>row.hasAttribute('data-reorder-id'));
+  const origin=target=>target.closest('[data-reorder-id]')?.parentElement===group&&
+    !target.closest('[data-scenario-trip],.p4-cost-actions')?target.closest('[data-reorder-id]'):null;
+  let drag,timer,suppressUntil=0;
+  const reset=()=>{
+    clearTimeout(timer);
+    drag?.row.removeAttribute('data-moving');
+    drag?.target?.removeAttribute('data-drop-target');
+    drag=null;
+  };
+  const activate=()=>{
+    if(!drag)return;
+    drag.active=true;drag.row.setAttribute('data-moving','');
+  };
+  const begin=(row,x,y,touch)=>{reset();drag={row,x,y,touch};if(touch)timer=setTimeout(activate,520);};
+  const update=(x,y)=>{
+    if(!drag)return;
+    if(!drag.active&&Math.hypot(x-drag.x,y-drag.y)>7){
+      if(drag.touch){reset();return;}
+      activate();
+    }
+    if(!drag.active)return;
+    const target=rows().find(row=>{
+      const {top,bottom}=row.getBoundingClientRect();
+      return y>=top&&y<=bottom;
+    })??drag.target;
+    if(target===drag.target)return;
+    drag.target?.removeAttribute('data-drop-target');
+    drag.target=target;
+    if(target!==drag.row)target?.setAttribute('data-drop-target','');
+  };
+  const move=(row,target)=>{
+    const list=rows(),next=list.indexOf(target);
+    if(next<0||target===row)return;
+    list.splice(list.indexOf(row),1);
+    list.splice(next,0,row);
+    void commit(list.map(item=>item.dataset.reorderId),row.dataset.reorderId);
+  };
+  const finish=()=>{
+    const current=drag;
+    reset();
+    if(!current?.active)return;
+    suppressUntil=performance.now()+400;
+    if(current.target)move(current.row,current.target);
+  };
+  group.addEventListener('pointerdown',event=>{
+    const row=origin(event.target);
+    if(event.pointerType==='mouse'&&event.button===0&&row)begin(row,event.clientX,event.clientY,false);
+  });
+  group.addEventListener('pointermove',event=>{
+    if(drag?.touch||event.pointerType!=='mouse')return;
+    if(!(event.buttons&1)){reset();return;}
+    update(event.clientX,event.clientY);
+    if(drag?.active)event.preventDefault();
+  });
+  group.addEventListener('pointerup',event=>{if(!drag?.touch&&event.pointerType==='mouse')finish();});
+  group.addEventListener('pointerleave',()=>{if(drag&&!drag.touch)reset();});
+  group.addEventListener('touchstart',event=>{
+    const row=origin(event.target),point=event.touches[0];
+    if(event.touches.length===1&&row)begin(row,point.clientX,point.clientY,true);
+    else reset();
+  },{passive:true});
+  group.addEventListener('touchmove',event=>{
+    if(!drag?.touch)return;
+    if(drag.active&&event.cancelable)event.preventDefault();
+    const point=event.touches[0];if(point)update(point.clientX,point.clientY);
+  },{passive:false});
+  group.addEventListener('touchend',finish);
+  group.addEventListener('touchcancel',reset);
+  group.addEventListener('contextmenu',event=>{if(drag?.touch)event.preventDefault();});
+  group.addEventListener('click',event=>{
+    if(performance.now()<suppressUntil){event.preventDefault();event.stopImmediatePropagation();}
+  },true);
+  group.addEventListener('keydown',event=>{
+    if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;
+    const row=origin(event.target);
+    if(!row)return;
+    event.preventDefault();
+    const list=rows();
+    const target=list[list.indexOf(row)+(event.key==='ArrowUp'?-1:1)];
+    if(target)move(row,target);
   });
 }
 
