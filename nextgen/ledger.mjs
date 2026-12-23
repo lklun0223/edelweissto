@@ -1008,6 +1008,17 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
           'A matching unlinked expense may be this payment. Select it under Link an existing payment and update its ID.',
           {entity:change.entity,label:change.after.description});
       }
+      if(change.op==='ADD'&&change.entity==='fx_exchange'){
+        const proposed=change.after;
+        const amounts=['hkd_paid','eur_received'];
+        const matching=next.records.some(row=>row.id!==change.record_id&&row.entity==='fx_exchange'&&row.data.date===proposed.date&&
+          amounts.some(field=>proposed[field]!=null&&proposed[field]===row.data[field])&&
+          [...amounts,'from_account_id','to_account_id'].every(field=>
+            proposed[field]==null||row.data[field]==null||proposed[field]===row.data[field]));
+        if(matching)throw new TransferValidationError('$.operations['+index+'].data.date',
+          'A matching exchange may already be recorded. Update its existing ID to complete missing details.',
+          {entity:change.entity,label:proposed.description});
+      }
       if(key&&key!==duplicateKey(change.entity,change.before)&&keys.get(key)>1){
         const field=['balance','fx_total'].includes(change.entity)?'as_of':'date';
         throw new TransferValidationError('$.operations['+index+'].'+(change.op==='ADD'?'data.':'changes.')+field,

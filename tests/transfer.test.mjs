@@ -247,5 +247,7 @@ test('independent FX actuals accept unknown accounts and keep cumulative and sna
   assert.equal(model.history[0].data.to_account_id,undefined);
   assert.equal(financialModel(next).base,null);
   assert.equal(financialModel(next).applied.length,0);
+  await assert.rejects(prepareAIWithRates(next,batch(add('fx_exchange',
+    {description:'Same exchange with extra details',date,hkd_paid:700,eur_received:80})),fx),/matching exchange/);
   await assert.rejects(prepareAIWithRates(next,batch(add('fx_exchange',{description:'No known amount',date})),fx),/confirmed positive/);
 });

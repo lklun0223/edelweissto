@@ -10,6 +10,7 @@ export const translations={
   'Change exchange date':'更改兌換日期','Actual HKD paid':'實付港元','Actual EUR received':'實收歐元',
   'Save exchange':'儲存兌換記錄','Receiving account':'收款帳戶','Unknown account':'帳戶未明',
   'EUR account balances':'歐元帳戶結餘','Select month':'選擇月份','Open':'未結清',
+  'Funding account':'資金帳戶','Reference unavailable':'暫未有參考匯率',
   'Recorded EUR holdings':'已記錄歐元持有額','Actual EUR holdings':'實際歐元持有額',
   'Recorded snapshot total':'已記錄結餘合計','Some accounts have no saved balance':'部分帳戶尚未記錄結餘',
   'Account allocations':'帳戶資金配置','Add allocation':'新增配置','EUR account':'歐元帳戶','Opening balance':'期初結餘','Target':'目標',
