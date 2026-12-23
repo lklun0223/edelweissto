@@ -32,7 +32,7 @@ export function reorderRows(group,commit){
   const rows=()=>[...group.children].filter(row=>row.hasAttribute('data-reorder-id'));
   const origin=target=>target.closest('[data-reorder-id]')?.parentElement===group&&
     !target.closest('[data-scenario-trip],.p4-cost-actions')?target.closest('[data-reorder-id]'):null;
-  let drag,timer,suppressUntil=0;
+  let drag,timer,suppressedRow,suppressUntil=0;
   const reset=()=>{
     clearTimeout(timer);
     drag?.row.removeAttribute('data-moving');
@@ -71,6 +71,7 @@ export function reorderRows(group,commit){
     const current=drag;
     reset();
     if(!current?.active)return;
+    suppressedRow=current.row;
     suppressUntil=performance.now()+400;
     if(current.target)move(current.row,current.target);
   };
@@ -100,7 +101,9 @@ export function reorderRows(group,commit){
   group.addEventListener('touchcancel',reset);
   group.addEventListener('contextmenu',event=>{if(drag?.touch)event.preventDefault();});
   group.addEventListener('click',event=>{
-    if(performance.now()<suppressUntil){event.preventDefault();event.stopImmediatePropagation();}
+    if(event.detail&&suppressedRow?.contains(event.target)&&performance.now()<suppressUntil){
+      event.preventDefault();event.stopImmediatePropagation();
+    }
   },true);
   group.addEventListener('keydown',event=>{
     if(!event.altKey||!['ArrowUp','ArrowDown'].includes(event.key))return;
