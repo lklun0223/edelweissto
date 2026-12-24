@@ -141,7 +141,8 @@ test('legacy FX records remain available and only planning fields appear in inst
     add('fx_total',{description:'Original reference',amount:1750,as_of:'2025-01-05',note:'Source from earlier conversation'})));
   const [account,plan,month,reference]=legacy.next.records;
   const position=fxPosition(legacy.next,null,'2025-02-01');
-  assert.equal(position.converted,null);
+  assert.equal(position.converted,175000);
+  assert.equal(position.reference.id,reference.id);
   assert.equal(position.allocations[0].name,'Old Wallet');
   assert.equal(position.projections[0].projected[0].balance,1000);
   const modules=new Set(['fx']);
@@ -243,4 +244,29 @@ test('independent FX actuals accept unknown accounts and keep cumulative and sna
   await assert.rejects(prepareAIWithRates(next,batch(add('fx_exchange',
     {description:'Same exchange with extra details',date,hkd_paid:700,eur_received:80})),fx),/matching exchange/);
   await assert.rejects(prepareAIWithRates(next,batch(add('fx_exchange',{description:'No known amount',date})),fx),/confirmed EUR received/);
+});
+
+test('unreconciled FX reference includes only provably later transactions',async()=>{
+  const {fxPosition}=await import('../nextgen/fx-management.mjs');
+  const {next}=await prepareBatch(emptyLedger(),batch(
+    add('fx_total',{description:'Historical reference',amount:200,as_of:'2025-01-10'}),
+    add('fx_exchange',{description:'Unknown date',eur_received:50,rate:8.5}),
+    add('fx_exchange',{description:'Earlier conversion',date:'2025-01-01',eur_received:40,rate:8.5}),
+    add('fx_exchange',{description:'Later conversion',date:'2025-01-11',eur_received:30,rate:8.5}),
+    add('fx_exchange',{description:'Later month',period:'2025-02',eur_received:20,rate:8.5})));
+  const position=fxPosition(next,null,'2025-02-10');
+  assert.equal(position.converted,25000);
+  assert.equal(position.totalHoldings,null);
+  assert.equal(position.history.length,4);
+});
+
+test('legacy FX plan identifies named payment method without fabricating balances',async()=>{
+  const {fxPosition}=await import('../nextgen/fx-management.mjs');
+  const {next}=await prepareBatch(emptyLedger(),batch(
+    add('fx_plan',{description:'Example Citi GW and WeWa plan',cash_target:50,bank_target:100}),
+    add('fx_projection',{description:'March',period:'2025-03',cash_eur:10,bank_eur:80})));
+  const result=fxPosition(next,null,'2025-02-01');
+  assert.equal(result.allocations[1].label,'Citi GW');
+  assert.equal(result.projections[0].projected[1].label,'Citi GW');
+  assert.equal(result.totalHoldings,null);
 });

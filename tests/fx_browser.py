@@ -71,7 +71,7 @@ def verify(page, url, dark):
         theme.click()
     route(page, 'Pre-departure')
     card=page.locator('.ng-prep-fx-card')
-    expect(card.locator('[data-fx-summary=exchanged] .ng-unrecorded')).to_be_visible()
+    expect(card.locator('[data-fx-summary=exchanged]')).to_contain_text('1,750.00')
     card.click()
     expect(page.locator('#ng-fx-allocation')).to_contain_text('Legacy wallet')
     assert not page.get_by_text('Manage FX accounts',exact=True).count()
@@ -116,9 +116,13 @@ def verify(page, url, dark):
     expect(card.locator('[data-fx-summary=holdings]')).to_contain_text('900.00')
     expect(card.locator('[data-fx-summary=target]')).to_contain_text('Citi GW')
     card.click()
-    for value in ['EUR Cash','420.00','Citi GW','1,500.00','2,200.00','WeWa','600.00','HKD']:
+    for value in ['420.00','1,500.00','2,200.00','600.00','HKD']:
         expect(month_row).to_contain_text(value)
+    for value in ['EUR Cash','Citi GW','WeWa']:
+        expect(page.locator('.ng-fx-month-table thead')).to_contain_text(value)
     expect(page.locator('.ng-fx-timeline')).not_to_contain_text('WeWa')
+    expect(page.locator('.ng-fx-timeline select')).to_have_count(0)
+    expect(page.locator('.ng-fx-point-label').first).to_be_visible()
     assert month_row.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     history.locator(':scope > summary').click()
     expect(history.locator('tbody tr')).to_have_count(2)

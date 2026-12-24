@@ -247,9 +247,9 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   .ng-terminal-group[data-terminal-page="0"] { padding-bottom:.3rem; }
 }
 @container workie-content (width < 51rem) {
-  .ng-terminal-group:not([data-current]) { display:none; }
+  .ng-terminal-group+.ng-terminal-group {border-top:1px solid var(--product-line);padding-top:.35rem;}
   .ng-terminal-groups { padding-block-start:.4rem; }
-  .ng-terminal-board>.ng-segment-control { margin-block:.68rem .12rem; }
+  .ng-terminal-board>.ng-segment-control { display:none; }
   .ng-terminal-board .ng-segment-track { width:100%; }
 }
 .ng-financial-panel .ng-caption,.ng-expenditure .ng-caption { margin:0; }
@@ -338,3 +338,9 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .ng-prep-fx-targets>span{display:block;}
 .ng-prep-fx-progress{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(1rem,1fr);align-items:center;gap:.55rem;}
 .ng-prep-fx-card svg{color:var(--product-action);}
+
+.ng-prep-fx-metrics{grid-template-columns:repeat(3,minmax(0,1fr));}
+.ng-prep-fx-metric[data-fx-summary=holdings]{grid-column:1;}
+.ng-prep-fx-metric[data-fx-summary=target]{grid-column:2/-1;}
+.ng-prep-fx-targets{display:flex;flex-wrap:wrap;gap:.15rem .55rem;}
+@media(max-width:440px){.ng-prep-fx-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.ng-prep-fx-metric[data-fx-summary=remaining]{grid-column:1/-1;}.ng-prep-fx-metric[data-fx-summary=target]{grid-column:2;}}

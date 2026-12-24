@@ -85,7 +85,7 @@
 }
 .p4-group span{font-weight:550}
 #nextgen-workspace .p4-row{
-  display:grid;width:100%;grid-template-columns:minmax(0,1fr) minmax(6.25rem,43%);
+  display:grid;width:100%;grid-template-columns:minmax(0,1fr) max-content;
   align-items:start;gap:var(--p4-row-gap) .6rem;text-align:start;
   min-height:3.35rem;margin:0;border:1px solid transparent;border-block-end-color:var(--p4-line);
   border-radius:5px;background:none;color:var(--p4-ink);padding:.56rem var(--p4-card-padding);
@@ -651,3 +651,18 @@
 .p4-map .cartography[data-zoomed]{touch-action:none;}
 
 .p4-board-side dd[data-positive] .p4-money,.p4-board-side dd[data-positive] [data-board-number=after]{color:var(--product-financial-positive);}
+
+/* Consistent category/title rail and trailing financial metadata. */
+#nextgen-workspace .p4-list .p4-category-records .p4-row{padding-inline-start:calc(.55rem + 18px + .45rem - 1px);}
+#nextgen-workspace .p4-row:has(.p4-row-flag)>.p4-payment-state{grid-column:1;grid-row:2;min-width:0;}
+.p4-row-flag{grid-column:2;grid-row:2;justify-self:end;color:var(--p4-secondary);font-size:.73rem;line-height:1.34;}
+.p4-row-amount{max-inline-size:13ch;overflow-wrap:anywhere;}
+@media(max-width:440px){
+  .p4-board-side dl{grid-template-columns:minmax(0,1fr);gap:.25rem;}
+  .p4-board-side dl>div{grid-template-columns:minmax(0,1fr) max-content;align-items:baseline;gap:.6rem;}
+  .p4-board-side dl>div+div{border-inline-start:0;padding-inline-start:0;}
+  .p4-board-side dd{text-align:end;}
+  .p4-cost-row{grid-template-columns:minmax(0,1fr);}
+  .p4-cost-row>.p4-cost-actions{grid-column:1;justify-self:end;display:flex;}
+  .p4-cost-row>.p4-row{padding-block-end:.15rem;}
+}

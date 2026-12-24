@@ -311,7 +311,7 @@ function lineItem(record,amount,subtitle,status,second,language,movable=true){
   return '<button type="button" class="p4-row" data-record="'+esc(record.id)+'" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"'+
     (movable?' data-reorder-id="'+esc(record.id)+'"':'')+'><strong class="p4-row-name">'+esc(record.data.description)+'</strong>'+
     '<b class="p4-row-amount">'+esc(amount)+'</b>'+
-    (status?paymentStateMarkup(record,status,language):'')+(subtitle?'<small class="p4-row-note">'+esc(subtitle)+'</small>':'')+
+    (status?paymentStateMarkup(record,status,language):'')+(subtitle?'<small class="'+(status&&record.entity!=='trip'?'p4-row-flag':'p4-row-note')+'">'+esc(subtitle)+'</small>':'')+
     (second?'<small class="p4-row-balance">'+esc(second)+'</small>':'')+'</button>';
 }
 const expenseExpansion=new Map();
@@ -349,7 +349,7 @@ function budgetList(records,model,current,ledger){
     const meta=badge;
     if(!entry)return lineItem(row,fmt(Math.round(row.data.amount*100),row.data.currency),meta,'Excluded from funding','');
     return lineItem(row,moneyText(ledger,entry.required,entry.currency,entry.planned),meta,payState(entry),
-      entry.complete?t('Completed'):entry.remaining>0&&entry.remaining!==entry.required?remainingText(moneyText(ledger,entry.remaining,entry.currency,entry.cents),ledger):'',ledger.settings.language);
+      entry.complete&&payState(entry)!=='Paid'?translate('Completed',ledger.settings.language):entry.remaining>0&&entry.remaining!==entry.required?remainingText(moneyText(ledger,entry.remaining,entry.currency,entry.cents),ledger):'',ledger.settings.language);
   };
   if(!filtered.length)return '<p class="p4-empty">No items in this category.</p>';
   return expenseGroups(filtered,indexed,{ledger,scope:'Budget',renderRow:itemHTML});

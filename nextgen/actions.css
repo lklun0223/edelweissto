@@ -125,3 +125,6 @@ details[data-action-menu][open]::details-content{opacity:1;translate:0 0}
 .ng-delete-review .ng-warning:empty,.workie-action-popup [role=alert]:empty{display:none;}
 .ng-delete-review .ng-sheet-body{min-block-size:0;overflow:auto;overflow-wrap:anywhere;}
 .ng-delete-review .ng-scoped-apply{display:flex;flex-wrap:wrap;gap:.3rem;}
+
+#nextgen-workspace .ng-header-tools button.ng-icon-button{inline-size:2.25rem;block-size:2.25rem;aspect-ratio:1;border-radius:50%;flex:0 0 2.25rem;}
+@media(max-width:720px),(pointer:coarse){#nextgen-workspace .ng-header-tools button.ng-icon-button{inline-size:44px;block-size:44px;flex-basis:44px;}}

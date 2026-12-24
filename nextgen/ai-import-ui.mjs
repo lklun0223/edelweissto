@@ -140,7 +140,16 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     }catch{}
     const box=h('section',{class:'ng-ai-choices','aria-label':tr('AI import actions')},
       ...[
-        ['Prepare for AI','Choose what to share.',prepare,'ClipboardList'],
+        ['Prepare for AI','Choose what to share.',()=>{
+          // A new preparation starts with this page's complete module, not stale checkboxes.
+          // Returning from Paste uses prepare() directly and keeps the current batch.
+          if(!draft.trim()){
+            scopes.clear();for(const module of (initialScope==='all'?options:[initialScope==='subsidy'?'finance':initialScope]))scopes.add(module);
+            partial=false;selection.clear();excluded.clear();linkPayments.clear();related=false;inventory='partial';
+            authorized=nextAuthorization=null;persist();
+          }
+          prepare();
+        },'ClipboardList'],
         ['Paste response','Paste and review proposed changes.',()=>paste(),'ClipboardPaste'],
         ...(other?[['Resume previous import','Continue with its authorised records.',other,'History']]:[]),
       ].map(([name,detail,go,image],index)=>h('button',{type:'button',class:'ng-ai-choice',onclick:go,

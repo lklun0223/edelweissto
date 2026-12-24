@@ -200,3 +200,11 @@ dialog.ng-ai-import .ng-ai-flow h3{font:650 clamp(1.3rem,3.2vw,1.7rem)/1.18 var(
 .ng-ai-response-actions:has(> [hidden]:only-child){display:none;}
 .ng-ai-import .ng-ai-new-details > div{background:transparent;border-radius:0;border-block-start:1px solid var(--product-line);padding-inline:0;}
 .ng-ai-import .ng-ai-counts > div{background:transparent;padding-inline:0;}
+
+@media(max-width:660px){
+  .ng-ai-import .ng-ai-records{max-block-size:clamp(8rem,40dvh,20rem);}
+  .ng-ai-import .ng-ai-export-summary{padding:.35rem .45rem;}
+  .ng-ai-import .ng-ai-export-summary>.ng-caption{margin:.12rem 0;}
+  .ng-ai-import .ng-ai-picker-options label{min-height:44px;padding-inline:.25rem;}
+  .ng-ai-import .ng-ai-record-value{white-space:normal;overflow-wrap:anywhere;max-inline-size:10ch;}
+}

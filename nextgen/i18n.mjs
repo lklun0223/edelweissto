@@ -1,4 +1,5 @@
 export const translations={
+  'Previous month':'上個月','Next month':'下個月','Filter':'篩選','Expand all':'全部展開','Collapse all':'全部收起','Trips and itinerary':'旅程及行程',
   'Choose records individually':'逐筆選擇記錄','Holdings and exchange plan':'持有額及兌換計劃',
   'EUR exchanged':'已兌換歐元','To exchange this month':'本月尚需兌換','To exchange before departure':'出發前尚需兌換',
   'Historical balance references':'歷史結餘參考','Historical exchange references':'歷史兌換參考','Historical plan details':'歷史計劃詳情',
@@ -16,7 +17,7 @@ export const translations={
   'Still to exchange this month':'本月待兌換','Month target':'本月目標','Manage FX accounts':'管理外幣帳戶',
   'Change exchange date':'更改兌換日期','Actual HKD paid':'實付港元','Actual EUR received':'實收歐元',
   'Save exchange':'儲存兌換記錄','Receiving account':'收款帳戶','Unknown account':'帳戶未明',
-  'EUR account balances':'歐元帳戶結餘','Select month':'選擇月份','Open':'未結清',
+  'EUR account balances':'歐元結餘','Select month':'選擇月份','Open':'未結清',
   'Funding account':'資金帳戶','Reference unavailable':'暫未有參考匯率',
   'Recorded EUR holdings':'已記錄歐元持有額','Actual EUR holdings':'實際歐元持有額',
   'Recorded snapshot total':'已記錄結餘合計','Some accounts have no saved balance':'部分帳戶尚未記錄結餘',
