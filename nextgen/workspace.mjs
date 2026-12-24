@@ -8,7 +8,7 @@ import {cachedReference} from './reference-cache.mjs';
 import {createFXService} from './automatic-fx.mjs';
 import {selectionIndicator,workspaceTransitions,landingArrival,waterfallArrival} from './live-motion.mjs';
 import {renderStageZero,clearStageZero,releaseStageZeroFollow,leaveStageZero,rebaseStageZeroPresentation,selectStageZeroBudgetCategory,selectStageZeroTrip,selectStageZeroStage,retainStageZeroDetail} from './p4-preview.mjs';
-import {schema,importRegistry,parseWtp,aiRecordModule,fxAccountIds} from './wtp.mjs';
+import {schema,importRegistry,parseWtp,aiRecordModule} from './wtp.mjs';
 import {mountAIImport} from './ai-import-ui.mjs';
 import {exportRecordsCsv} from './csv.mjs';
 import {CATEGORIES} from './coverage.mjs';
@@ -27,7 +27,7 @@ import {actionIcons,adaptiveChrome,positionActionPopup,displayedNumbers,installC
 import {celebrationsEnabled,exchangeProgress,setCelebrations,journeySettings,journeyTimeline,
   journeyThresholds,milestones as journeyTitles,recordJourneyChange,setJourneyTarget,tripMotifs} from './exchange-progress.mjs';
 import {displayQuote,planningOverride,rateIsStale,rateRequirements,valuationLedger} from './rates.mjs';
-import {fxEntryCard,fxManagement,starterFxOperations,fxAllocationEditor,fxLegacyFields} from './fx-management.mjs';
+import {fxEntryCard,fxManagement,fxLabelEditor,fxLegacyFields} from './fx-management.mjs';
 import {currencyInstrument} from './currency-centre.mjs';
 import {exportWorkData,inspectWorkData,requireWorkScope} from './work-data.mjs';
 import {clone,today,cents,expenseClassification,prepareBatch,reconcileBalance,quote,convert,paymentValue,isBudgetPayment,weeklyBalanceEffect,billOccurrences,workIncome,generateSeries,activeBudget,accountBalances,isSnapshotSettlement,includedExpenseDetails,emptyLedger} from './ledger.mjs';
@@ -633,7 +633,7 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   included_in_general_id:'Included in General total',
   payment_method:'Payment type',payment_instrument:'Payment instrument',obligation_status:'Outstanding obligation',
   account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'EUR bank account',
-  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'Remaining Planned FX (EUR reference)',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
+  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
   bank_eur:'Projected bank balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening bank balance',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
@@ -657,6 +657,8 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});
   const lookup=id=>(records instanceof Map?records.get(id):records.find(row=>row.id===id))?.data.description??id;
   if(key===recommendationField)return recommendationLabels(value).join(' · ')||tr('None');
+  if(['target_breakdown','holdings','spending'].includes(key))return value.map(item=>
+    item.label+' · '+amount(cents(item.amount),item.currency??'EUR',{native:true})).join(' / ')||'—';
   if(key==='allocations'){
     const money=value=>value==null?tr('Not set'):amount(cents(value),'EUR',{native:true});
     return value.map(row=>lookup(row.account_id)+' · '+(entity==='fx_projection'?money(row.balance_eur):
@@ -3002,10 +3004,9 @@ function walletHistory(host=content) {
 }
 function inputFor(key,rule,value) {
   let control;
-  if(key==='allocations'){
+  if(['fx-label-amounts','fx-spending'].includes(rule.type)){
     const hidden=h('input',{type:'hidden',name:key,value:value?JSON.stringify(value):''});
-    const accounts=ledger.records.filter(row=>row.entity==='account'&&row.data.currency==='EUR');
-    const {element,read}=fxAllocationEditor({h,button,tr,value,accounts,projection:editing.entity==='fx_projection'});
+    const {element,read}=fxLabelEditor({h,button,tr,value,spending:key==='spending',title:fieldLabel(key,editing.entity)});
     element.addEventListener('input',()=>{
       hidden.value=JSON.stringify(read());
       form.dataset.dirty='true';
@@ -3126,8 +3127,8 @@ function edit(entity,row=null,defaults={},options={}) {
   const core=paymentFor||view in folioTitles?principal[entity]:null;
   const mainFields=core?h('div',{class:'ng-form-grid folio-editor-fields'}):null;
   const fields=new Map();
-  const legacyFx=fxLegacyFields[entity]??[];
-  const legacyGrid=h('div',{class:'ng-form-grid'});
+  const fxHolding=entity==='balance'&&(row?.data.scope??defaults.scope)==='FX_HOLDINGS';
+  const legacyFx=fxHolding?['account_id']:fxLegacyFields[entity]??[];
   const context=h('fieldset',{class:'ng-form-context ng-form-grid'},h('legend',{},tr('Details and references')));
   const contextual=new Set(['source','source_date','confidence','note','related_id','budget_item_id','trip_id','rule_id','completed_on',
     'balance_id','account_id','owner_id','after_balance','voided','settlement_hkd']);
@@ -3145,9 +3146,9 @@ function edit(entity,row=null,defaults={},options={}) {
     const effective=entity==='expense'&&key==='type'&&row?expenseClassification(ledger,row):null;
     const value=weeklyIncomeWeek&&key==='date'&&row?.data.receipt_week===weeklyIncomeWeek?'':effective==='ARCHIVE'?
       row.data[key]??fallback[key]:effective??row?.data[key]??defaults[key]??fallback[key];
-    if(legacyFx.includes(key)){
-      if(row&&legacyFx.some(field=>row.data[field]!=null))legacyGrid.append(inputFor(key,rule,value));
-      continue;
+    if(legacyFx.includes(key))continue;
+    if(fxHolding&&['scope','currency'].includes(key)){
+      form.append(h('input',{type:'hidden',name:key,value}));continue;
     }
     const linkedFields=entity==='expense'?['budget_item_id','trip_id','category']:['related_id','kind'];
     const tutoringField=['student_id','lesson_date','start_time','end_time','duration'].includes(key);
@@ -3243,8 +3244,6 @@ function edit(entity,row=null,defaults={},options={}) {
     form.append(grid);
     if(context.children.length>1)form.append(context);
   }
-  if(legacyGrid.hasChildNodes())form.append(h('details',{class:'ng-secondary'},
-    h('summary',{},tr('Legacy FX fields')),legacyGrid));
   if(entity==='fx_exchange'){
     const eur=form.elements.namedItem('eur_received'),hkd=form.elements.namedItem('hkd_paid'),fee=form.elements.namedItem('fee_hkd');
     const output=h('output',{class:'ng-caption','aria-live':'polite'});
@@ -3350,7 +3349,7 @@ async function submitEditor(event) {
     const revision=ledger.revision;
     for(const [key,rule] of Object.entries(schema[entity])) {
       const control=form.elements.namedItem(key);
-      if((fxLegacyFields[entity]?.includes(key)&&(!control||!control.value&&!Object.hasOwn(row?.data??{},key)))||
+      if((fxLegacyFields[entity]?.includes(key)||!control&&entity==='balance'&&key==='account_id')||
         key==='retrieved'||key===recommendationField||
         key==='weekly_balance_effect'||key==='settlement_hkd'&&weeklyIncomeWeek)continue;
       if(key==='type'&&entity==='expense'&&row&&expenseClassification(ledger,row)==='ARCHIVE'&&!control.dataset.explicitType)continue;
@@ -3359,7 +3358,7 @@ async function submitEditor(event) {
         if(rule.nullable) data[key]=null;
         else if(rule.allowEmpty) data[key]='';
         else if(!rule.optional) data[key]='';
-      } else data[key]=key==='allocations'||['shares','references'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
+      } else data[key]=['shares','references','fx-label-amounts','fx-spending'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
         rule.type==='currency'?control.value.toUpperCase():control.value;
     }
     if(Object.hasOwn(schema[entity],recommendationField)){
@@ -3574,9 +3573,9 @@ function openAIImport(scope='all',{onDismiss,tripId,startAt}={}) {
 function showImportedRecord(change) {
   const row=ledger.records.find(row=>row.id===change.record_id);
   if(!row)return;
-  if(aiRecordModule(row,fxAccountIds(ledger.records))==='fx'){
+  if(aiRecordModule(row)==='fx'){
     navigate('Pre-departure',{prepTool:'fx',scroll:0},{immediate:true});
-    if(row.entity==='fx_exchange')editFxTransaction(row,ledger.records.find(item=>item.entity==='fx_plan')?.data??{});
+    if(row.entity==='fx_exchange')editFxTransaction(row);
     else edit(row.entity,row);
     return;
   }
@@ -5474,75 +5473,28 @@ function prepTransactions(host) {
     sectionDisclosure('wallets','Octopus and e-wallet history',walletHistory,'funds'),
     sectionDisclosure('financial-actions','Savings, loans and balances',financialActions,'funds'));
 }
-function importFxPlan(){
-  transferDialog(tr('Import FX starting plan'),(modal,close)=>{
-    const input=h('input',{type:'file',accept:'.json,application/json','aria-label':tr('FX starting plan file')});
-    const error=h('p',{role:'alert',class:'ng-inline-error'});
-    const preview=h('p',{role:'status'});
-    let prepared,revision;
-    const confirm=button(tr('Confirm import'),async()=>{
-      if(!prepared||confirm.disabled)return;
-      confirm.disabled=true;modal.dataset.applying='true';error.textContent='';
-      try{
-        await save(prepared.next,'Import FX starting plan',revision);
-        delete modal.dataset.applying;
-        await close();
-        showUndo(revision,'FX starting plan imported.');
-      }catch(problem){error.textContent=tr(problem.message);}
-      finally{delete modal.dataset.applying;confirm.disabled=false;}
-    },'primary');
-    confirm.disabled=true;
-    let sequence=0;
-    input.onchange=async()=>{
-      const ticket=++sequence,current=ledger,file=input.files[0];
-      confirm.disabled=true;prepared=null;preview.textContent='';error.textContent='';
-      if(!file)return;
-      try{
-        if(file.size>128*1024)throw Error('Choose a Workie FX starting plan under 128 KiB.');
-        preview.replaceChildren(workspaceSkeleton(h,'review',tr('Checking proposal…')));
-        const operations=starterFxOperations(current,await file.text());
-        const result=await prepareOperations(current,operations);
-        if(ticket!==sequence||!modal.isConnected)return;
-        prepared=result;revision=current.revision;confirm.disabled=false;
-        preview.textContent=tr('New plan records')+' · '+operations.length;
-      }catch(problem){
-        if(ticket===sequence){preview.replaceChildren();error.textContent=tr(problem.message);}
-      }
-    };
-    modal.append(h('p',{class:'ng-caption'},tr('Choose the starting plan JSON. Existing snapshots and projections are kept.')),
-      input,preview,error,h('footer',{class:'ng-scoped-apply'},button(tr('Cancel'),()=>void close()),confirm));
-  },{quick:true});
-}
-function editFxTransaction(row,plan){
+function editFxTransaction(row){
   const data=row?.data??{},current=ledger;
-  const destinations=new Set((plan.allocations?.length?plan.allocations.map(item=>item.account_id):
-    [plan.cash_account_id,plan.bank_account_id]).filter(Boolean));
   transferDialog(tr(row?'Edit exchange':'Record exchange'),(modal,close)=>{
     modal.classList.add('ng-fx-exchange-sheet');
     const field=(label,control)=>h('label',{class:'ng-field'},h('span',{},tr(label)),control);
     const numeric=(value,required=false)=>h('input',{type:'number',min:'.01',step:'.01',inputmode:'decimal',required,value:value??''});
-    const paid=numeric(data.hkd_paid,!row||data.hkd_paid!=null);
+    const paid=numeric(data.hkd_paid);
     const received=numeric(data.eur_received,!row||data.eur_received!=null);
-    const date=h('input',{type:'date',required:true,max:today(),value:data.date??today()});
-    const dateButton=button(compactDate(date.value),()=>{date.hidden=false;date.focus();try{date.showPicker?.();}catch{}},'tertiary');
+    const date=h('input',{type:'date',max:today(),value:data.date??'','aria-label':tr('Actual date')});
+    const period=h('input',{type:'month',max:today().slice(0,7),value:data.period??''});
+    const observation=h('input',{type:'date',max:today(),value:data.observed_on??''});
+    const confirmedRate=h('input',{type:'number',min:'.00000001',step:'any',inputmode:'decimal',value:data.rate??''});
+    const dateButton=button(date.value?compactDate(date.value):tr('Date unknown'),()=>{date.hidden=false;date.focus();try{date.showPicker?.();}catch{}},'tertiary');
     dateButton.setAttribute('aria-label',tr('Change exchange date'));
     date.hidden=true;
-    date.onchange=()=>{dateButton.textContent=compactDate(date.value||today());};
-    const accounts=(currency,value)=>{
-      const control=h('select',{},h('option',{value:''},tr('Unknown account')),...ledger.records
-        .filter(item=>item.entity==='account'&&item.data.currency===currency)
-        .map(item=>h('option',{value:item.id},item.data.description)));
-      control.value=value??'';
-      return control;
-    };
-    const from=accounts('HKD',row?data.from_account_id:plan.from_account_id);
-    const to=accounts('EUR',row?data.to_account_id:destinations.size===1?[...destinations][0]:null);
+    date.onchange=()=>{dateButton.textContent=date.value?compactDate(date.value):tr('Date unknown');};
     const provider=h('input',{value:data.provider??'',maxlength:240});
     const fee=h('input',{type:'number',min:0,step:'.01',inputmode:'decimal',value:data.fee_hkd??''});
     const note=h('input',{value:data.note??'',maxlength:2000});
     const rate=h('output',{class:'ng-fx-effective-rate','aria-live':'polite'});
     const refresh=()=>{
-      const value=paid.valueAsNumber/received.valueAsNumber;
+      const value=confirmedRate.valueAsNumber||paid.valueAsNumber/received.valueAsNumber;
       rate.replaceChildren(tr('Effective rate'),' · ',Number.isFinite(value)&&value>0?
         new Intl.NumberFormat(ledger.settings.language,{maximumFractionDigits:5}).format(value)+' HKD / EUR':
         unrecordedValue(h,tr));
@@ -5551,16 +5503,16 @@ function editFxTransaction(row,plan){
     const submit=h('button',{type:'submit',form:'ng-fx-transaction-entry',class:'ng-button primary'},tr('Save exchange'));
     const body=h('form',{id:'ng-fx-transaction-entry'},
       h('div',{class:'ng-fx-amount-entry'},field('Actual HKD paid',paid),field('Actual EUR received',received)),
-      rate,h('div',{class:'ng-fx-exchange-date'},dateButton,date),
+      field('Confirmed rate',confirmedRate),rate,h('div',{class:'ng-fx-exchange-date'},dateButton,date),
       h('details',{class:'ng-fx-exchange-extra'},h('summary',{},tr('More details')),
-        h('div',{class:'ng-form-grid'},field('Funding account',from),field('Receiving account',to),
+        h('div',{class:'ng-form-grid'},field('Confirmed month',period),field('Observed on',observation),
           field('Exchange provider',provider),field('Transaction fees (HKD)',fee),field('Notes',note))),error);
     body.addEventListener('input',refresh);
     body.onsubmit=async event=>{
       event.preventDefault();
-      const fields={...data,description:data.description??tr('FX transaction'),date:date.value,
+      const fields={...data,description:data.description??tr('FX transaction'),date:date.value||null,period:period.value||null,observed_on:observation.value||null,rate:confirmedRate.value===''?null:confirmedRate.valueAsNumber,
         hkd_paid:paid.value===''?null:paid.valueAsNumber,eur_received:received.value===''?null:received.valueAsNumber,
-        from_account_id:from.value||null,to_account_id:to.value||null,provider:provider.value.trim()||null,
+        provider:provider.value.trim()||null,
         fee_hkd:fee.value===''?null:fee.valueAsNumber,note:note.value.trim()};
       if(submit.disabled)return;
       error.textContent='';submit.disabled=true;modal.dataset.applying='true';
@@ -5588,9 +5540,6 @@ function preDeparture() {
       sectionDisclosure('income','Income management',incomePanel,'income',
         ledger.settings.timer?.running?tr('Timer running'):tr('Earnings and tutoring')));
     else if(prepTool==='fx'){
-      if(!ledger.records.some(row=>row.entity==='fx_plan')){
-        headerActions().append(actionButton('Import FX starting plan','import',importFxPlan));
-      }
       headerActions().append(aiImportAction('fx',{display:'AI Import'}));
       content.append(fxManagement({ledger,openingRate:displayQuote(ledger,'EUR'),h,tr,moneyText,compactDate,
         editAction,button,edit,editExchange:editFxTransaction,remove,skeleton:()=>workspaceSkeleton(h,'rates',tr('Checking rates…')),

@@ -1,6 +1,6 @@
 import {conversationContext,conversationInstructions,planningModules} from './ai-context.mjs';
 import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
-  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiModuleLookup,aiPaymentRules} from './wtp.mjs';
+  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiModuleLookup,aiPaymentRules,fxAIFields} from './wtp.mjs';
 
 const date='2026-01-04';
 const money={amount:10,currency:'HKD'};
@@ -21,10 +21,11 @@ const samples={
   fixed_bill_rule:['Rent schedule',{...money,due_date:date,frequency:'MONTHLY',bill:'rent'},'bill'],
   bill_payment:['Confirmed rent payment',{...money,date,period_date:date,rule_id:'$ref:bill'},null,['fixed_bill_rule']],
   fx_quote:['Documented rate',{currency:'EUR',rate:8,date,source:'Synthetic reference'}],
-  fx_plan:['Example FX allocation',{start_date:date,from_account_id:'$ref:account',allocations:[{account_id:'$ref:euro',target_eur:450}]},null,['account','euro']],
-  fx_projection:['Example monthly forecast',{period:'2027-01',planned_eur:100,reserve_hkd:1500}],
-  fx_exchange:['Example recorded conversion',{date,from_account_id:'$ref:account',to_account_id:'$ref:euro',
-    hkd_paid:860,eur_received:100,fee_hkd:6,provider:'Example exchange provider'},null,['account','euro']],
+  fx_plan:['Departure plan',{target_eur:4000,target_breakdown:[{label:'EUR Cash',amount:500},{label:'Citi GW',amount:3500}]}],
+  fx_projection:['Monthly plan',{period:'2027-01',planned_eur:100,reserve_hkd:1500,
+    holdings:[{label:'EUR Cash',amount:50},{label:'Citi GW',amount:100}],spending:[{label:'WeWa',amount:25,currency:'EUR'}]}],
+  fx_exchange:['Confirmed exchange',{eur_received:100,rate:8.46}],
+  fx_holding:['Confirmed holdings',{amount:100,scope:'FX_HOLDINGS',currency:'EUR',as_of:date}],
   fx_total:['Example confirmed exchange total',{as_of:date,amount:100}],
   euro:['Example EUR account',{kind:'BANK',currency:'EUR'},'euro'],
   task:['Check travel options',{done:false,trip_id:'$ref:trip',group:'PACKING'},null,['trip']],
@@ -45,7 +46,7 @@ function sampleBatch(entities,batch_id) {
     if(operations.has(key))return;
     const [description,data,alias,dependencies=[]]=samples[key];
     for(const dependency of dependencies)add(dependency);
-    const entity=['other','euro'].includes(key)?'account':key.endsWith('_payment')&&key!=='bill_payment'?'expense':key;
+    const entity=['other','euro'].includes(key)?'account':key==='fx_holding'?'balance':key.endsWith('_payment')&&key!=='bill_payment'?'expense':key;
     operations.set(key,{op:'ADD',entity,...(alias?{local_ref:alias}:{}),data:{description,...data}});
   };
   for(const entity of entities)add(entity);
@@ -53,7 +54,7 @@ function sampleBatch(entities,batch_id) {
 }
 export function transferExample(scope='all',batchId=crypto.randomUUID()) {
   const scopes=Array.isArray(scope)?scope:[scope];
-  const examples={fx:['fx_projection'],budget:['budget_payment'],trips:['itinerary_stage','trip_payment']};
+  const examples={fx:['fx_exchange','fx_projection','fx_holding','fx_plan'],budget:['budget_payment'],trips:['itinerary_stage','trip_payment']};
   const entities=scopes.flatMap(key=>examples[key]??scopeEntities(key));
   return JSON.stringify(sampleBatch(entities,batchId),null,2);
 }
@@ -160,7 +161,7 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
 
 // Diagnose the user's exact draft, including accepted fenced JSON. The repair
 // prompt exports only affected values and narrowly relevant field definitions.
-export function describeAIImportFailure(error,source) {
+export function describeAIImportFailure(error,source,{fxOnly=false}={}) {
   const payload=readProposalForDiagnosis(source);
   const definitions=new Map();
   const sections=new Set();
@@ -179,7 +180,8 @@ export function describeAIImportFailure(error,source) {
     const fieldPath=match?.[2]??'';
     const details=issue.details??{};
     const entity=details.entity??operation?.entity;
-    const registry=Object.hasOwn(aiImportRegistry,entity)?aiImportRegistry[entity]:null;
+    const registry=Object.hasOwn(aiImportRegistry,entity)?{...aiImportRegistry[entity],
+      fields:fxOnly&&entity==='balance'?fxAIFields(entity):aiImportRegistry[entity].fields}:null;
     const field=details.field??fieldPath.match(/^(?:data|changes)\.([^.\[]+)/)?.[1];
     const rules=field&&registry&&Object.hasOwn(registry.fields,field)?{[field]:registry.fields[field]}:
       registry&&['data','changes'].includes(fieldPath)?registry.fields:null;
@@ -190,7 +192,7 @@ export function describeAIImportFailure(error,source) {
       sections.add('Link with exact existing Workie IDs. Use "$ref:alias" only for a matching ADD local_ref in the same batch. Do not invent links.');
     if(fieldPath?.endsWith('refundable_amount'))sections.add(refundableRules);
     if(['expense','cash_event'].includes(entity))sections.add(aiPaymentRules);
-    if(['balance','fx_plan','fx_total','fx_exchange','fx_projection'].includes(entity))sections.add(aiFxRules);
+    if(fxOnly||['fx_plan','fx_total','fx_exchange','fx_projection'].includes(entity))sections.add(aiFxRules);
     if(fieldPath==='record_id'||fieldPath==='expected_revision'||/record changed/.test(expected)){
       sections.add(aiUpdateRules);
       if(/record changed/.test(expected))

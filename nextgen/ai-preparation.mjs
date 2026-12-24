@@ -1,4 +1,4 @@
-import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,fxAccountIds,TransferValidationError,costPaymentLink,linkablePayment} from './wtp.mjs';
+import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,TransferValidationError,costPaymentLink,linkablePayment,fxAIFields} from './wtp.mjs';
 import {clone,prepareAIImport,today} from './ledger.mjs';
 import {rateRequirements} from './rates.mjs';
 import {createFXService} from './automatic-fx.mjs';
@@ -23,22 +23,22 @@ export async function prepareAIWithRates(ledger,text,{service,scope,modules=scop
     if(existing===undefined)proposed.records.push({id,entity:change.entity,revision:1,data:change.after});
     else proposed.records[existing]={...proposed.records[existing],data:change.after};
   });
-  const accounts=fxAccountIds(proposed.records);
-  const previousAccounts=fxAccountIds(ledger.records);
   const proposedById=new Map(proposed.records.map(row=>[row.id,row]));
   const added=new Set(ids.filter(Boolean));
-  const moduleOf=(change,index)=>aiRecordModule(proposedById.get(ids[index]??change.record_id),accounts,proposedById,modules);
+  const moduleOf=(change,index)=>aiRecordModule(proposedById.get(ids[index]??change.record_id),proposedById,modules);
   for(const [index,change] of diff.entries()){
     const before=identity.get(change.record_id);
     const reject=message=>{throw new TransferValidationError('$.operations['+index+']',message,
       {entity:change.entity,recordId:change.record_id,label:change.after.description});};
     const module=moduleOf(change,index),paymentScope=module==='budget'||module==='trips';
     const linkExisting=paymentScope&&linkablePayment(before)&&selection?.has(before.id);
-    if(modules&&(!modules.has(module)||before&&!linkExisting&&!modules.has(aiRecordModule(before,previousAccounts,identity,modules))))
+    if(modules&&(!modules.has(module)||before&&!linkExisting&&!modules.has(aiRecordModule(before,identity,modules))))
       reject('This record is outside the selected modules.');
     if(intent!=='both'&&intent!==change.op.toLowerCase())reject('This operation is outside the requested intent.');
     if(change.op==='UPDATE'&&selection&&!selection.has(change.record_id))reject('Select this record before updating it.');
     const operation=batch.operations[index],fields=operation.data??operation.changes;
+    if(module==='fx'&&change.entity==='balance'&&Object.keys(fields).some(key=>!Object.hasOwn(fxAIFields('balance'),key)))
+      reject('FX holdings are independent of account links.');
     const paymentLink=costPaymentLink(proposedById.get(ids[index]??change.record_id),proposedById);
     if(paymentScope&&paymentLink&&links&&(Object.hasOwn(fields,'budget_item_id')||Object.hasOwn(fields,'related_id'))){
       const allowed=id=>links.has(id)||added.has(id);

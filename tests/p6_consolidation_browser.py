@@ -142,26 +142,24 @@ def verify_fx(page, date, screenshots):
     expect(missing).to_have_css('animation-name', 'none')
     card.click()
     period=date[:7]
-    ops = [
-        {**new('account', description='Travel EUR', currency='EUR', kind='BANK'), 'local_ref':'travel'},
-        new('balance', description='First snapshot', currency='EUR', amount=135, as_of='2026-11-15', scope='ACCOUNT', account_id='$ref:travel'),
-        new('balance', description='Second snapshot', currency='EUR', amount=0, as_of=date, scope='ACCOUNT', account_id='$ref:travel'),
-        new('balance', description='Confirmed total holdings', currency='EUR', amount=200, as_of=date, scope='FX_HOLDINGS'),
-        new('fx_total', description='Confirmed total', amount=80, start_date=period+'-01', as_of=date),
-        new('fx_exchange', description='Confirmed exchange', date=date, eur_received=80),
-        new('fx_plan', description='Departure', start_date=period+'-01', cash_target=500),
-        new('fx_projection', description='This month forecast', period=period, planned_eur=150,
-            reserve_hkd=1500, allocations=[{'account_id':'$ref:travel','balance_eur':245}]),
+    ops=[
+        new('balance', description='First total', currency='EUR', amount=135, as_of='2026-11-15', scope='FX_HOLDINGS'),
+        new('balance', description='Current total', currency='EUR', amount=200, as_of=date, scope='FX_HOLDINGS'),
+        new('fx_total', description='Historical reference', amount=80, start_date=period+'-01', as_of=date),
+        new('fx_exchange', description='Confirmed exchange', eur_received=80, rate=8.5),
+        new('fx_plan', description='Departure', target_eur=500),
+        new('fx_projection', description='This month forecast', period=period, planned_eur=150, reserve_hkd=1500,
+            holdings=[{'label':'Travel EUR','amount':245}]),
     ]
-    submit_import(page, ops, 'confirmed cumulative EUR exchange', lambda dialog:
+    submit_import(page, ops, 'one fx_exchange per confirmed transaction', lambda dialog:
                   expect(dialog.locator('[data-import-module=fx]')).to_have_count(len(ops)))
     button(page, 'Back to Prep').click()
-    for field, value in [('holdings','200.00'), ('month','70.00'), ('remaining','300.00'), ('target','500.00')]:
+    for field, value in [('holdings','200.00'), ('month','150.00'), ('remaining','300.00'), ('target','500.00')]:
         expect(card.locator(f'[data-fx-summary={field}]')).to_contain_text(value)
     card.click()
     chart = page.locator('.ng-fx-timeline')
     expect(chart.locator('.ng-fx-chart-actual').first).to_be_visible()
-    expect(chart.locator('.ng-fx-chart-values').first).to_contain_text('Actual snapshot EUR 0.00')
+    expect(chart.locator('.ng-fx-chart-values').first).to_contain_text('Actual snapshot EUR 200.00')
     expect(chart.locator('.ng-fx-chart-values').first).to_contain_text('245.00')
     expect(page.locator(f'#ng-fx-monthly tr[data-period="{period}"]')).to_have_attribute('data-selected', '')
     chart.get_by_label('Select month').select_option('2026-11')
@@ -169,6 +167,7 @@ def verify_fx(page, date, screenshots):
     expect(page.locator('#ng-fx-monthly tr[data-selected]')).to_have_count(0)
     if screenshots:
         chart.screenshot(path=screenshots/f'timeline-{page.viewport_size["width"]}.png')
+    page.locator('#ng-fx-history > summary').click()
     button(page, 'Record exchange').click()
     editor = page.locator('.ng-fx-exchange-sheet')
     expect(editor.get_by_label('Exchange provider')).to_be_hidden()

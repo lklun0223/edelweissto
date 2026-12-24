@@ -1,5 +1,12 @@
 export const translations={
   'Choose records individually':'逐筆選擇記錄','Holdings and exchange plan':'持有額及兌換計劃',
+  'EUR exchanged':'已兌換歐元','To exchange this month':'本月尚需兌換','To exchange before departure':'出發前尚需兌換',
+  'Historical balance references':'歷史結餘參考','Historical exchange references':'歷史兌換參考','Historical plan details':'歷史計劃詳情',
+  'Confirmed rate':'已確認匯率','Implied HKD cost':'按匯率推算的港元成本','Weighted average rate':'加權平均匯率',
+  'Based on transactions with known pricing':'按有匯率或實付金額的交易計算','Date unknown':'日期未明','Confirmed month':'已確認月份',
+  'Observed on':'資料截至','Short label':'簡稱','Add amount':'加入金額','Departure target breakdown':'出發目標明細',
+  'Planned spending':'計劃支出','Reconciled to transactions':'已與個別交易對照','Reference only':'僅供參考',
+  'The historical reference is retained.':'歷史參考記錄會保留。',
   'No saved amount':'尚未記錄金額','Whole modules':'整個範圍','Selected records':'指定記錄',
   'Link an existing payment':'連結現有付款','Selected payments':'已選付款','Actual payment':'實際付款','Deposit paid':'已付按金',
   'Payment instrument':'支付方式簡稱','Payment type':'付款類型','Waived':'已豁免','Completed on':'完成日期',

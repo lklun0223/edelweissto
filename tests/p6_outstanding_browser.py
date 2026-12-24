@@ -121,45 +121,29 @@ def fx_import(page):
     button(dialog, 'Prepare for AI').click()
     button(dialog, 'Copy Instructions').click()
     expect(dialog).to_have_attribute('data-ai-stage', 'paste')
-    assert 'opening_eur' in page.evaluate('navigator.clipboard.readText()')
-
-    def account(alias, currency, kind):
-        return {'op': 'ADD', 'entity': 'account', 'local_ref': alias,
-                'data': {'description': alias, 'currency': currency, 'kind': kind}}
-
-    def add(entity, **data):
-        return {'op': 'ADD', 'entity': entity, 'data': data}
-
+    assert 'target_breakdown' in page.evaluate('navigator.clipboard.readText()')
     operations = [
-        account('fund', 'HKD', 'BANK'), account('wallet', 'EUR', 'EWALLET'), account('safe', 'EUR', 'BANK'),
-        add('fx_plan', description='Flexible plan', start_date='2025-01-01', from_account_id='$ref:fund',
-            allocations=[{'account_id': '$ref:wallet', 'opening_eur': 100, 'target_eur': 500},
-                         {'account_id': '$ref:safe', 'opening_eur': 50, 'target_eur': 300}]),
-        add('balance', description='Recorded euros', scope='ACCOUNT', currency='EUR', amount=220,
-            as_of='2025-02-02', account_id='$ref:wallet'),
-        add('fx_exchange', description='Completed exchange', date='2025-02-01', hkd_paid=830, eur_received=100,
-            from_account_id='$ref:fund', to_account_id='$ref:wallet'),
+        {'op':'ADD','entity':'fx_plan','data':{'description':'Departure','target_eur':800,
+          'target_breakdown':[{'label':'Cash','amount':500},{'label':'Wallet','amount':300}]}},
+        {'op':'ADD','entity':'balance','data':{'description':'Actual holdings','scope':'FX_HOLDINGS',
+          'currency':'EUR','amount':220,'as_of':'2025-02-02'}},
+        {'op':'ADD','entity':'fx_exchange','data':{'description':'Confirmed exchange','eur_received':100,'rate':8.30}},
     ]
-    text = json.dumps({'protocol': 'workie-transfer', 'version': 1, 'batch_id': str(uuid4()), 'operations': operations})
-    set_clipboard(page, text)
-    button(dialog, 'Paste from clipboard').click()
-    button(dialog, 'Review changes').click()
-    expect(dialog.locator('[data-import-module=fx]')).to_have_count(6)
-    plan = dialog.locator('.ng-ai-change[data-operation-index="3"]')
-    expect(plan).to_contain_text('Account allocations')
+    text = json.dumps({'protocol':'workie-transfer','version':1,'batch_id':str(uuid4()),'operations':operations})
+    set_clipboard(page,text)
+    button(dialog,'Paste from clipboard').click()
+    button(dialog,'Review changes').click()
+    expect(dialog.locator('[data-import-module=fx]')).to_have_count(3)
+    plan=dialog.locator('.ng-ai-change[data-operation-index="0"]')
     plan.locator('.ng-ai-correct > summary').click()
-    plan.get_by_label('Target', exact=True).first.fill('510')
-    button(plan, 'Check corrected fields').click()
+    plan.get_by_label('Amount',exact=True).first.fill('510')
+    button(plan,'Check corrected fields').click()
     expect(plan).to_contain_text('510.00')
-    button(dialog, 'Confirm 6 changes').click()
-    button(dialog, 'Done').click()
-    expect(page.locator('.ng-fx-holdings')).to_contain_text('220.00')
-    expect(page.locator('.ng-fx-holdings')).to_contain_text('Some accounts have no saved balance')
-    expect(page.locator('#ng-fx-history')).to_contain_text('100.00')
-    expect(page.locator('.ng-fx-panel')).to_contain_text('540.00')
-    button(page, 'Back to Prep').click()
-    expect(page.locator('.ng-prep-fx-card')).to_contain_text('220.00')
-    print('FX AI Import review, saved actual EUR holdings, opening allocations and completed exchange passed')
+    button(dialog,'Confirm 3 changes').click()
+    button(dialog,'Done').click()
+    expect(page.locator('.ng-fx-overview')).to_contain_text('220.00')
+    expect(page.locator('.ng-fx-overview')).to_contain_text('580.00')
+    print('FX AI Import correction and persisted departure plan passed')
 
 
 SYNC_FIXTURE = """async()=>{

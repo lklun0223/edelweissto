@@ -466,7 +466,7 @@ function plannedNative(data) {
 }
 function accountMovements(ledger,id,asOf) {
   const details=includedExpenseDetails(ledger,asOf);
-  return ledger.records.filter(row=>row.data.date<=asOf&&!row.data.voided&&
+  return ledger.records.filter(row=>row.data.date&&row.data.date<=asOf&&!row.data.voided&&
     (['account_transfer','fx_exchange'].includes(row.entity)&&(row.data.from_account_id===id||row.data.to_account_id===id) ||
       cashDirection(row)!==0&&row.data.account_id===id&&!details.has(row.id)));
 }
@@ -700,8 +700,10 @@ export function validateRelations(ledger, operations=new Map()) {
       if(to&&records.get(to)?.data.currency!=='EUR')reject('Choose the EUR account that received this exchange.','to_account_id',row.id,to);
       if(hkd!=null&&hkd<=0||hkd==null&&eur==null)reject('Enter at least one confirmed positive exchange amount.','hkd_paid',row.id);
       if(eur!=null&&eur<=0)reject('Enter the EUR amount actually received.','eur_received',row.id);
+      if(row.data.period&&(row.data.period>today().slice(0,7)||row.data.date&&row.data.period!==row.data.date.slice(0,7)))
+        reject('Use the confirmed month of the exchange.','period',row.id);
       const fee=cents(row.data.fee_hkd)??0,feeId=row.data.fee_expense_id;
-      if(fee>0&&(hkd==null||fee>=cents(hkd)))reject('Fees must be lower than the total paid.','fee_hkd',row.id);
+      if(fee>0&&hkd!=null&&fee>=cents(hkd))reject('Fees must be lower than the total paid.','fee_hkd',row.id);
       if(feeId){
         const expense=records.get(feeId),data=expense.data;
         if(fxFees.has(feeId))reject('This fee expense is already linked to another exchange.','fee_expense_id',row.id,fxFees.get(feeId));
@@ -987,7 +989,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
       if(entity==='balance'&&data.scope==='FX_HOLDINGS')return JSON.stringify([entity,data.scope,data.as_of]);
       if(entity==='fx_total')return JSON.stringify([entity,data.account_id??null,data.start_date??null,data.as_of]);
       if(entity==='balance'&&data.scope==='ACCOUNT'&&fxAccounts.has(data.account_id))return JSON.stringify([entity,data.account_id,data.as_of]);
-      if(entity==='fx_exchange')return JSON.stringify([entity,...['date','from_account_id','to_account_id','hkd_paid','eur_received']
+      if(entity==='fx_exchange')return JSON.stringify([entity,...['date','period','rate','from_account_id','to_account_id','hkd_paid','eur_received']
         .map(key=>data[key]??null)]);
       return null;
     }
@@ -1008,12 +1010,15 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
           'A matching unlinked expense may be this payment. Select it under Link an existing payment and update its ID.',
           {entity:change.entity,label:change.after.description});
       }
+      if(change.op==='ADD'&&change.entity==='fx_exchange'&&change.after.eur_received==null)
+        throw new TransferValidationError('$.operations['+index+'].data.eur_received',
+          'Enter the confirmed EUR received for this exchange.',{entity:change.entity});
       if(change.op==='ADD'&&change.entity==='fx_exchange'){
         const proposed=change.after;
         const amounts=['hkd_paid','eur_received'];
-        const matching=next.records.some(row=>row.id!==change.record_id&&row.entity==='fx_exchange'&&row.data.date===proposed.date&&
+        const matching=next.records.some(row=>row.id!==change.record_id&&row.entity==='fx_exchange'&&(row.data.date??null)===(proposed.date??null)&&
           amounts.some(field=>proposed[field]!=null&&proposed[field]===row.data[field])&&
-          [...amounts,'from_account_id','to_account_id'].every(field=>
+          [...amounts,'rate','period','from_account_id','to_account_id'].every(field=>
             proposed[field]==null||row.data[field]==null||proposed[field]===row.data[field]));
         if(matching)throw new TransferValidationError('$.operations['+index+'].data.date',
           'A matching exchange may already be recorded. Update its existing ID to complete missing details.',

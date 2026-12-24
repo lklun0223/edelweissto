@@ -10,7 +10,7 @@ import {sundayHistory} from './weekly-settlement.mjs';
 import {replaceMotion,stopMotion} from './interaction.mjs';
 import {conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
 import {dialogTransform} from './live-motion.mjs';
-import {fxAllocationEditor} from './fx-management.mjs';
+import {fxLabelEditor,exchangeImpliedCost} from './fx-management.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
 const movementTypes=new Set(['cash_event','savings_deposit','account_transfer','fx_exchange']);
@@ -469,8 +469,9 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     diagnosticCard.hidden=false;
     pasteTitle.textContent=tr('Response needs attention');
     pasteDescription.textContent=tr('Your records are unchanged.');
-    const {errors,repair}=describeAIImportFailure(error,draft);
-    const allowed=ids((authorized??authorize()).modules).map(key=>planningModules[key]).filter(Boolean);
+    const modules=ids((authorized??authorize()).modules);
+    const {errors,repair}=describeAIImportFailure(error,draft,{fxOnly:modules.length===1&&modules[0]==='fx'});
+    const allowed=modules.map(key=>planningModules[key]).filter(Boolean);
     const scopedRepair='Keep every change within the authorised Workie modules: '+allowed.join(', ')+'.\n\n'+repair;
     const reason=tr(error.expected);
     diagnostic.replaceChildren(
@@ -645,6 +646,11 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         icon(update?'Pencil':'Plus'),tr(update?'Update':'Add')),
         h('div',{},h('h5',{},update?change.before.description:data.description),
           h('small',{},[moduleLabel(module),tr(fxLabel??names[change.entity]),period].filter(Boolean).join(' · ')))),
+      change.entity==='fx_exchange'?h('p',{class:'ng-ai-links'},amount(cents(data.eur_received),'EUR')+' · '+
+        (data.date?dateLabel(data.date):data.period?monthLabel(data.period):tr('Date unknown'))+
+        (exchangeImpliedCost(data)===null?'':' · '+tr('Implied HKD cost')+' '+amount(exchangeImpliedCost(data),'HKD'))):null,
+      change.entity==='fx_total'&&data.superseded&&!change.before?.superseded?h('p',{class:'ng-warning'},tr('Reconciled to transactions')+
+        ' · '+tr('The historical reference is retained.')):null,
       relationships.length?h('p',{class:'ng-ai-links'},tr('Linked records')+' · '+relationships.join(' · ')):null,
       cost?h('p',{class:'ng-ai-links','data-payment-review':''},tr(data.kind==='REFUND'?'Refund':data.kind==='SECURITY_PAYMENT'?'Deposit paid':'Actual payment')+
         ' · '+amount(cents(data.amount),data.currency,{native:true})+' · '+dateLabel(data.date)+
@@ -687,19 +693,6 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
 
   function editProposedFields(index,batch,records) {
     const op=batch.operations[index],original=op.data??op.changes;
-    const change=plan.prepared.diff.find(item=>item.operationIndex===index);
-    const fxLinks=op.entity==='fx_plan'?{from_account_id:['HKD'],cash_account_id:['EUR','CASH'],bank_account_id:['EUR','BANK']}:
-      op.entity==='fx_exchange'?{from_account_id:['HKD'],to_account_id:['EUR']}:
-      op.entity==='balance'&&change?.after.scope==='ACCOUNT'?{account_id:[change.after.currency]}:{};
-    let accounts=[];
-    if(Object.keys(original).some(key=>key==='allocations'||Object.hasOwn(fxLinks,key))){
-      const aliases=new Map(plan.prepared.diff.flatMap(item=>{
-        const alias=batch.operations[item.operationIndex].local_ref;
-        return alias?[[item.record_id,'$ref:'+alias]]:[];
-      }));
-      accounts=[...records.values()].filter(row=>row.entity==='account')
-        .map(row=>({...row,id:aliases.get(row.id)??row.id}));
-    }
     const fields=new Map();
     const panel=h('div',{class:'ng-ai-field-editor'});
     const note=h('p',{role:'status',class:'ng-caption'});
@@ -710,16 +703,12 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         return editor;
       }
       const rule=schema[op.entity][key];
-      if(key==='allocations'){
-        const editor=fxAllocationEditor({h,button,tr,value,accounts:accounts.filter(row=>row.data.currency==='EUR'),
-          projection:op.entity==='fx_projection'});
+      if(['fx-label-amounts','fx-spending'].includes(rule.type)){
+        const editor=fxLabelEditor({h,button,tr,value,spending:key==='spending',title:fieldLabel(key,op.entity)});
         fields.set(key,editor);
         return editor.element;
       }
-      const fxLink=fxLinks[key];
-      const input=fxLink?h('select',{},h('option',{value:''},tr('Choose…')),
-        ...accounts.filter(row=>row.data.currency===fxLink[0]&&(!fxLink[1]||row.data.kind===fxLink[1]))
-          .map(row=>h('option',{value:row.id},row.data.description))):rule.enum?h('select',{},...rule.enum.map(id=>h('option',{value:id},
+      const input=rule.enum?h('select',{},...rule.enum.map(id=>h('option',{value:id},
         fieldValue(op.entity,{[key]:id},key)))):h('input',{type:rule.type==='boolean'?'checkbox':'text'});
       if(rule.type==='boolean')input.checked=value;
       else input.value=typeof value==='object'&&value!==null?JSON.stringify(value):value??'';
@@ -736,7 +725,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
             continue;
           }
           const rule=schema[op.entity][key];
-          if(key==='allocations'){target[key]=input.read({validate:true});continue;}
+          if(['fx-label-amounts','fx-spending'].includes(rule.type)){target[key]=input.read({validate:true});continue;}
           const value=input.value;
           target[key]=rule.type==='boolean'?input.checked:value===''&&rule.nullable?null:
             ['shares','references','coordinates'].includes(rule.type)?JSON.parse(value):

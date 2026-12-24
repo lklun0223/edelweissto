@@ -1,5 +1,4 @@
 import {cents,today} from './ledger.mjs';
-import {parseWtp} from './wtp.mjs';
 import {unrecordedValue} from './workspace-skeleton.mjs';
 
 const sum=values=>{
@@ -9,130 +8,93 @@ const sum=values=>{
 };
 
 export const fxLegacyFields={
-  fx_plan:['cash_account_id','bank_account_id','cash_target','bank_target','cash_opening','bank_opening'],
-  fx_projection:['cash_eur','bank_eur'],
+  fx_plan:['cash_account_id','bank_account_id','from_account_id','allocations','cash_target','bank_target','cash_opening','bank_opening','reserved_hkd'],
+  fx_projection:['allocations','cash_eur','bank_eur'],
+  fx_total:['account_id'],
 };
 
-export function fxAllocationEditor({h,button,tr,value,accounts,projection=false}){
-  const columns=projection?[['balance_eur','Projected month-end balance']]:
-    [['target_eur','Target'],['opening_eur','Opening balance']];
+export function fxLabelEditor({h,button,tr,value,spending=false,title}){
   const rows=h('div',{class:'ng-fx-allocation-inputs'});
   const notify=()=>rows.dispatchEvent(new Event('input',{bubbles:true}));
-  const add=item=>{
-    const account=h('select',{'aria-label':tr('EUR account'),required:true},h('option',{value:''},tr('Choose…')),
-      ...accounts.map(row=>h('option',{value:row.id},row.data.description)));
-    account.value=item?.account_id??'';
-    const money=(label,amount)=>h('label',{},tr(label),
-      h('input',{type:'number',min:0,step:'.01',inputmode:'decimal',value:amount??''}));
-    const line=h('div',{class:'ng-form-grid'},account,...columns.map(([key,label])=>money(label,item?.[key])),
-      button(tr('Remove'),()=>{line.remove();notify();}));
+  const add=(item={})=>{
+    const label=h('input',{required:true,maxlength:18,value:item.label??'','aria-label':tr('Short label')});
+    const amount=h('input',{required:true,type:'number',min:0,step:'.01',inputmode:'decimal',value:item.amount??'','aria-label':tr('Amount')});
+    const currency=spending?h('input',{required:true,pattern:'[A-Za-z]{3}',maxlength:3,value:item.currency??'','aria-label':tr('Currency')}):null;
+    const line=h('div',{class:'ng-form-grid'},label,amount,currency,button(tr('Remove'),()=>{line.remove();notify();}));
     rows.append(line);
   };
   for(const item of value??[])add(item);
-  const element=h('fieldset',{class:'ng-field ng-fx-allocations-editor'},h('legend',{},tr(projection?'Projected EUR balances':'Account allocations')),rows,
-    accounts.length?button(tr(projection?'Add projected balance':'Add allocation'),()=>{add();notify();}):
-      h('p',{class:'ng-caption'},tr('Add a EUR account before assigning amounts.')));
-  const read=({validate=false}={})=>[...rows.children].map(row=>{
-    const [account,...amounts]=row.querySelectorAll('select,input');
-    if(validate&&(!account.validity.valid||amounts.some(input=>!input.validity.valid)))
-      throw Error(tr('Review the highlighted fields before saving.'));
-    return {account_id:account.value,...Object.fromEntries(columns.map(([key],i)=>
-      [key,amounts[i].value===''?null:amounts[i].valueAsNumber]))};
-  });
-  return {element,read};
+  return {element:h('fieldset',{class:'ng-field ng-fx-allocations-editor'},h('legend',{},tr(title)),rows,
+    button(tr('Add amount'),()=>{add();notify();})),
+    read:({validate=false}={})=>[...rows.children].map(row=>{
+      const [label,amount,currency]=row.querySelectorAll('input');
+      if(validate&&[label,amount,currency].some(input=>input&&!input.validity.valid))throw Error(tr('Review the highlighted fields before saving.'));
+      return {label:label.value.trim(),amount:amount.valueAsNumber,...(currency?{currency:currency.value.toUpperCase()}:{})};
+    })};
+}
+
+export function exchangeImpliedCost(data){
+  return data.rate!=null&&data.eur_received!=null?cents(Math.round(data.rate*data.eur_received*100)/100):null;
 }
 
 export function fxPosition(ledger,rate,asOf=today()){
-  const records=ledger.records;
-  const plan=records.find(row=>row.entity==='fx_plan')??null;
+  const records=ledger.records,plan=records.find(row=>row.entity==='fx_plan')??null,info=plan?.data??{};
   const accounts=new Map(records.filter(row=>row.entity==='account').map(row=>[row.id,row]));
-  const snapshots=new Map();
-  for(const row of records)if(row.entity==='balance'&&row.data.scope==='ACCOUNT'&&row.data.as_of<=asOf){
-    const {account_id:id,as_of:date,amount}=row.data;
-    if(!snapshots.has(id)||snapshots.get(id).asOf<=date)snapshots.set(id,{record:row,cents:cents(amount),asOf:date});
-  }
-  const account=(id,label,key=id)=>({id,name:accounts.get(id)?.data.description??null,label,key});
-  const legacy={
-    cash:account(plan?.data.cash_account_id,'Cash',plan?.data.cash_account_id||'legacy-cash'),
-    bank:account(plan?.data.bank_account_id,'Bank account',plan?.data.bank_account_id||'legacy-bank'),
+  const scopeRows=records.filter(row=>row.entity==='balance'&&row.data.as_of<=asOf);
+  const aggregate=scopeRows.filter(row=>row.data.scope==='FX_HOLDINGS').sort((a,b)=>b.data.as_of.localeCompare(a.data.as_of))[0];
+  const snapshot=row=>row?{record:row,cents:cents(row.data.amount),asOf:row.data.as_of}:undefined;
+  const holdings=[...accounts.values()].filter(row=>row.data.currency==='EUR').flatMap(row=>{
+    const latest=scopeRows.filter(item=>item.data.scope==='ACCOUNT'&&item.data.account_id===row.id)
+      .sort((a,b)=>b.data.as_of.localeCompare(a.data.as_of))[0];
+    return latest?[{id:row.id,key:row.id,name:row.data.description,snapshot:snapshot(latest)}]:[];
+  });
+  const totalHoldings=aggregate?cents(aggregate.data.amount):null;
+  const account=(id,label)=>({id,key:id||label,name:accounts.get(id)?.data.description,label});
+  const historic=(data,projection=false)=>{
+    const key=projection?'balance':'target';
+    if(data.allocations?.length)return data.allocations.map(item=>({...account(item.account_id,'EUR balance'),
+      [key]:cents(item[projection?'balance_eur':'target_eur'])}));
+    return [['cash','EUR Cash'],['bank','EUR Bank']].flatMap(([slot,label])=>{
+      const value=cents(data[slot+(projection?'_eur':'_target')]);
+      return value===null?[]:[{...account(info[slot+'_account_id'],label),[key]:value}];
+    });
   };
-  const info=plan?.data??{};
-  const history=records.filter(row=>row.entity==='fx_exchange'&&row.data.date<=asOf)
-    .sort((a,b)=>b.data.date.localeCompare(a.data.date));
-  const totals=records.filter(row=>row.entity==='fx_total'&&row.data.as_of<=asOf)
-    .sort((a,b)=>b.data.as_of.localeCompare(a.data.as_of));
-  const aggregate=records.filter(row=>row.entity==='balance'&&row.data.scope==='FX_HOLDINGS'&&row.data.as_of<=asOf)
-    .sort((a,b)=>b.data.as_of.localeCompare(a.data.as_of))[0];
-  const byDestination=new Map();
-  for(const row of history){
-    const id=row.data.to_account_id;
-    if(!byDestination.has(id))byDestination.set(id,[]);
-    byDestination.get(id).push(row);
-  }
-  const exchanges=(id,include)=>sum((byDestination.get(id)??[])
-    .filter(row=>include(row.data.date)).map(row=>cents(row.data.eur_received)));
-  const targets=info.allocations?.length?info.allocations.map(item=>({
-    ...account(item.account_id,'EUR account'),target:cents(item.target_eur),opening:cents(item.opening_eur),
-  })):Object.entries(legacy).flatMap(([slot,item])=>
-    item.id||info[slot+'_target']!=null||info[slot+'_opening']!=null?
-      [{...item,target:cents(info[slot+'_target']),opening:cents(info[slot+'_opening'])}]:[]);
-  const allocations=targets.map(item=>{
-    const snapshot=snapshots.get(item.id);
-    const useSnapshot=snapshot&&(item.opening===null||snapshot.asOf>=info.start_date);
-    // A dated snapshot covers that whole day. A plan opening is before
-    // start-day exchanges and is used until a later balance is recorded.
-    const base=useSnapshot?snapshot.cents:item.opening;
-    const extra=exchanges(item.id,date=>useSnapshot?date>snapshot.asOf:date>=info.start_date);
-    return {...item,remaining:item.target===0?0:item.target===null||!item.id||base===null||extra===null?
-      null:Math.max(0,item.target-base-extra)};
+  const labelled=(rows,key)=>rows.map(item=>({key:item.label.normalize('NFKC').toLowerCase(),name:item.label,[key]:cents(item.amount)}));
+  const allocations=info.target_breakdown?labelled(info.target_breakdown,'target'):historic(info);
+  const target=info.target_eur!=null?cents(info.target_eur):allocations.length?sum(allocations.map(item=>item.target)):null;
+  const remaining=info.remaining_eur!=null?cents(info.remaining_eur):
+    target===0?0:target!==null&&totalHoldings!==null?Math.max(0,target-totalHoldings):null;
+  const history=records.filter(row=>row.entity==='fx_exchange'&&(!row.data.date||row.data.date<=asOf))
+    .sort((a,b)=>(b.data.date??b.data.period??'').localeCompare(a.data.date??a.data.period??''));
+  const totals=records.filter(row=>row.entity==='fx_total'&&row.data.as_of<=asOf).sort((a,b)=>b.data.as_of.localeCompare(a.data.as_of));
+  const observed=history.filter(row=>row.data.eur_received!=null);
+  const rated=observed.flatMap(({data})=>{
+    const euro=cents(data.eur_received);
+    const cost=data.rate!=null?data.rate*euro:data.hkd_paid!=null?(cents(data.hkd_paid)-(cents(data.fee_hkd)??0)):null;
+    return cost===null?[]:[{euro,cost}];
   });
-  const target=targets.length?sum(targets.map(item=>item.target)):null;
-  let remaining=targets.length?sum(allocations.map(item=>item.remaining)):null;
-  if(remaining===null&&aggregate&&target!==null){
-    const later=sum(history.filter(row=>row.data.date>aggregate.data.as_of).map(row=>cents(row.data.eur_received)));
-    if(later!==null)remaining=Math.max(0,target-cents(aggregate.data.amount)-later);
-  }
-  const applied=remaining===null||target===null?null:target-remaining;
-  const destinations=new Set(targets.flatMap(item=>item.id?[item.id]:[]));
-  const converted=destinations.size?sum([...destinations].map(id=>exchanges(id,date=>date>=info.start_date))):null;
-  const holdings=[...accounts.values()].filter(row=>row.data.currency==='EUR')
-    .map(row=>({...account(row.id,'EUR account'),snapshot:snapshots.get(row.id)}));
-  const confirmedHoldings=holdings.filter(item=>item.snapshot).map(item=>item.snapshot.cents);
-  const totalHoldings=aggregate?cents(aggregate.data.amount):confirmedHoldings.length?sum(confirmedHoldings):null;
-  const month=asOf.slice(0,7);
-  const projections=records.filter(row=>row.entity==='fx_projection').sort((a,b)=>a.data.period.localeCompare(b.data.period)).map(row=>{
-    const total=cents(row.data.planned_eur);
-    const estimate=Number.isFinite(rate?.rate)&&total!==null?Math.round(total*rate.rate):null;
-    const projected=row.data.allocations?.length?row.data.allocations.map(item=>({...account(item.account_id,'EUR account'),balance:cents(item.balance_eur)})):
-      Object.entries(legacy).flatMap(([slot,item])=>row.data[slot+'_eur']!=null?[{...item,balance:cents(row.data[slot+'_eur'])}]:[]);
-    return {row,total,projected,estimate:Number.isSafeInteger(estimate)?estimate:null};
-  });
-  const next=projections.find(item=>item.row.data.period>=month&&item.total>0&&
-    (info.start_date==null||item.row.data.period>=info.start_date.slice(0,7)));
-  const thisMonth=projections.find(item=>item.row.data.period===month)?.total??null;
-  const monthStart=month+'-01';
-  const monthTotal=totals.find(row=>!row.data.account_id&&row.data.start_date===monthStart);
-  const exchangedThisMonth=sum(history.filter(row=>row.data.date>=monthStart&&
-    (!monthTotal||row.data.date>monthTotal.data.as_of)).map(row=>cents(row.data.eur_received)));
-  const remainingThisMonth=thisMonth===0?0:thisMonth===null||exchangedThisMonth===null?null:
-    Math.max(0,thisMonth-exchangedThisMonth-(cents(monthTotal?.data.amount)??0));
-  return {plan,history,totals,aggregate,converted,target,remaining,applied,reserved:cents(info.reserved_hkd),projections,next,allocations,
-    reserveSnapshot:snapshots.get(info.from_account_id),holdings,totalHoldings,missingHoldings:holdings.length-confirmedHoldings.length,
-    thisMonth,remainingThisMonth,
-    remainingReference:cents(info.remaining_eur),progress:target>0&&applied!==null?applied/target:null};
+  const converted=observed.length?sum(observed.map(row=>cents(row.data.eur_received))):null;
+  const pricedEUR=rated.reduce((total,row)=>total+row.euro,0);
+  const stated=history.filter(row=>row.data.rate!=null&&row.data.eur_received!=null);
+  const settlements=history.filter(row=>row.data.hkd_paid!=null);
+  const projections=records.filter(row=>row.entity==='fx_projection').sort((a,b)=>a.data.period.localeCompare(b.data.period))
+    .map(row=>({row,total:cents(row.data.planned_eur),projected:row.data.holdings?
+      labelled(row.data.holdings,'balance'):historic(row.data,true)}));
+  const thisMonth=projections.find(item=>item.row.data.period===asOf.slice(0,7))?.total??null;
+  return {plan,history,totals,aggregate,converted,target,remaining,projections,allocations,holdings,totalHoldings,thisMonth,
+    impliedCost:stated.length?sum(stated.map(({data})=>exchangeImpliedCost(data))):null,
+    actualCost:settlements.length?sum(settlements.map(({data})=>cents(data.hkd_paid))):null,
+    pricedCount:rated.length,weightedRate:pricedEUR?rated.reduce((total,row)=>total+row.cost,0)/pricedEUR:null};
 }
 
 const accountLabel=(item,tr)=>item.name??tr(item.label);
-const fxPercent=(value,language)=>new Intl.NumberFormat(language==='zh-Hant'?'zh-HK':'en-HK',
-  {style:'percent',maximumFractionDigits:1}).format(value);
-
-function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,periodLabel,money,onSelect}){
+function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,hasAggregate,periodLabel,money,onSelect}){
   const monthIndex=month=>Number(month.slice(0,4))*12+Number(month.slice(5,7))-1;
   const monthKey=index=>Math.floor(index/12)+'-'+String(index%12+1).padStart(2,'0');
   function series(item,currency,forecast){
     const actual=new Map();
-    for(const {data} of ledger.records.filter(row=>item.id&&row.entity==='balance'&&row.data.scope==='ACCOUNT'&&
-      row.data.account_id===item.id&&row.data.as_of<=today()).sort((a,b)=>a.data.as_of.localeCompare(b.data.as_of))){
+    for(const {data} of ledger.records.filter(row=>row.entity==='balance'&&row.data.as_of<=today()&&
+      (item.aggregate?row.data.scope==='FX_HOLDINGS':item.id&&row.data.scope==='ACCOUNT'&&row.data.account_id===item.id)).sort((a,b)=>a.data.as_of.localeCompare(b.data.as_of))){
       actual.set(data.as_of.slice(0,7),{value:cents(data.amount),date:data.as_of});
     }
     return {label:accountLabel(item,tr),currency,actual,forecast};
@@ -142,6 +104,7 @@ function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,periodLabel
     const value=month.projected.find(entry=>entry.key===item.key)?.balance;
     return value==null?[]:[[month.row.data.period,value]];
   }))));
+  if(hasAggregate)euro.push(series({aggregate:true,label:'Recorded EUR holdings'},'EUR',new Map()));
   const reserve=series({id:reserveAccount,label:'HKD Reserved Funds'},'HKD',new Map(months.flatMap(({row})=>
     row.data.reserve_hkd==null?[]:[[row.data.period,cents(row.data.reserve_hkd)]])));
   const keys=[...new Set([...months.map(month=>month.row.data.period),
@@ -237,24 +200,17 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
   const money=value=>value===null?unrecordedValue(h,tr):moneyText(value,'EUR',{native:true});
   const metric=(id,label,value,detail)=>h('span',{class:'ng-prep-fx-metric','data-fx-summary':id},
     h('small',{},tr(label)),h('b',{},money(value)),detail?h('small',{class:'ng-prep-fx-detail'},detail):null);
-  const {totalHoldings,missingHoldings,aggregate,target,allocations,remaining,remainingReference,progress}=position;
+  const {totalHoldings,aggregate,target,allocations,remaining,converted}=position;
   const targetBreakdown=allocations.map(item=>h('span',{},accountLabel(item,tr)+' · ',money(item.target)));
-  const pct=progress===null?null:fxPercent(progress,ledger.settings.language);
   return h('button',{type:'button',class:'ng-prep-fx-card','aria-label':tr('FX Management'),
     'aria-describedby':'ng-prep-fx-summary','data-prep-tool':'fx',onclick:open},
     h('span',{class:'ng-prep-fx-heading'},icon('ArrowLeftRight'),h('strong',{},tr('FX Management')),icon('ChevronRight')),
     h('span',{class:'ng-prep-fx-metrics',id:'ng-prep-fx-summary'},
-      metric('holdings','Recorded EUR holdings',totalHoldings,aggregate?aggregate.data.as_of:
-        missingHoldings&&totalHoldings!==null?tr('Partial · Some accounts have no saved balance'):null),
-      metric('month','Still to exchange this month',position.remainingThisMonth,
-        position.thisMonth===null?null:h('span',{},tr('Month target')+' · ',money(position.thisMonth))),
-      metric('target','Departure EUR target',target,targetBreakdown.length?h('span',{class:'ng-prep-fx-targets'},
-        target===null?tr('Some account targets are missing'):null,...targetBreakdown):null),
-      metric('remaining','Remaining EUR to exchange',remaining??remainingReference,
-        remaining===null?(remainingReference!==null?tr('Planning reference'):
-          allocations.length?tr('More balance or target information is needed'):null):null),
-      pct===null?null:h('span',{class:'ng-prep-fx-progress'},
-        h('small',{},tr('FX progress')+' · '+pct),h('progress',{value:progress,max:1,'aria-label':tr('FX progress')}))));
+      metric('exchanged','EUR exchanged',converted),
+      metric('month','To exchange this month',position.thisMonth),
+      metric('remaining','To exchange before departure',remaining),
+      metric('holdings','Recorded EUR holdings',totalHoldings,aggregate?.data.as_of),
+      metric('target','Departure EUR target',target,targetBreakdown.length?h('span',{class:'ng-prep-fx-targets'},...targetBreakdown):null)));
 }
 
 export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton}){
@@ -269,39 +225,28 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
     h('details',{'data-action-menu':true},h('summary',{class:'ng-icon-action','aria-label':tr('More actions')+' · '+row.data.description},'…'),
       h('div',{class:'workie-action-popup',popover:'manual'},button(tr('Delete'),()=>remove(row),'danger'))));
   const labelSnapshot=snapshot=>snapshot?tr('Snapshot')+' · '+compactDate(snapshot.asOf):null;
-  const snapshotActions=(label,id,currency,snapshot)=>id?h('div',{class:'ng-actions'},
-    snapshot?recordButton(tr('Edit')+' · '+tr(label),snapshot.record):null,
-    editAction(tr('Add balance snapshot')+' · '+tr(label),'Plus','balance',{
-      description:accountName(id)??tr(label),scope:'ACCOUNT',account_id:id,currency,as_of:today(),
-    })):null;
   const details=h('div',{class:'ng-fx-detail'});
   const build=host=>{
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-allocation'},
       h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Funding targets')),
         position.plan?recordButton('Edit allocation',position.plan):
-          editAction('Set allocation','Plus','fx_plan',{description:tr('FX allocation settings'),start_date:today()},{kind:'secondary'})),
+          editAction('Set allocation','Plus','fx_plan',{description:tr('FX allocation settings')},{kind:'secondary'})),
       position.plan?group([
-        ['Plan start',info.start_date?compactDate(info.start_date):'—'],
-        ...position.allocations.map(item=>[accountLabel(item,tr),money(item.target,'EUR'),
-          [tr('Opening balance')+' · ',money(item.opening,'EUR')]]),
-        ['HKD Reserved Funds',money(position.reserved,'HKD'),accountName(info.from_account_id)],
-        ['EUR exchanged',money(position.converted,'EUR'),tr('Since plan start')],
-      ],'ng-fx-summary'):h('p',{class:'ng-empty'},tr('Set an allocation or use AI Import to start.')),
-      h('details',{class:'ng-fx-account-settings'},h('summary',{},tr('Manage FX accounts')),
-        h('div',{class:'ng-actions ng-fx-account-actions'},
-          editAction('Add EUR account','Plus','account',{currency:'EUR'}),
-          editAction('Add HKD account','Plus','account',{currency:'HKD'}),
-          ...ledger.records.filter(row=>row.entity==='account'&&(row.data.currency==='EUR'||row.id===info.from_account_id))
-            .map(row=>recordButton(row.data.description,row)))),
-      h('section',{class:'ng-fx-holdings'},h('h4',{},tr('Actual EUR holdings')),
-        group([['Recorded snapshot total',money(position.totalHoldings,'EUR'),position.aggregate?compactDate(position.aggregate.data.as_of):
-          position.missingHoldings&&position.totalHoldings!==null?tr('Partial · Some accounts have no saved balance'):null],
-          ...position.holdings.map(({id,snapshot})=>[accountName(id),money(snapshot?.cents??null,'EUR'),labelSnapshot(snapshot)])],
-          'ng-fx-summary'),
-        h('div',{class:'ng-actions'},position.aggregate?recordButton('Edit total holdings',position.aggregate):
-          editAction('Record total holdings','Plus','balance',{description:tr('Actual EUR holdings'),scope:'FX_HOLDINGS',currency:'EUR',as_of:today()}),
-          ...position.holdings.map(({id,snapshot})=>snapshotActions(accountName(id),id,'EUR',snapshot)))),
-      snapshotActions('HKD Reserved Funds',info.from_account_id,'HKD',position.reserveSnapshot)));
+        ['Departure EUR target',money(position.target,'EUR')],
+        ...position.allocations.map(item=>[accountLabel(item,tr),money(item.target,'EUR')]),
+        ...(info.reserved_hkd!=null?[['HKD Reserved Funds',money(cents(info.reserved_hkd),'HKD')]]:[]),
+      ],'ng-fx-summary'):null,
+      h('div',{class:'ng-actions'},position.aggregate?recordButton('Edit total holdings',position.aggregate):
+        editAction('Record total holdings','Plus','balance',{description:tr('Actual EUR holdings'),scope:'FX_HOLDINGS',currency:'EUR',as_of:today()})),
+      info.start_date||info.allocations?.some(item=>item.opening_eur!=null)||info.cash_opening!=null||info.bank_opening!=null?
+        h('details',{},h('summary',{},tr('Historical plan details')),group([
+          ...(info.start_date?[['Plan start',compactDate(info.start_date)]]:[]),
+          ...((info.allocations?.length?info.allocations.map(item=>[accountName(item.account_id)??'EUR balance',item.opening_eur]):
+            [['EUR Cash',info.cash_opening],['EUR Bank',info.bank_opening]]).filter(([,value])=>value!=null)
+              .map(([label,value])=>[label,money(cents(value),'EUR'),tr('Opening balance')]))
+        ],'ng-fx-summary')):null,
+      position.holdings.length?h('details',{},h('summary',{},tr('Historical balance references')),
+        group(position.holdings.map(item=>[item.name,money(item.snapshot.cents,'EUR'),labelSnapshot(item.snapshot)]),'ng-fx-summary')):null));
     const table=(label,headers,rows,compact=false)=>h('div',{class:'ng-fx-table-wrap'+(compact?' ng-fx-month-table':''),tabindex:'0','aria-label':tr(label)},
       h('table',{class:'ng-fx-table',role:'table'},h('thead',{role:'rowgroup'},h('tr',{role:'row'},
         ...headers.map(text=>h('th',{scope:'col',role:'columnheader'},tr(text))))),
@@ -309,7 +254,7 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
           i===0?{scope:'row',role:'rowheader'}:{role:'cell','data-label':compact?tr(headers[i]):null},cell)))))));
     const months=position.projections;
     let monthlyTable;
-    const timeline=fundingTimeline({h,tr,ledger,months,holdings:position.holdings,reserveAccount:info.from_account_id,
+    const timeline=fundingTimeline({h,tr,ledger,months,holdings:position.holdings,reserveAccount:info.from_account_id,hasAggregate:Boolean(position.aggregate),
       periodLabel,money,onSelect:key=>{
         for(const row of monthlyTable?.querySelectorAll('tr[data-period]')??[])
           row.toggleAttribute('data-selected',row.dataset.period===key);
@@ -322,10 +267,10 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
       monthButton.classList.add('ng-fx-month-open');
       return [h('div',{class:'ng-fx-month-heading'},monthButton,rowActions(null,row)),tr(reference?'Historical reference':'Forecast'),money(total,'EUR'),breakdown,
         h('span',{},money(cents(data.reserve_hkd),'HKD'),reference?h('small',{},tr('Historical reference')+' · ',
-          money(cents(data.reference_cost_hkd),'HKD'),data.note?' · '+data.note:null):null)];
+          money(cents(data.reference_cost_hkd),'HKD'),data.note?' · '+data.note:null):null),data.spending?.length?h('dl',{class:'ng-fx-month-balances'},...data.spending.map(item=>h('div',{},h('dt',{},item.label),h('dd',{},money(cents(item.amount),item.currency))))):money(null,'EUR')];
     });
     if(monthlyRows.length){
-      monthlyTable=table('Monthly Funding Projection',['Month','Status','Planned new FX','Projected EUR balances','HKD Reserved Funds'],monthlyRows,true);
+      monthlyTable=table('Monthly Funding Projection',['Month','Status','Planned new FX','Projected EUR balances','HKD Reserved Funds','Planned spending'],monthlyRows,true);
       [...monthlyTable.querySelectorAll('tbody tr')].forEach((row,index)=>{
         const period=months[index].row.data.period;
         row.dataset.period=period;
@@ -344,84 +289,38 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
             retryRate(),button(tr('Add EUR/HKD rate'),rateRecovery,'secondary'))):null,
       monthlyTable??
         h('p',{class:'ng-empty'},tr('No monthly exchanges planned.'))));
-    host.append(h('section',{class:'ng-fx-group',id:'ng-fx-history'},
-      h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('FX transaction history')),
-        button(tr('Record exchange'),()=>editExchange(null,info),'primary')),
-      position.totals.length?group(position.totals.map(row=>[
-        row.data.account_id?accountName(row.data.account_id):'Confirmed exchange total',money(cents(row.data.amount),'EUR'),
-        [row.data.start_date?compactDate(row.data.start_date)+' – ':tr('As of')+' ',compactDate(row.data.as_of),
-          ' ',recordButton('Edit',row)]]),'ng-fx-summary'):null,
-      editAction('Record cumulative total','Plus','fx_total',{description:tr('Confirmed exchange total'),as_of:today()}),
-      position.history.length?table('FX transaction history',[
-        'Actual date','Accounts','Exchanged amount','EUR received','Applied rate','Transaction fees','Actual total cost','Effective rate','Exchange provider','Actions',
-      ],position.history.map(row=>{
-        const {date,hkd_paid:hkd,eur_received:eur,from_account_id:from,to_account_id:to,fee_hkd:fee,provider,note}=row.data;
-        const rate=value=>new Intl.NumberFormat(ledger.settings.language==='zh-Hant'?'zh-HK':'en-HK',{maximumFractionDigits:5}).format(value)+' HKD / EUR';
-        const principal=hkd==null?null:cents(hkd)-(cents(fee)??0);
-        const rateText=value=>Number.isFinite(value)?rate(value):unrecordedValue(h,tr);
-        return [compactDate(date),(accountName(from)??tr('Unknown account'))+' → '+(accountName(to)??tr('Unknown account')),
-          money(principal,'HKD'),money(cents(eur),'EUR'),rateText(principal===null||!eur?null:principal/(100*eur)),
-          money(cents(fee),'HKD'),money(cents(hkd),'HKD'),rateText(hkd&&eur?hkd/eur:null),
-          provider?h('span',{},provider,note?h('small',{},note):null):note??'—',
-          h('div',{class:'ng-fx-row-actions'},button(tr('Edit exchange'),()=>editExchange(row,info),'tertiary'),rowActions(null,row))];
-      })):h('p',{class:'ng-empty'},tr('No FX transactions recorded.'))));
+    const rateLabel=value=>value==null?unrecordedValue(h,tr):
+      new Intl.NumberFormat(ledger.settings.language,{maximumFractionDigits:5}).format(value)+' HKD / EUR';
+    host.append(h('details',{class:'ng-fx-group',id:'ng-fx-history'},h('summary',{},tr('FX transaction history')),
+      h('header',{class:'ng-finance-panel-heading'},button(tr('Record exchange'),()=>editExchange(null),'secondary')),
+      group([['Transactions',position.history.length],
+        ['Implied HKD cost',money(position.impliedCost,'HKD')],
+        ['Actual HKD paid',money(position.actualCost,'HKD')],
+        ['Weighted average rate',rateLabel(position.weightedRate),
+          position.pricedCount<position.history.length?tr('Based on transactions with known pricing'):null]],'ng-fx-summary'),
+      position.history.length?table('FX transaction history',
+        ['Actual date','EUR received','Confirmed rate','Implied HKD cost','Actual HKD paid','Transaction fees','Actions'],
+        position.history.map(row=>{
+          const data=row.data;
+          const date=data.date?compactDate(data.date):data.period?periodLabel(data.period):tr('Date unknown');
+          return [h('span',{},date,data.observed_on?h('small',{},tr('Observed on')+' '+compactDate(data.observed_on)):null,
+            data.provider?h('small',{},data.provider):null,data.note?h('small',{},data.note):null),
+            money(cents(data.eur_received),'EUR'),rateLabel(data.rate),money(exchangeImpliedCost(data),'HKD'),money(cents(data.hkd_paid),'HKD'),
+            money(cents(data.fee_hkd),'HKD'),h('div',{class:'ng-fx-row-actions'},
+              button(tr('Edit exchange'),()=>editExchange(row),'tertiary'),rowActions(null,row))];
+        })):h('p',{class:'ng-empty'},tr('No FX transactions recorded.')),
+      position.totals.length?h('details',{},h('summary',{},tr('Historical exchange references')),
+        group(position.totals.map(row=>[row.data.description,money(cents(row.data.amount),'EUR'),
+          [row.data.superseded?tr('Reconciled to transactions'):tr('Reference only'),' · ',compactDate(row.data.as_of),
+            row.data.account_id?' · '+(accountName(row.data.account_id)??''):null,row.data.note?' · '+row.data.note:null,
+            ' ',recordButton('Edit',row)]]),'ng-fx-summary')):null));
   };
   build(details);
   return h('section',{class:'ng-finance-panel ng-fx-panel','aria-labelledby':'ng-fx-heading'},
     h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-fx-heading'},tr('FX Management'))),
-    position.plan||position.projections.length?group([
-      ['Departure EUR target',money(position.target,'EUR')],
-      ['HKD Reserved Funds',money(position.reserveSnapshot?.cents??position.reserved,'HKD'),
-        labelSnapshot(position.reserveSnapshot)??(position.reserved!==null?tr('Funding targets'):null)],
-      ['Remaining Planned FX',money(position.remaining??position.remainingReference,'EUR'),
-        position.remaining===null&&position.remainingReference!==null?tr('Planning reference'):null],
-      ['FX progress',position.progress===null?unrecordedValue(h,tr):h('span',{class:'ng-fx-progress'},fxPercent(position.progress,ledger.settings.language),
-        h('progress',{value:position.progress,max:1,'aria-label':tr('FX progress')}))],
-      ['Next planned exchange',position.next?h('span',{},periodLabel(position.next.row.data.period),' · ',tr('Month-end'),' · ',money(position.next.total,'EUR')):unrecordedValue(h,tr)],
-    ],'ng-fx-summary'):null,details);
-}
-
-
-// The starter plan uses the existing transfer contract. It can add planning
-// and snapshot rows only. Existing account names, dates and plans take priority.
-export function starterFxOperations(ledger,source){
-  if(ledger.records.some(row=>row.entity==='fx_plan'))throw Error('An FX allocation plan already exists.');
-  const batch=parseWtp(source,{asOf:today()});
-  const allowed=new Set(['account','balance','fx_plan','fx_projection']);
-  if(batch.operations.some(row=>row.op!=='ADD'||!allowed.has(row.entity))||
-    batch.operations.filter(row=>row.entity==='fx_plan').length!==1||
-    batch.operations.some(row=>row.entity==='balance'&&row.data.scope!=='ACCOUNT'))
-    throw Error('Choose a Workie FX starting plan with allocation, account snapshots and monthly projections.');
-  const aliases=new Map(),seen=new Set();
-  for(const row of batch.operations.filter(item=>item.entity==='account')){
-    if(!row.local_ref)throw Error('Every new account in a starting plan needs a local reference.');
-    const {description,kind,currency}=row.data,name=description.trim().toLowerCase();
-    const signature=JSON.stringify([name,kind,currency]);
-    if(seen.has(signature))throw Error('The starting plan repeats an account.');
-    seen.add(signature);
-    const existing=ledger.records.filter(item=>item.entity==='account'&&item.data.description.trim().toLowerCase()===name&&
-      item.data.kind===kind&&item.data.currency===currency);
-    if(existing.length>1)throw Error('Multiple matching accounts exist. Review them before importing the FX starting plan.');
-    if(existing.length===1)aliases.set('$ref:'+row.local_ref,existing[0].id);
-  }
-  const snapshots=new Set(ledger.records.filter(row=>row.entity==='balance'&&row.data.scope==='ACCOUNT')
-    .map(row=>row.data.account_id+' '+row.data.as_of));
-  const periods=new Set(ledger.records.filter(row=>row.entity==='fx_projection').map(row=>row.data.period));
-  return batch.operations.flatMap(row=>{
-    if(row.entity==='account'&&aliases.has('$ref:'+row.local_ref))return [];
-    const data={...row.data};
-    for(const key of ['account_id','cash_account_id','bank_account_id','from_account_id'])
-      if(aliases.has(data[key]))data[key]=aliases.get(data[key]);
-    if(data.allocations)data.allocations=data.allocations.map(item=>({...item,account_id:aliases.get(item.account_id)??item.account_id}));
-    if(row.entity==='balance'){
-      const key=data.account_id+' '+data.as_of;
-      if(snapshots.has(key))return [];
-      snapshots.add(key);
-    }
-    if(row.entity==='fx_projection'){
-      if(periods.has(data.period))return [];
-      periods.add(data.period);
-    }
-    return [{...row,data}];
-  });
+    group([['EUR exchanged',money(position.converted,'EUR')],
+      ['To exchange this month',money(position.thisMonth,'EUR')],
+      ['To exchange before departure',money(position.remaining,'EUR')],
+      ['Recorded EUR holdings',money(position.totalHoldings,'EUR'),position.aggregate?compactDate(position.aggregate.data.as_of):null]],
+    'ng-fx-summary ng-fx-overview'),details);
 }
