@@ -13,7 +13,6 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     env:
-      PLAYWRIGHT_BROWSERS_PATH: ${{ runner.temp }}/workie-chromium
       WORKIE_PLAYWRIGHT_CHROMIUM: '1'
       PYTHONDONTWRITEBYTECODE: '1'
     steps:
