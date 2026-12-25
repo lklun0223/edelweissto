@@ -137,7 +137,24 @@ def verify(page, url, dark):
     assert all('date' not in row['data'] and 'hkd_paid' not in row['data'] for row in saved if row['entity']=='fx_exchange')
     assert next(row for row in saved if row['id']==plan['id'])['data']['allocations']==plan['data']['allocations']
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
-    print(f'{page.viewport_size["width"]}px: Existing/New chat, undated FX math, independent plan and retained legacy data passed')
+    # An independent future planning month must be an executable funding bridge, not a pile of balances.
+    period='2030-02'
+    executable=new('fx_projection',description='Executable month',period=period,opening_eur=200,opening_hkd=2000,
+        planned_eur=50,fx_cost_hkd=420,holdings=[{'label':'Travel cash','amount':50},{'label':'Other card','amount':170}],
+        reserve_hkd=1330,spending=[{'label':'New method','amount':250,'currency':'HKD'}],
+        funding_in=[],funding_out=[{'label':'EUR purchases','amount':30,'currency':'EUR'},{'label':'Card statement','amount':250,'currency':'HKD'}])
+    import_batch(page,'Existing chat',[executable],lambda dialog:
+        expect(dialog.get_by_text('Monthly funding reconciled',exact=True)).to_be_visible())
+    forecast_row=page.locator(f'#ng-fx-monthly tr[data-period="{period}"]')
+    forecast_row.locator('td').first.click()
+    panel=page.locator('.ng-fx-month-funding')
+    expect(panel).to_contain_text('Monthly funding reconciled')
+    for value in ['2,000.00','420.00','250.00','1,330.00','220.00']:
+        expect(panel).to_contain_text(value)
+    expect(page.locator('.ng-fx-month-table thead')).to_contain_text('Other card')
+    expect(page.locator('.ng-fx-month-table thead')).to_contain_text('New method')
+    assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    print(f'{page.viewport_size["width"]}px: Existing/New chat, undated FX math, independent plan, retained legacy data and executable funding bridge passed')
 
 
 if __name__=='__main__':

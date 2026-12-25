@@ -5,6 +5,7 @@ import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,imp
 import {calendarDay,lessonInterval,weekOf} from './lesson-time.mjs';
 import {migrateWorkDetails} from './legacy-work.mjs';
 import {validateJourney} from './exchange-progress.mjs';
+import {fundingChecks} from './fx-funding-check.mjs';
 
 export const clone = value => structuredClone(value);
 export const today = () => new Intl.DateTimeFormat('en-CA',{
@@ -569,6 +570,14 @@ export function validateRelations(ledger, operations=new Map()) {
       recordId:affected?.id,label:affected?.data.description,entity:affected?.entity,field,value:affected?.data[field],
     });
   };
+  for(const [id,check] of fundingChecks(ledger.records)){
+    if(check.status==='mismatch'){
+      const delta=(expected,actual)=>((expected-actual)/100).toFixed(2);
+      reject('Monthly funding does not balance. Expected minus stated closing: EUR '+delta(check.expectedEUR,check.closeEUR)+
+        ', HKD '+delta(check.expectedHKD,check.closeHKD)+(check.fxMismatch?'. FX amount and cost must agree.':''),'reserve_hkd',id);
+    }
+    if(check.status==='discontinuity')reject('Opening EUR and HKD must equal the previous month’s closing balances.','opening_hkd',id,check.previous);
+  }
   const settings=ledger.settings;
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Workspace settings need recovery.');
   validateJourney(settings);
@@ -691,6 +700,7 @@ export function validateRelations(ledger, operations=new Map()) {
     }
     if(row.entity==='fx_projection'){
       const month=row.data.period;
+      if(row.data.opening_as_of&&row.data.opening_as_of.slice(0,7)!==month)reject('Opening balance date must fall within the forecast month.','opening_as_of',row.id);
       if(fxMonths.has(month))reject('Edit the existing plan for this month.','period',row.id,fxMonths.get(month));
       fxMonths.set(month,row.id);
     }

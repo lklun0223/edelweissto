@@ -127,7 +127,7 @@ const typeRules={
   shares:'shares: up to 50 {name,share,self} entries with distinct nonempty names. Nonempty lists total 1 and identify exactly one self:true.',
   references:'references: up to 100 distinct existing IDs or batch aliases as allowed for that field.',
   'fx-label-amounts':'Labelled amounts: [{label,amount}], using EUR and distinct short labels.',
-  'fx-spending':'Spending: [{label,amount,currency}], using a short label and the confirmed currency.',
+  'fx-spending':'Labelled flows or spending: [{label,amount,currency}], using short labels and the appropriate currency; funding_in/out use EUR or HKD.',
   'fx-allocations':'fx-allocations: up to 100 {account_id,target_eur,opening_eur} entries with distinct EUR account IDs or batch aliases. Amounts use EUR.',
   'fx-projection-allocations':'fx-projection-allocations: up to 100 {account_id,balance_eur} entries with distinct EUR account IDs or batch aliases. Amounts are projected month-end EUR balances.',
 };
@@ -185,8 +185,10 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     fxOnly&&intent!=='update'?'Example operations (replace the sample values with confirmed data): '+json([
       {op:'ADD',entity:'fx_exchange',data:{description:'Confirmed exchange',eur_received:100,rate:8.46}},
       {op:'ADD',entity:'fx_projection',data:{description:'Monthly plan',period:'2027-01',planned_eur:50,
-        holdings:[{label:'EUR Cash',amount:80},{label:'Citi GW',amount:150}],reserve_hkd:1000,
-        spending:[{label:'WeWa',amount:25,currency:'EUR'}]}},
+        opening_eur:205,opening_hkd:1600,fx_cost_hkd:425,
+        holdings:[{label:'EUR Cash',amount:80},{label:'Travel card',amount:150}],reserve_hkd:1000,
+        spending:[{label:'Travel card',amount:25,currency:'EUR'},{label:'WeWa',amount:175,currency:'HKD'}],
+        funding_in:[],funding_out:[{label:'EUR purchases',amount:25,currency:'EUR'},{label:'Card statement',amount:175,currency:'HKD'}]}},
     ]):'',
 
     entities.includes('fx_quote')?'Use positive HKD per unit, actual observation date and reliable source. Check existing quotes before adding; conflicting quotes require review.':'',

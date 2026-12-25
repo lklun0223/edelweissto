@@ -633,7 +633,7 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   included_in_general_id:'Included in General total',
   payment_method:'Payment type',payment_instrument:'Payment instrument',obligation_status:'Outstanding obligation',
   account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'EUR bank account',
-  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
+  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',opening_eur:'Opening EUR balance',opening_hkd:'Opening HKD reserve',opening_as_of:'Opening balance date',fx_cost_hkd:'Estimated HKD exchange cost',funding_in:'Other money in',funding_out:'Other money out',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
   bank_eur:'Projected bank balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening bank balance',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
@@ -650,14 +650,14 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   if(value==null)return '—';
   const rule=schema[entity]?.[key];
   if(typeof value==='boolean')return tr(value?'Yes':'No');
-  if(key==='settlement_hkd'||['hkd_paid','reserved_hkd','fee_hkd','reserve_hkd','reference_cost_hkd'].includes(key))return amount(cents(value),'HKD');
-  if(['remaining_eur','eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
+  if(key==='settlement_hkd'||['hkd_paid','reserved_hkd','fee_hkd','reserve_hkd','reference_cost_hkd','opening_hkd','fx_cost_hkd'].includes(key))return amount(cents(value),'HKD');
+  if(['remaining_eur','eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur','opening_eur','target_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
   if((key==='amount'||rule?.type==='money')&&record.currency)return amount(cents(value),record.currency,['expense','cash_event','income_entry','savings_deposit','bill_payment','account_transfer'].includes(entity)&&key==='amount'?{...options,hkd:paymentValue(ledger,{data:record}),approx:record.settlement_hkd==null}:options);
   if(rule?.enum)return tr(optionLabels[value]??value);
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});
   const lookup=id=>(records instanceof Map?records.get(id):records.find(row=>row.id===id))?.data.description??id;
   if(key===recommendationField)return recommendationLabels(value).join(' · ')||tr('None');
-  if(['target_breakdown','holdings','spending'].includes(key))return value.map(item=>
+  if(['target_breakdown','holdings','spending','funding_in','funding_out'].includes(key))return value.map(item=>
     item.label+' · '+amount(cents(item.amount),item.currency??'EUR',{native:true})).join(' / ')||'—';
   if(key==='allocations'){
     const money=value=>value==null?tr('Not set'):amount(cents(value),'EUR',{native:true});
@@ -3006,7 +3006,7 @@ function inputFor(key,rule,value) {
   let control;
   if(['fx-label-amounts','fx-spending'].includes(rule.type)){
     const hidden=h('input',{type:'hidden',name:key,value:value?JSON.stringify(value):''});
-    const {element,read}=fxLabelEditor({h,button,tr,value,spending:key==='spending',title:fieldLabel(key,editing.entity)});
+    const {element,read}=fxLabelEditor({h,button,tr,value,spending:rule.type==='fx-spending',title:fieldLabel(key,editing.entity)});
     element.addEventListener('input',()=>{
       hidden.value=JSON.stringify(read());
       form.dataset.dirty='true';

@@ -1,4 +1,13 @@
 export const translations={
+  'Opening EUR balance':'期初歐元結餘','Opening HKD reserve':'期初預留港幣','Opening balance date':'期初結餘日期',
+  'Estimated HKD exchange cost':'預計換匯成本（港幣）','Other money in':'其他資金流入','Other money out':'其他資金流出',
+  'Monthly funding actions':'本月資金安排','Monthly funding reconciled':'收支相符',
+  'Funding not reconciled — opening or flows missing':'尚未核對收支：欠期初結餘或資金流向',
+  'Funding does not balance':'收支不符','Opening does not match previous month':'期初結餘與上月不符',
+  'This forecast has balances only. Add a funding bridge before using it as an action plan.':'此預測只有結餘，補齊資金流向後才可按計劃執行。',
+  'Method spending is a recommendation, not another balance. The HKD reserve covers both exchange and card repayment.':'各支付方式的計劃支出並非額外結餘。預留港幣同時用於換匯及信用卡還款。',
+  'Closing balance':'期末結餘',
+
   'Previous month':'上個月','Next month':'下個月','Filter':'篩選','Expand all':'全部展開','Collapse all':'全部收起','Trips and itinerary':'旅程及行程',
   'Choose records individually':'逐筆選擇記錄','Holdings and exchange plan':'持有額及兌換計劃',
   'EUR exchanged':'已兌換歐元','To exchange this month':'本月尚需兌換','To exchange before departure':'出發前尚需兌換',

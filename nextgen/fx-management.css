@@ -120,3 +120,18 @@
 .ng-fx-month-table tr:is(:hover,:focus-within,[data-selected]) .ng-fx-row-actions{visibility:visible;}
 @media(max-width:660px){.ng-fx-month-table td{text-align:start!important;}.ng-fx-month-table .ng-fx-row-actions{visibility:visible;}.ng-fx-month-axis span:nth-child(even):not(:last-child){display:none;}}
 @media(pointer:coarse){.ng-fx-month-navigation button{min-height:44px;min-width:44px;}}
+.ng-fx-month-funding{margin-block-start:.8rem;padding-block-start:.75rem;border-block-start:1px solid var(--product-line);min-width:0}
+.ng-fx-funding-heading{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.25rem .75rem}
+.ng-fx-funding-heading h4{margin:0;font-size:.95rem}
+.ng-fx-funding-ok,.ng-fx-funding-pending{font-size:.75rem;font-weight:550;overflow-wrap:anywhere}
+.ng-fx-funding-ok{color:var(--product-financial-positive)}
+.ng-fx-funding-pending{color:var(--product-muted)}
+.ng-fx-flow-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem;margin-block:.65rem}
+.ng-fx-flow-grid section{min-width:0}
+.ng-fx-flow-grid strong{font-size:.8rem}
+.ng-fx-flow-lines{margin:.3rem 0 0;font-variant-numeric:tabular-nums}
+.ng-fx-flow-lines>div{display:flex;justify-content:space-between;gap:.5rem;align-items:baseline;padding:.35rem 0;border-block-end:1px solid var(--product-line)}
+.ng-fx-flow-lines dt{font-size:.78rem;overflow-wrap:anywhere}
+.ng-fx-flow-lines dd{margin:0;text-align:end;min-width:0;overflow-wrap:anywhere}
+.ng-fx-flow-lines>div:last-child{font-weight:650}
+@media(max-width:660px){.ng-fx-flow-grid{grid-template-columns:minmax(0,1fr);gap:.6rem}}

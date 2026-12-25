@@ -270,3 +270,28 @@ test('legacy FX plan identifies named payment method without fabricating balance
   assert.equal(result.projections[0].projected[1].label,'Citi GW');
   assert.equal(result.totalHoldings,null);
 });
+
+test('FX monthly shared reserve deducts exchange and card settlement and rejects unexplained balances',async()=>{
+  const january={description:'January funding',period:'2027-01',opening_eur:2050,opening_hkd:18020,
+    planned_eur:2268,fx_cost_hkd:19011.51,funding_in:[{label:'Expected grant',amount:18000,currency:'HKD'}],
+    funding_out:[{label:'Card statement',amount:626.49,currency:'HKD'},{label:'Rent',amount:300,currency:'EUR'}],
+    holdings:[{label:'Cash',amount:400},{label:'Travel wallet',amount:3618}],reserve_hkd:16382,
+    spending:[{label:'Flexible card',amount:626.49,currency:'HKD'}]};
+  const result=await prepareBatch(emptyLedger(),batch(add('fx_projection',january)));
+  const row=result.next.records.find(row=>row.entity==='fx_projection');
+  assert.equal(row.data.reserve_hkd,16382);
+  await assert.rejects(()=>prepareBatch(result.next,batch(update(row,{funding_in:[]}))),/Monthly funding does not balance/);
+  await assert.rejects(()=>prepareBatch(result.next,batch(update(row,{fx_cost_hkd:0}))),/Monthly funding does not balance/);
+  await assert.rejects(()=>prepareBatch(result.next,batch(update(row,{funding_out:[{label:'Foreign charge',amount:10,currency:'CZK'}]}))),/forecast funding currency/);
+  const feb={description:'February funding',period:'2027-02',opening_eur:4018,opening_hkd:16382,
+    planned_eur:0,fx_cost_hkd:0,funding_in:[],funding_out:[{label:'Rent',amount:620,currency:'EUR'},{label:'Card statement',amount:3000,currency:'HKD'}],
+    holdings:[{label:'Cash',amount:380},{label:'Another wallet',amount:3018}],reserve_hkd:13382};
+  const continued=await prepareBatch(result.next,batch(add('fx_projection',feb)));
+  assert.equal(continued.next.records.filter(row=>row.entity==='fx_projection').length,2);
+  await assert.rejects(()=>prepareBatch(result.next,batch(add('fx_projection',{...feb,opening_hkd:15000,reserve_hkd:12000}))),/previous month/);
+  const text=conversationInstructions({modules:new Set(['fx']),context:conversationContext(result.next.records,{selected:new Set([row.id]),modules:new Set(['fx']),inventory:'details'}),mode:'existing',intent:'both'});
+  assert.match(text,/SINGLE shared expected closing HKD pool/);
+  assert.match(text,/not required columns/);
+  assert.match(text,/paying card statements/);
+  assert.doesNotMatch(text,/Spending is never a balance or subtracted from the reserve/);
+});

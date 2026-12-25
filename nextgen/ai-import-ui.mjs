@@ -11,6 +11,7 @@ import {replaceMotion,stopMotion} from './interaction.mjs';
 import {conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
 import {dialogTransform} from './live-motion.mjs';
 import {fxLabelEditor,exchangeImpliedCost} from './fx-management.mjs';
+import {fundingCheck} from './fx-funding-check.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
 const movementTypes=new Set(['cash_event','savings_deposit','account_transfer','fx_exchange']);
@@ -628,7 +629,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     if(update&&data.amount!=null&&change.before.amount!=null&&all.includes('currency')&&!all.includes('amount'))all.unshift('amount');
     const relationships=aiImportRegistry[change.entity].references.filter(key=>key!=='allocations'&&data[key])
       .map(key=>tr(fieldLabel(key,change.entity))+' · '+textValue(change.entity,data,key,records));
-    const fields=update?all:all.filter(key=>data[key]!=null&&data[key]!==''&&['display_order','payment_method','allocations',recommendationField,'remaining_eur','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
+    const fields=update?all:all.filter(key=>data[key]!=null&&data[key]!==''&&['display_order','payment_method','allocations',recommendationField,'remaining_eur','opening_eur','opening_hkd','opening_as_of','fx_cost_hkd','funding_in','funding_out','holdings','spending','cash_opening','bank_opening','cash_target','bank_target','reserved_hkd','hkd_paid','eur_received','fee_hkd','planned_eur','cash_eur','bank_eur','reserve_hkd','reference_cost_hkd','amount','status','date','due_date','start_date','end_date','destination','category','kind','refundable_amount','note'].includes(key));
     const remaining=Object.keys(data).filter(key=>own(aiImportRegistry[change.entity].fields,key)&&
       !fields.includes(key)&&key!=='entry_created_at'&&key!=='description');
     const before=getLedger();
@@ -655,6 +656,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         icon(update?'Pencil':'Plus'),tr(update?'Update':'Add')),
         h('div',{},h('h5',{},update?change.before.description:data.description),
           h('small',{},[moduleLabel(module),tr(fxLabel??names[change.entity]),period].filter(Boolean).join(' · ')))),
+      change.entity==='fx_projection'?h('p',{class:fundingCheck(data).status==='balanced'?'ng-caption':'ng-warning'},tr(fundingCheck(data).status==='balanced'?'Monthly funding reconciled':'Funding not reconciled — opening or flows missing')):null,
       change.entity==='fx_exchange'?h('p',{class:'ng-ai-links'},amount(cents(data.eur_received),'EUR')+' · '+
         (data.date?dateLabel(data.date):data.period?monthLabel(data.period):tr('Date unknown'))+
         (exchangeImpliedCost(data)===null?'':' · '+tr('Implied HKD cost')+' '+amount(exchangeImpliedCost(data),'HKD'))):null,
@@ -683,8 +685,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       paymentTypes.has(change.entity)||movementTypes.has(change.entity)?caption('Actual movement. Confirm only if it occurred.'):null,
       update?(fields.length?h('div',{class:'ng-ai-changes'},...fields
         .map(key=>{
-          const currency=['settlement_hkd','hkd_paid','fee_hkd','reserve_hkd','reserved_hkd','reference_cost_hkd'].includes(key)?'HKD':
-            ['remaining_eur','eur_received','planned_eur','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening'].includes(key)?'EUR':
+          const currency=['settlement_hkd','hkd_paid','fee_hkd','reserve_hkd','reserved_hkd','reference_cost_hkd','opening_hkd','fx_cost_hkd'].includes(key)?'HKD':
+            ['remaining_eur','eur_received','planned_eur','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','opening_eur','target_eur'].includes(key)?'EUR':
             data.currency===change.before.currency?data.currency:null;
           const delta=schema[change.entity]?.[key]?.type==='money'&&
             change.before[key]!=null&&data[key]!=null?difference(cents(change.before[key]),cents(data[key]),currency):null;
@@ -713,7 +715,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       }
       const rule=schema[op.entity][key];
       if(['fx-label-amounts','fx-spending'].includes(rule.type)){
-        const editor=fxLabelEditor({h,button,tr,value,spending:key==='spending',title:fieldLabel(key,op.entity)});
+        const editor=fxLabelEditor({h,button,tr,value,spending:rule.type==='fx-spending',title:fieldLabel(key,op.entity)});
         fields.set(key,editor);
         return editor.element;
       }
