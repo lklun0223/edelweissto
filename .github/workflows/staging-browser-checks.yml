@@ -22,10 +22,12 @@ jobs:
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
       - name: Test source and build isolated sample workspace
+        id: build
         run: |
           node --test tests/*.mjs
           node staging/build.mjs
       - name: Mobile and desktop workflow checks
         run: python tests/mobile_workflow_browser.py
       - name: FX import and transaction round trip
+        if: always() && steps.build.outcome == 'success'
         run: python tests/fx_browser.py

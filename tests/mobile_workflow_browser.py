@@ -49,6 +49,7 @@ def check(page, url, width):
     expect(actual).to_have_value(str(before-timedelta(days=1)))
     button(editor,'Next day').click()
     expect(actual).to_have_value(str(before))
+    page.once('dialog', lambda dialog: dialog.accept())
     button(editor,'Cancel').click()
     expect(editor).to_be_hidden()
     no_overflow(page,'Payment')
