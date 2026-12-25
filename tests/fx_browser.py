@@ -1,5 +1,6 @@
 """Round trip the generated FX instructions against the synthetic staging build."""
 import json
+import os
 import re
 from pathlib import Path
 from uuid import uuid4
@@ -141,7 +142,7 @@ def verify(page, url, dark):
 
 if __name__=='__main__':
     with serve(Path(__file__).resolve().parents[1]/'.workie-staging') as url, sync_playwright() as pw:
-        browser=pw.chromium.launch(executable_path='/usr/bin/chromium')
+        browser=pw.chromium.launch(**({} if os.environ.get('WORKIE_PLAYWRIGHT_CHROMIUM')=='1' else {'executable_path':'/usr/bin/chromium'}))
         for width,dark in [(1440,False),(390,True)]:
             page=browser.new_page(viewport={'width':width,'height':850},has_touch=width<500,reduced_motion='reduce',
                                   permissions=['clipboard-read','clipboard-write'])
