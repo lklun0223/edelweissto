@@ -3,6 +3,7 @@ import {workspaceSkeleton,missingAmountLabel} from './workspace-skeleton.mjs';
 import {recommendationField,recommendationTitle,recommendationLabels,recommendationEditor,readPaymentRecommendations} from './payment-recommendations.mjs';
 import {recordOrder,recordOrderOperations,orderEditor} from './housing-order.mjs';
 import {translate} from './i18n.mjs';
+import {budgetAllocations} from './fx-spending.mjs';
 import {persistedItinerary,mappedStages,stageHasMap} from './itinerary.mjs';
 import {itineraryLocations,needsLocationLookup,locationKey,locationResult,resolveLocation,chooseLocation,resumeLocationLookups} from './locations.mjs';
 import {displayMoney,displayPayment,displayMode} from './currency-display.mjs';
@@ -477,6 +478,17 @@ function financialFlow(entry,ledger){
     (entry.closed&&entry.original!==null&&entry.paid!==null?'<div><span>'+t('Difference from original estimate')+'</span><strong>≈ '+
       fmt(difference(entry.original,entry.paid))+'</strong><small>'+t('Reference comparison · settlement may differ')+'</small></div>':'')+'</div></section>';
 }
+function paymentAllocationDetails(record,ledger){
+  const t=key=>esc(translate(key,ledger.settings.language));
+  const methods=budgetAllocations(ledger.records,record.id);
+  const month=period=>new Intl.DateTimeFormat(ledger.settings.language==='zh-Hant'?'zh-HK':'en-HK',
+    {year:'numeric',month:'short',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'));
+  const list=methods.map(method=>'<div><dt>'+esc(method.label)+'<small>'+method.rows.map(row=>
+    esc(month(row.period)+' · '+fmt(Math.round(row.amount*100),method.currency))).join(' · ')+'</small></dt><dd>'+
+    esc(fmt(method.amount,method.currency))+(method.currency!=='HKD'&&method.hkd!==null?'<small>≈ '+esc(fmt(method.hkd,'HKD'))+'</small>':'')+'</dd></div>').join('');
+  return '<section class="ng-budget-fx-allocations p4-payment-allocation"><h3>'+t('Planned payment allocation')+'</h3>'+
+    (list?'<dl>'+list+'</dl>':'<p class="ng-caption">'+t('No linked spending allocations')+'</p>')+'</section>';
+}
 function refundableDetails(entry,ledger,{compact=false}={}){
   if(!entry?.refundable)return '';
   const label=key=>esc(translate(key,ledger.settings.language)),values=entry.refundable;
@@ -821,7 +833,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
       detail.innerHTML=layoutTitle(record,false,paymentStateMarkup(record,entry?payState(entry):'Excluded from funding',language)+
         (isRefundable(record)?pill(translate('Refundable',ledger.settings.language)):'')+
         (entry?.complete?'<span>'+t('Completed')+'</span>':''),null,language)
-        +(entry?financialFlow(entry,ledger)+refundableDetails(entry,ledger)+disclosures(ledger,[entry],record.data.note,current):'');
+        +(entry?financialFlow(entry,ledger)+refundableDetails(entry,ledger):'')+paymentAllocationDetails(record,ledger)+(entry?disclosures(ledger,[entry],record.data.note,current):'');
       const needed=entry&&prerequisiteFor([entry]);
       if(needed)detail.querySelector('.p4-flow').append(needed);
     }

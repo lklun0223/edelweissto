@@ -203,3 +203,9 @@
   .ng-fx-breakdown-footer.ng-fx-breakdown-row{grid-template-columns:minmax(0,1fr) minmax(70px,auto) minmax(82px,auto);font-size:.73rem}
   .ng-fx-breakdown-footer.ng-fx-breakdown-footer-extra{grid-template-columns:minmax(0,1fr) repeat(3,minmax(60px,auto))}
 }
+
+.p4-payment-allocation{margin:0 21px;padding:.75rem 0;border-top:1px solid var(--product-line)}
+.p4-payment-allocation dl>div{padding:.12rem 0}
+.p4-payment-allocation dd{font-weight:630}
+.p4-payment-allocation .ng-caption{margin:.25rem 0;font-size:.76rem}
+@media(max-width:880px){.p4-payment-allocation{margin-inline:12px}}
