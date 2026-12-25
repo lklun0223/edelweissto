@@ -136,7 +136,7 @@ export const schema = {
   fx_plan:{description:text,start_date:optionalDate,target_eur:optionalAmount,target_breakdown:{type:'fx-label-amounts',optional:true},cash_account_id:reference,bank_account_id:reference,from_account_id:reference,
     allocations:{type:'fx-allocations',optional:true},cash_target:optionalAmount,bank_target:optionalAmount,reserved_hkd:optionalAmount,
     cash_opening:optionalAmount,bank_opening:optionalAmount,remaining_eur:optionalAmount},
-  fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,holdings:{type:'fx-label-amounts',optional:true},spending:{type:'fx-spending',optional:true},allocations:{type:'fx-projection-allocations',optional:true},cash_eur:optionalAmount,
+  fx_projection:{description:text,period:{type:'month'},planned_eur:optionalAmount,holdings:{type:'fx-label-amounts',optional:true},spending:{type:'fx-method-spending',optional:true},allocations:{type:'fx-projection-allocations',optional:true},cash_eur:optionalAmount,
     bank_eur:optionalAmount,reserve_hkd:optionalAmount,reference_cost_hkd:optionalAmount,opening_as_of:optionalDate,
     opening_eur:optionalAmount,opening_hkd:optionalAmount,fx_cost_hkd:optionalAmount,
     funding_in:{type:'fx-spending',optional:true},funding_out:{type:'fx-spending',optional:true},note},
@@ -216,8 +216,9 @@ export const aiFxRules=[
   'Use fx_total only as a historical reference when the individual exchanges are unavailable. Never put known transactions in a total or a note. When adding verified transactions that replace a saved total, UPDATE that total with superseded:true in the same reviewed batch, retaining the original amount and note.',
   'Record current confirmed holdings separately using balance with scope FX_HOLDINGS, currency EUR, amount and as_of. An exchange does not establish current holdings.',
   'Use fx_plan for the agreed target_eur, remaining_eur before departure and target_breakdown [{label,amount}] in EUR. Update the existing plan by ID and revision.',
-  'Create an executable month-by-month plan, not independent guesses at closing balances. Use fx_projection for one calendar period. planned_eur is the additional EUR still to exchange during that period; holdings [{label,amount}] are expected closing EUR balances by the AI-recommended short payment/holding labels. spending [{label,amount,currency}] is a separate recommendation for how much to spend through each chosen method in the month, not an extra wallet balance. Use the budget and trip recommended_payment_methods as options when shared; choose the best method and planned amount for each cost and its settlement month, without treating all suggested methods as cumulative spending. Select labels and currencies from this user’s actual plan (Cash, Citi GW, Wise, WeWa are examples only, not required columns); never invent an account or force those labels. reserve_hkd is the SINGLE shared expected closing HKD pool for buying EUR, emergency/other HKD spending and paying card statements. Every HKD debit, card repayment or exchange reduces that same pool exactly once. Card purchases are planned spending, but charge the HKD pool when they will actually be settled, not again at purchase and repayment. EUR spending reduces the EUR pool. An FX transfer is an HKD outflow and EUR inflow, NOT a new budget expense.',
+  'Create an executable month-by-month plan, not independent guesses at closing balances. Use fx_projection for one calendar period. planned_eur is the additional EUR still to exchange during that period; holdings [{label,amount}] are expected closing EUR balances by the AI-recommended short payment/holding labels. spending [{label,amount,currency}] is a separate recommendation for how much to spend through each chosen method in the month, not an extra wallet balance. Use the budget and trip recommended_payment_methods as options when shared; choose the best method and planned amount for each cost and its purchase month, without treating all suggested methods as cumulative spending. Select labels and currencies from this user’s actual plan (Cash, Citi GW, Wise, WeWa are examples only, not required columns); never invent an account or force those labels. reserve_hkd is the SINGLE shared expected closing HKD pool for buying EUR, emergency/other HKD spending and paying card statements. Every HKD debit, card repayment or exchange reduces that same pool exactly once. Card purchases are planned spending, but charge the HKD pool when they will actually be settled, not again at purchase and repayment. EUR spending reduces the EUR pool. An FX transfer is an HKD outflow and EUR inflow, NOT a new budget expense.',
   'For a complete monthly forecast supply opening_eur and opening_hkd (opening combined balances), planned_eur, fx_cost_hkd (an estimated total HKD cost including estimated fees; use the agreed planning rate, never pretend it is an actual settlement), funding_in [{label,amount,currency}] for named other receipts/refunds/income (EUR or HKD), funding_out of the same shape for named cash outflows and card settlements by funding currency (EUR or HKD), holdings and reserve_hkd. Exclude the FX transfer itself from funding_in/out. [] means explicitly no other flow. 0 means confirmed or agreed planned zero. Include opening_as_of for a first/current partial month if known; never double count actual payments already reflected in that opening balance. EUR closing total = opening_eur + planned_eur + EUR funding_in - EUR funding_out; HKD closing reserve = opening_hkd + HKD funding_in - fx_cost_hkd - HKD funding_out. Check both equations to cents, never let either pool go negative, and carry the prior month closing balances into the next contiguous month (unless explicitly re-anchoring to a newer verified actual snapshot). The opening and closing EUR labels and planned payment methods may change as the user’s strategy changes.',
+  'Include planned spending entries for all used payment methods, including EUR cash or an EUR wallet even when they also have closing holdings. For each monthly spending entry include items: [{description, amount, budget_record_id?, eur_equivalent?, hkd_equivalent?}]. Each item is the portion of one Budget or Trip cost assigned to this method in this purchase month; amount is in the method settlement currency. Use the exact existing Budget/Trip cost record_id as budget_record_id whenever known from shared records or confirmed context, never guess IDs or use a parent trip ID. If not known, omit it and keep the exact item description. Use the same short method label across months. Each method-month item total MUST equal spending.amount to the cent. Include EUR and HKD estimates when supported by the agreed planning rate, preserve native amounts and allocate rounding differences explicitly; omit unknown equivalents. Do not list an entire repeated budget item every month, or a card repayment/FX transfer as a purchase. For updates to a method amount, update its items atomically; preserve unchanged entries and their IDs. If only a total is known, omit items and flag missing detail rather than inventing a breakdown. All-month and Budget detail views are derived from these same assignments, not separate duplicated data.',
   'Build from the confirmed current cash position, unpaid Budget and Trips costs, their due dates, confirmed/expected funding dates, deposits and refund timing, planned card statement dates, agreed exchange and spending strategy. Include all still-unpaid costs ONCE; distinguish a refundable payment/refund, credit purchase/settlement, and FX transfer from expense. Show the month-by-month funding bridge and specific actions, compare total future spending with remaining budget/travel costs, reconcile the departure exchange target with planned exchanges before departure, and flag any unexplained gap, assumption, or negative balance. A planning rate is not an actual settlement. If the needed current balances, cost timing, receipts or repayment timing are missing, do not invent values or mark the plan complete; ask only for the essential missing figures or explicitly provide an incomplete draft. Use already confirmed information in this conversation or the modules explicitly shared now; FX-only does not expose Budget/Trips/Finance, so ask for the relevant figures or request the user select those modules if necessary. Do not silently replace a previously confirmed plan with a conflicting one. Explain any deliberate change in note.',
   'Check for duplicates. UPDATE by exact ID and revision, patch only confirmed changes and preserve everything omitted. Supply the full requested list when changing a list. Ask only for essential missing information. Never fabricate accounts, dates, balances, costs or rates. Use a descriptive record label and return valid Workie JSON after confirmation.',
 ].join(' ');
@@ -357,12 +358,13 @@ function validateFields(fields, entity, path, patch, asOf) {
     } else if (rule.type==='payment-recommendations') {
       const error=recommendationError(value);
       if(error)problem(where,error);
-    } else if (['fx-label-amounts','fx-spending'].includes(rule.type)) {
+    } else if (['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)) {
       if(!Array.isArray(value)||value.length>100)problem(where,'expected up to 100 labelled amounts');
-      const spending=rule.type==='fx-spending',seen=new Set();
+      const spending=rule.type!=='fx-label-amounts',method=rule.type==='fx-method-spending',seen=new Set();
       for(const [i,entry] of value.entries()){
         const path=where+'['+i+']';
-        keys(entry,path,spending?['label','amount','currency']:['label','amount']);
+        const required=spending?['label','amount','currency']:['label','amount'];
+        keys(entry,path,method?[...required,'items']:required,required);
         const label=entry.label;
         if(recommendationError([label]))problem(path+'.label','use a short label');
         if(spending&&!validCurrency.has(entry.currency))problem(path+'.currency','expected the confirmed spending currency');
@@ -373,6 +375,25 @@ function validateFields(fields, entity, path, patch, asOf) {
         const amount=entry.amount;
         if(typeof amount!=='number'||amount<0||!Number.isSafeInteger(Math.round(amount*100))||
           Math.round(amount*100)/100!==amount)problem(path+'.amount','expected a non-negative amount with up to two decimal places');
+        if(method&&Object.hasOwn(entry,'items')){
+          if(!Array.isArray(entry.items)||entry.items.length>250)problem(path+'.items','expected up to 250 planned budget allocations');
+          const validAmount=value=>typeof value==='number'&&value>=0&&Number.isSafeInteger(Math.round(value*100))&&Math.round(value*100)/100===value;
+          let subtotal=0;
+          for(const [j,item] of entry.items.entries()){
+            const at=path+'.items['+j+']';
+            keys(item,at,['description','amount','budget_record_id','eur_equivalent','hkd_equivalent'],['description','amount']);
+            if(typeof item.description!=='string'||!item.description.trim()||item.description.length>250)problem(at+'.description','use the budget or trip cost name');
+            if(!validAmount(item.amount))problem(at+'.amount','expected a non-negative amount in the method currency');
+            if(Object.hasOwn(item,'budget_record_id')&&(typeof item.budget_record_id!=='string'||!item.budget_record_id.trim()||item.budget_record_id.length>180))problem(at+'.budget_record_id','use the exact existing budget item ID');
+            for(const [field,currency] of [['eur_equivalent','EUR'],['hkd_equivalent','HKD']]){
+              if(Object.hasOwn(item,field)&&(!validAmount(item[field])||entry.currency===currency&&item[field]!==item.amount))
+                problem(at+'.'+field,'expected a valid equivalent; native currency must equal amount');
+            }
+            subtotal+=Math.round(item.amount*100);
+          }
+          if(subtotal!==Math.round(entry.amount*100))problem(path+'.items','itemised amounts must add up exactly to the monthly method amount');
+        }
+
       }
     } else if (['fx-allocations','fx-projection-allocations'].includes(rule.type)) {
       if(!Array.isArray(value)||value.length>100)problem(where,'expected up to 100 EUR account allocations');

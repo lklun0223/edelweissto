@@ -714,8 +714,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
         return editor;
       }
       const rule=schema[op.entity][key];
-      if(['fx-label-amounts','fx-spending'].includes(rule.type)){
-        const editor=fxLabelEditor({h,button,tr,value,spending:rule.type==='fx-spending',title:fieldLabel(key,op.entity)});
+      if(['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)){
+        const editor=fxLabelEditor({h,button,tr,value,spending:rule.type!=='fx-label-amounts',itemised:rule.type==='fx-method-spending',records:[...records.values()],title:fieldLabel(key,op.entity)});
         fields.set(key,editor);
         return editor.element;
       }
@@ -736,7 +736,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
             continue;
           }
           const rule=schema[op.entity][key];
-          if(['fx-label-amounts','fx-spending'].includes(rule.type)){target[key]=input.read({validate:true});continue;}
+          if(['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)){target[key]=input.read({validate:true});continue;}
           const value=input.value;
           target[key]=rule.type==='boolean'?input.checked:value===''&&rule.nullable?null:
             ['shares','references','coordinates'].includes(rule.type)?JSON.parse(value):

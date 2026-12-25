@@ -135,3 +135,71 @@
 .ng-fx-flow-lines dd{margin:0;text-align:end;min-width:0;overflow-wrap:anywhere}
 .ng-fx-flow-lines>div:last-child{font-weight:650}
 @media(max-width:660px){.ng-fx-flow-grid{grid-template-columns:minmax(0,1fr);gap:.6rem}}
+
+/* All plot labels are visible on the same timeline. Only the plot scrolls on narrow screens. */
+.ng-fx-plot-scroll{overflow-x:auto;max-inline-size:100%;min-inline-size:0;overscroll-behavior-inline:contain;scrollbar-width:thin}
+.ng-fx-funding-plot-grid{min-inline-size:var(--fx-plot-min,440px)}
+.ng-fx-funding-plot svg{display:block;block-size:clamp(10rem,19vw,14rem)}
+.ng-fx-point-label{left:0;top:0;inset-inline-start:auto;transform:none;border:0;border-radius:2px;
+  padding:0 .15rem;font-size:.72rem;line-height:1.25;color:var(--plot-label-color);background:var(--product-surface)}
+.ng-fx-point-label[data-active]{font-weight:700;color:var(--product-ink);outline:1px solid var(--plot-label-color);z-index:2}
+.ng-fx-spending-link,.ng-fx-spending-all-mobile{background:none;border:0;color:inherit;padding:0;font:inherit;cursor:pointer;text-decoration:underline;text-decoration-color:var(--product-muted);text-underline-offset:.22em}
+.ng-fx-spending-link:hover,.ng-fx-spending-all-mobile:hover{color:var(--product-action)}
+.ng-fx-spending-all-mobile{display:none}
+.ng-fx-spending-cell{display:flex;justify-content:flex-end;align-items:baseline;min-width:0}
+.ng-fx-method-heading{font-weight:600}
+.ng-fx-breakdown[open]{width:min(680px,calc(100vw - 2rem));max-height:min(86dvh,780px);padding:0;overflow:hidden;border:1px solid var(--product-line);display:flex;flex-direction:column;gap:0;box-sizing:border-box}
+.ng-fx-breakdown>header{display:flex;justify-content:space-between;align-items:flex-start;padding:1.1rem 1.25rem .7rem;gap:1rem}
+.ng-fx-breakdown h2{font-size:1.25rem;margin:0;line-height:1.3}
+.ng-fx-breakdown header p{font-size:.77rem;margin:.35rem 0 0;color:var(--product-muted)}
+.ng-fx-breakdown-close{border:0;background:none;color:var(--product-muted);font-size:1.55rem;min-width:40px;min-height:40px;cursor:pointer}
+.ng-fx-breakdown-total{padding:.15rem 1.25rem .85rem;display:flex;align-items:end;gap:.5rem 1.2rem;flex-wrap:wrap}
+.ng-fx-breakdown-total>div{display:grid;gap:.12rem;flex:1}
+.ng-fx-breakdown-total small,.ng-fx-breakdown-total>span{font-size:.73rem;color:var(--product-muted)}
+.ng-fx-breakdown-total strong{font-size:1.65rem;line-height:1.2;font-variant-numeric:tabular-nums}
+.ng-fx-breakdown-scroll{overflow:auto;min-height:0;padding:0 1.25rem .5rem;overscroll-behavior:contain}
+.ng-fx-breakdown-row{display:grid;grid-template-columns:minmax(0,1fr) minmax(86px,auto) minmax(100px,auto);gap:.5rem;align-items:baseline;
+  padding:.58rem 0;border-bottom:1px solid var(--product-line);font-variant-numeric:tabular-nums}
+.ng-fx-breakdown-extra .ng-fx-breakdown-row{grid-template-columns:minmax(0,1fr) repeat(3,minmax(82px,auto))}
+.ng-fx-breakdown-row>span{text-align:end;white-space:nowrap;font-size:.83rem}
+.ng-fx-breakdown-head{position:sticky;top:0;background:var(--product-surface);color:var(--product-muted);z-index:1}
+.ng-fx-breakdown-head>span:first-child{text-align:start}
+.ng-fx-breakdown-name{min-width:0;overflow-wrap:anywhere;font-size:.85rem}
+.ng-fx-breakdown-name strong{font-weight:550}
+.ng-fx-breakdown-name small{display:block;margin:.2rem 0 0;font-size:.72rem;color:var(--product-muted);line-height:1.5}
+.ng-fx-breakdown-missing{padding:.65rem 0;color:var(--product-muted);font-size:.82rem}
+.ng-fx-breakdown-missing>div{display:flex;justify-content:space-between;padding:.35rem 0}
+.ng-fx-breakdown-footer{border-top:1px solid var(--product-line);display:flex;justify-content:space-between;align-items:center;padding:.8rem 1.25rem;gap:.5rem}
+.ng-fx-method-editor>details{margin:.25rem 0 .5rem;padding:.35rem;border-top:1px solid var(--product-line)}
+.ng-fx-item-editor{display:grid;gap:.4rem;padding:.5rem 0;border-bottom:1px solid var(--product-line)}
+.ng-fx-item-editor-amounts{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.35rem}
+.ng-fx-item-editor-amounts input{min-width:0;width:100%}
+.ng-budget-fx-allocations{margin:.3rem 0 .75rem;padding:.65rem 0;border-top:1px solid var(--product-line);min-width:0}
+.ng-budget-fx-allocations h3{font-size:.9rem;margin:0 0 .4rem}
+.ng-budget-fx-allocations dl{margin:0;display:grid;gap:.35rem}
+.ng-budget-fx-allocations dl>div{display:flex;justify-content:space-between;gap:.75rem;align-items:baseline;font-variant-numeric:tabular-nums}
+.ng-budget-fx-allocations dt{font-weight:550;min-width:0}
+.ng-budget-fx-allocations dd{margin:0;text-align:end}
+.ng-budget-fx-allocations small{display:block;font-size:.72rem;color:var(--product-muted);font-weight:400;margin-top:.18rem;overflow-wrap:anywhere}
+@media(max-width:660px){
+  .ng-fx-month-table td:has(.ng-fx-spending-cell)::before{display:none}
+  .ng-fx-spending-cell{flex-direction:column-reverse;align-items:flex-start;gap:0}
+  .ng-fx-spending-all-mobile{display:block;font-size:.72rem;color:var(--product-muted);min-height:28px;text-align:start}
+  .ng-fx-spending-link{min-height:32px;text-align:start}
+  .ng-fx-breakdown[open]{margin:auto auto 0;width:100%;max-width:100%;max-height:90dvh;border-radius:18px 18px 0 0}
+  .ng-fx-breakdown>header,.ng-fx-breakdown-total,.ng-fx-breakdown-footer{padding-inline:1rem}
+  .ng-fx-breakdown-scroll{padding-inline:1rem}
+  .ng-fx-breakdown-row{grid-template-columns:minmax(0,1fr) minmax(70px,auto) minmax(82px,auto);gap:.4rem}
+  .ng-fx-breakdown-row>span{font-size:.73rem}
+  .ng-fx-breakdown-extra .ng-fx-breakdown-row{grid-template-columns:minmax(0,1fr) repeat(3,minmax(60px,auto))}
+  .ng-fx-breakdown-footer{padding-bottom:max(.85rem,env(safe-area-inset-bottom))}
+}
+@media(prefers-reduced-motion:reduce){#nextgen-workspace>.ng-masthead::before{transition:none}}
+
+.ng-fx-breakdown-footer.ng-fx-breakdown-row{display:grid;border-bottom:0;grid-template-columns:minmax(0,1fr) minmax(86px,auto) minmax(100px,auto);font-size:.85rem}
+.ng-fx-breakdown-footer.ng-fx-breakdown-footer-extra{grid-template-columns:minmax(0,1fr) repeat(3,minmax(82px,auto))}
+.ng-fx-breakdown-footer>strong:not(:first-child){text-align:end;white-space:nowrap}
+@media(max-width:660px){
+  .ng-fx-breakdown-footer.ng-fx-breakdown-row{grid-template-columns:minmax(0,1fr) minmax(70px,auto) minmax(82px,auto);font-size:.73rem}
+  .ng-fx-breakdown-footer.ng-fx-breakdown-footer-extra{grid-template-columns:minmax(0,1fr) repeat(3,minmax(60px,auto))}
+}

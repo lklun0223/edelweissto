@@ -295,3 +295,27 @@ test('FX monthly shared reserve deducts exchange and card settlement and rejects
   assert.match(text,/paying card statements/);
   assert.doesNotMatch(text,/Spending is never a balance or subtracted from the reserve/);
 });
+
+test('FX spending breakdown reconciles by method and month and links Budget without creating payments',async()=>{
+  const {methodAllocations,budgetAllocations}=await import('../nextgen/fx-spending.mjs');
+  const initial=await prepareBatch(emptyLedger(),batch(add('budget_item',{description:'Synthetic food',category:'FOOD',amount:100,currency:'EUR',kind:'COST',priority:'MEDIUM',due_date:null})));
+  const cost=initial.next.records[0];
+  const make=(period,amount,items)=>add('fx_projection',{description:period,period,spending:[{label:'Flexible card',currency:'HKD',amount,...(items?{items}:{})}]});
+  const first={description:'Synthetic food',budget_record_id:cost.id,amount:150,eur_equivalent:17.5};
+  const second={description:'Synthetic food',budget_record_id:cost.id,amount:250,eur_equivalent:30};
+  const {next}=await prepareBatch(initial.next,batch(make('2027-02',150,[first]),make('2027-03',250,[second]),make('2027-04',100)));
+  const method={label:'Flexible card',currency:'HKD'};
+  const feb=methodAllocations(next.records,method,'2027-02');
+  assert.equal(feb.total,15000);assert.equal(feb.eur,1750);assert.equal(feb.hkd,15000);
+  const all=methodAllocations(next.records,method);
+  assert.equal(all.total,50000);assert.equal(all.groups.length,1);assert.equal(all.groups[0].native,40000);
+  assert.equal(all.groups[0].eur,4750);assert.equal(all.missing.length,1);assert.equal(all.eur,null);
+  assert.equal(budgetAllocations(next.records,cost.id)[0].amount,40000);
+  assert.equal(budgetAllocations(next.records,cost.id)[0].rows.length,2);
+  assert.deepEqual(next.records.find(row=>row.id===cost.id).data,cost.data);
+  assert.equal(next.records.filter(row=>row.entity==='expense').length,0);
+  await assert.rejects(()=>prepareBatch(initial.next,batch(make('2027-02',151,[first]))),/must add up exactly/);
+  await assert.rejects(()=>prepareBatch(initial.next,batch(make('2027-02',150,[{...first,hkd_equivalent:149}]))),/native currency must equal amount/);
+  const prompt=conversationInstructions({modules:new Set(['fx']),context:conversationContext(next.records,{selected:new Set(next.records.map(r=>r.id)),modules:new Set(['fx'])}),mode:'existing',intent:'both'});
+  assert.match(prompt,/budget_record_id/);assert.match(prompt,/item total MUST equal spending.amount/);
+});

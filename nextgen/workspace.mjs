@@ -28,6 +28,7 @@ import {celebrationsEnabled,exchangeProgress,setCelebrations,journeySettings,jou
   journeyThresholds,milestones as journeyTitles,recordJourneyChange,setJourneyTarget,tripMotifs} from './exchange-progress.mjs';
 import {displayQuote,planningOverride,rateIsStale,rateRequirements,valuationLedger} from './rates.mjs';
 import {fxEntryCard,fxManagement,fxLabelEditor,fxLegacyFields} from './fx-management.mjs';
+import {budgetAllocations} from './fx-spending.mjs';
 import {currencyInstrument} from './currency-centre.mjs';
 import {exportWorkData,inspectWorkData,requireWorkScope} from './work-data.mjs';
 import {clone,today,cents,expenseClassification,prepareBatch,reconcileBalance,quote,convert,paymentValue,isBudgetPayment,weeklyBalanceEffect,billOccurrences,workIncome,generateSeries,activeBudget,accountBalances,isSnapshotSettlement,includedExpenseDetails,emptyLedger} from './ledger.mjs';
@@ -658,7 +659,8 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   const lookup=id=>(records instanceof Map?records.get(id):records.find(row=>row.id===id))?.data.description??id;
   if(key===recommendationField)return recommendationLabels(value).join(' · ')||tr('None');
   if(['target_breakdown','holdings','spending','funding_in','funding_out'].includes(key))return value.map(item=>
-    item.label+' · '+amount(cents(item.amount),item.currency??'EUR',{native:true})).join(' / ')||'—';
+    item.label+' · '+amount(cents(item.amount),item.currency??'EUR',{native:true})+
+    (item.items?.length?' — '+item.items.map(entry=>entry.description+' '+amount(cents(entry.amount),item.currency,{native:true})).join('; '):'')).join(' / ')||'—';
   if(key==='allocations'){
     const money=value=>value==null?tr('Not set'):amount(cents(value),'EUR',{native:true});
     return value.map(row=>lookup(row.account_id)+' · '+(entity==='fx_projection'?money(row.balance_eur):
@@ -1730,7 +1732,16 @@ function budgetDetailSections(item,obligation,metadata,rateAction) {
     if(animate&&!body.hidden)replaceMotion(body);
   }
   draw();
-  return h('div',{class:'ng-record-sections'},h('div',{class:'ng-record-section-controls'},...controls),body);
+  const allocations=budgetAllocations(ledger.records,item.id);
+  const allocationPanel=h('section',{class:'ng-budget-fx-allocations'},
+    h('h3',{},tr('Planned payment allocation')),
+    allocations.length?h('dl',{},...allocations.map(method=>h('div',{},
+      h('dt',{},method.label,h('small',{},...method.rows.map((row,index)=>h('span',{},index?' · ':null,
+        compactDate(row.period+'-01',{month:'short',year:'numeric'}),' ',moneyText(cents(row.amount),method.currency,{native:true}))))),
+      h('dd',{},moneyText(method.amount,method.currency,{native:true}),
+        method.currency!=='HKD'&&method.hkd!=null?h('small',{},'≈ ',moneyText(method.hkd,'HKD',{native:true})):null)))):
+      h('p',{class:'ng-caption'},tr('No linked spending allocations')));
+  return h('div',{class:'ng-record-sections'},allocationPanel,h('div',{class:'ng-record-section-controls'},...controls),body);
 }
 function budgetPaymentHistory(item,obligation) {
   const selected=new Set([...obligation.paymentIds,...obligation.refundIds]);
@@ -3004,9 +3015,9 @@ function walletHistory(host=content) {
 }
 function inputFor(key,rule,value) {
   let control;
-  if(['fx-label-amounts','fx-spending'].includes(rule.type)){
+  if(['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)){
     const hidden=h('input',{type:'hidden',name:key,value:value?JSON.stringify(value):''});
-    const {element,read}=fxLabelEditor({h,button,tr,value,spending:rule.type==='fx-spending',title:fieldLabel(key,editing.entity)});
+    const {element,read}=fxLabelEditor({h,button,tr,value,spending:rule.type!=='fx-label-amounts',itemised:rule.type==='fx-method-spending',records:ledger.records,title:fieldLabel(key,editing.entity)});
     element.addEventListener('input',()=>{
       hidden.value=JSON.stringify(read());
       form.dataset.dirty='true';
@@ -3358,7 +3369,7 @@ async function submitEditor(event) {
         if(rule.nullable) data[key]=null;
         else if(rule.allowEmpty) data[key]='';
         else if(!rule.optional) data[key]='';
-      } else data[key]=['shares','references','fx-label-amounts','fx-spending'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
+      } else data[key]=['shares','references','fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
         rule.type==='currency'?control.value.toUpperCase():control.value;
     }
     if(Object.hasOwn(schema[entity],recommendationField)){

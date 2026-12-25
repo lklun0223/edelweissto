@@ -32,7 +32,7 @@ def import_batch(page, mode, ops, review):
     button(dialog, 'Copy Instructions').click()
     expect(dialog).to_have_attribute('data-ai-stage', 'paste')
     prompt = page.evaluate('navigator.clipboard.readText()')
-    for rule in ('one fx_exchange per confirmed transaction', 'weighted average', 'fx_projection:', 'WeWa', 'target_breakdown'):
+    for rule in ('one fx_exchange per confirmed transaction', 'weighted average', 'fx_projection:', 'WeWa', 'target_breakdown', 'budget_record_id', 'item total MUST equal spending.amount'):
         assert rule in prompt, rule
     for excluded in ('account:', 'account_id', 'balance_eur', 'cash_account_id'):
         assert excluded not in prompt, excluded
@@ -124,6 +124,15 @@ def verify(page, url, dark):
     expect(page.locator('.ng-fx-timeline')).not_to_contain_text('WeWa')
     expect(page.locator('.ng-fx-timeline select')).to_have_count(0)
     expect(page.locator('.ng-fx-point-label').first).to_be_visible()
+    assert page.locator('.ng-fx-point-label').count() >= 5
+    assert len(set(page.locator('.ng-fx-point-label').evaluate_all("els=>els.map(el=>el.dataset.month)"))) >= 2
+    page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+    assert page.locator('.ng-fx-point-labels').evaluate_all("""plots=>plots.every(plot=>{const boxes=[...plot.children].map(el=>el.getBoundingClientRect());return boxes.every((a,i)=>boxes.slice(i+1).every(b=>a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1))})""")
+    month_row.locator('[data-fx-spending-amount="WeWa"]').click()
+    breakdown=page.locator('.ng-fx-breakdown[open]')
+    expect(breakdown).to_contain_text('Breakdown not provided')
+    expect(breakdown).to_contain_text('600.00')
+    breakdown.get_by_role('button',name='Close',exact=True).click()
     assert month_row.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     history.locator(':scope > summary').click()
     expect(history.locator('tbody tr')).to_have_count(2)
@@ -139,9 +148,10 @@ def verify(page, url, dark):
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     # An independent future planning month must be an executable funding bridge, not a pile of balances.
     period='2030-02'
+    cost=next(row for row in records(page) if row['entity']=='budget_item')
     executable=new('fx_projection',description='Executable month',period=period,opening_eur=200,opening_hkd=2000,
         planned_eur=50,fx_cost_hkd=420,holdings=[{'label':'Travel cash','amount':50},{'label':'Other card','amount':170}],
-        reserve_hkd=1330,spending=[{'label':'New method','amount':250,'currency':'HKD'}],
+        reserve_hkd=1330,spending=[{'label':'New method','amount':250,'currency':'HKD','items':[{'description':cost['data']['description'],'budget_record_id':cost['id'],'amount':100,'eur_equivalent':12},{'description':'Synthetic transport','amount':150,'eur_equivalent':18}]}],
         funding_in=[],funding_out=[{'label':'EUR purchases','amount':30,'currency':'EUR'},{'label':'Card statement','amount':250,'currency':'HKD'}])
     import_batch(page,'Existing chat',[executable],lambda dialog:
         expect(dialog.get_by_text('Monthly funding reconciled',exact=True)).to_be_visible())
@@ -153,6 +163,25 @@ def verify(page, url, dark):
         expect(panel).to_contain_text(value)
     expect(page.locator('.ng-fx-month-table thead')).to_contain_text('Other card')
     expect(page.locator('.ng-fx-month-table thead')).to_contain_text('New method')
+    later=new('fx_projection',description='Later allocation',period='2030-03',spending=[{'label':'New method','amount':80,'currency':'HKD','items':[{'description':cost['data']['description'],'budget_record_id':cost['id'],'amount':80,'eur_equivalent':9.5}]}])
+    import_batch(page,'Existing chat',[later],lambda dialog:
+        expect(dialog.locator('.ng-ai-new-details').first).to_be_visible())
+    forecast_row.locator('[data-fx-spending-amount="New method"]').click()
+    expect(breakdown).to_contain_text('Synthetic transport')
+    expect(breakdown.locator('footer')).to_contain_text('250.00')
+    expect(breakdown.locator('footer')).to_contain_text('30.00')
+    expect(breakdown).not_to_contain_text('80.00')
+    assert breakdown.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+    breakdown.get_by_role('button',name='Close',exact=True).click()
+    page.locator('button[aria-label="New method HKD · All months"]:visible').first.click()
+    expect(breakdown.locator('footer')).to_contain_text('330.00')
+    expect(breakdown).to_contain_text('180.00')
+    expect(breakdown.locator('.ng-fx-breakdown-name')).to_have_count(2)
+    breakdown.get_by_role('button',name='Close',exact=True).click()
+    route(page,'Budget')
+    page.locator('.p4-row').filter(has_text=cost['data']['description']).first.click()
+    expect(page.locator('.ng-budget-fx-allocations')).to_contain_text('New method')
+    expect(page.locator('.ng-budget-fx-allocations')).to_contain_text('180.00')
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     print(f'{page.viewport_size["width"]}px: Existing/New chat, undated FX math, independent plan, retained legacy data and executable funding bridge passed')
 

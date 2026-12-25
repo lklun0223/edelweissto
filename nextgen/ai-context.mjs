@@ -127,6 +127,7 @@ const typeRules={
   shares:'shares: up to 50 {name,share,self} entries with distinct nonempty names. Nonempty lists total 1 and identify exactly one self:true.',
   references:'references: up to 100 distinct existing IDs or batch aliases as allowed for that field.',
   'fx-label-amounts':'Labelled amounts: [{label,amount}], using EUR and distinct short labels.',
+  'fx-method-spending':'Monthly method entries: [{label,amount,currency,items?:[{description,amount,budget_record_id?,eur_equivalent?,hkd_equivalent?}]}]. Sum items in method currency to amount; use exact existing cost IDs when known; omit unknown items/equivalents.',
   'fx-spending':'Labelled flows or spending: [{label,amount,currency}], using short labels and the appropriate currency; funding_in/out use EUR or HKD.',
   'fx-allocations':'fx-allocations: up to 100 {account_id,target_eur,opening_eur} entries with distinct EUR account IDs or batch aliases. Amounts use EUR.',
   'fx-projection-allocations':'fx-projection-allocations: up to 100 {account_id,balance_eur} entries with distinct EUR account IDs or batch aliases. Amounts are projected month-end EUR balances.',
@@ -187,7 +188,7 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
       {op:'ADD',entity:'fx_projection',data:{description:'Monthly plan',period:'2027-01',planned_eur:50,
         opening_eur:205,opening_hkd:1600,fx_cost_hkd:425,
         holdings:[{label:'EUR Cash',amount:80},{label:'Travel card',amount:150}],reserve_hkd:1000,
-        spending:[{label:'Travel card',amount:25,currency:'EUR'},{label:'WeWa',amount:175,currency:'HKD'}],
+        spending:[{label:'Travel card',amount:25,currency:'EUR',items:[{description:'Planned transport',amount:25,hkd_equivalent:212.5}]},{label:'WeWa',amount:175,currency:'HKD',items:[{description:'Planned food',amount:175,eur_equivalent:20.59}]}],
         funding_in:[],funding_out:[{label:'EUR purchases',amount:25,currency:'EUR'},{label:'Card statement',amount:175,currency:'HKD'}]}},
     ]):'',
 
