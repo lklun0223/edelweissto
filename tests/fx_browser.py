@@ -173,7 +173,7 @@ def verify(page, url, dark):
     expect(breakdown).not_to_contain_text('80.00')
     assert breakdown.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     breakdown.get_by_role('button',name='Close',exact=True).click()
-    page.locator('button[aria-label="New method HKD · All months"]:visible').first.click()
+    (forecast_row.locator('.ng-fx-spending-all-mobile[aria-label="New method HKD · All months"]') if page.viewport_size['width']<=660 else page.locator('.ng-fx-method-heading[aria-label="New method HKD · All months"]')).click()
     expect(breakdown.locator('footer')).to_contain_text('330.00')
     expect(breakdown).to_contain_text('180.00')
     expect(breakdown.locator('.ng-fx-breakdown-name')).to_have_count(2)

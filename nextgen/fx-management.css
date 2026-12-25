@@ -209,3 +209,5 @@
 .p4-payment-allocation dd{font-weight:630}
 .p4-payment-allocation .ng-caption{margin:.25rem 0;font-size:.76rem}
 @media(max-width:880px){.p4-payment-allocation{margin-inline:12px}}
+/* Mobile card rows expose the same method heading in the cell; do not leave a clipped, focusable desktop control. */
+@media(max-width:660px){.ng-fx-month-table thead .ng-fx-method-heading{display:none}}
