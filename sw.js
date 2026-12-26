@@ -1,4 +1,4 @@
-const CACHE = 'workie-p413-sticky-mask-v41';
+const CACHE = 'workie-p6-workspace-v51';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
@@ -35,6 +35,9 @@ const SHELL_PATHS = [
   "nextgen/journey-options.mjs",
   "nextgen/ledger.mjs",
   "nextgen/locations.mjs",
+  "nextgen/p4-map/assets/geonames-cities.mjs",
+  "nextgen/p4-map/assets/ourairports-hubs.mjs",
+  "nextgen/p4-map/assets/trainline-hubs.mjs",
   "nextgen/currency-display.mjs",
   "nextgen/itinerary.mjs",
   "nextgen/itinerary-editor.mjs",
@@ -45,6 +48,7 @@ const SHELL_PATHS = [
   "nextgen/p4-preview.css",
   "nextgen/terminal-editors.css",
   "nextgen/p4-preview.mjs",
+  "nextgen/housing-order.mjs",
   "nextgen/presentation.css",
   "nextgen/presentation.mjs",
   "nextgen/product-finance.mjs",
@@ -66,10 +70,14 @@ const SHELL_PATHS = [
   "nextgen/work-receipts.mjs",
   "nextgen/workspace.css",
   "nextgen/workspace.mjs",
+  "nextgen/workspace-undo.mjs",
+  "nextgen/workspace-touch.mjs",
+  "nextgen/workspace-skeleton.mjs",
   "nextgen/fx-management.mjs",
   "nextgen/fx-management.css",
   "nextgen/wtp-prompt.mjs",
   "nextgen/wtp.mjs",
+  "nextgen/payment-recommendations.mjs",
   "nextgen/p4-map/map.js",
   "nextgen/p4-map/model.js",
   "nextgen/p4-map/assets/geography.js",

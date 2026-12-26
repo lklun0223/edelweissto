@@ -112,17 +112,17 @@
   inset: 0 auto 0 50%;
   width: 50%;
   border-radius: 999px;
-  background: linear-gradient(90deg,var(--product-action),color-mix(in srgb,var(--product-action),var(--product-surface) 25%));
+  background: linear-gradient(90deg,var(--finance-credit),color-mix(in oklch,var(--finance-credit),var(--product-surface) 16%));
   transform-origin: left;
   transform: scaleX(var(--week-positive,0));
 }
 .ng-week-track i[data-side="negative"] {
   inset: 0 50% 0 auto;
-  background: var(--product-danger);
+  background: linear-gradient(270deg,var(--finance-debit),color-mix(in oklch,var(--finance-debit),var(--product-surface) 16%));
   transform-origin: right;
   transform: scaleX(var(--week-negative,0));
 }
-.ng-weekly [data-negative="true"] { color: var(--product-danger); }
+.ng-weekly [data-negative="true"] { color: var(--product-financial-negative); }
 .ng-week-equation {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);
@@ -511,7 +511,7 @@ button.ng-week-term:hover,button.ng-week-term[aria-expanded="true"] {
 .ng-week-chart-head h2 { margin:0 auto 0 0; }
 #nextgen-workspace:lang(zh-Hant) .ng-week-chart-head h2 { font:680 clamp(1.2rem,5vw,1.65rem)/1.2 var(--ui-font); }
 .ng-week-chart-body { position:relative; }
-.ng-week-chart-scroll { overflow-x:auto; margin-inline-start:1.25rem; scrollbar-width:thin; }
+.ng-week-chart-scroll { overflow-x:auto; margin-inline-start:1.25rem; scrollbar-width:thin; scrollbar-color:var(--product-control-edge) var(--product-well); overscroll-behavior-inline:contain; }
 .ng-week-chart-track { position:relative; display:flex; align-items:stretch; min-width:max-content; margin-block:.25rem .4rem; }
 .ng-week-chart-column { display:grid; grid-template-rows:1.45rem 4.75rem 1.35rem; flex:1 0 4.25rem; min-width:4rem;
   color:inherit; border:0; padding:0 .3rem; border-radius:12px; background:none; text-align:center; align-items:center; }

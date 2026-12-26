@@ -1,13 +1,16 @@
+import {conversationContext,conversationInstructions,planningModules} from './ai-context.mjs';
 import {aiImportModules,aiImportRegistry,schemaForPrompt,aiBatchRules,aiUpdateRules,aiSequenceRules,
-  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiRecordModule,fxAccountIds} from './wtp.mjs';
+  aiTimeRules,refundableRules,readProposalForDiagnosis,TransferSyntaxError,aiFxRules,aiModuleLookup,aiPaymentRules,fxAIFields} from './wtp.mjs';
 
 const date='2026-01-04';
 const money={amount:10,currency:'HKD'};
 const plan={...money,category:'TRANSPORT',priority:'MEDIUM',due_date:null,confidence:'ESTIMATE'};
 const samples={
-  budget_item:['Campus transit',plan],trip:['Example visit',{destination:'Brno',status:'PLANNED'},'trip'],
+  budget_item:['Campus transit',plan,'cost'],trip:['Example visit',{destination:'Brno',status:'PLANNED'},'trip'],
   itinerary_stage:['Train to Brno',{trip_id:'$ref:trip',sequence:0,mode:'train',departure_location:'Wien Hauptbahnhof',departure_country:'Austria',arrival_location:'Brno',arrival_country:'Czechia',arrival_lat:49.1922443,arrival_lon:16.6113382,source:'OpenStreetMap relation 438171 via Photon',departure_zone:'Europe/Vienna',arrival_zone:'Europe/Prague',duration_minutes:92,timing:'ESTIMATE',planning_status:'PROPOSED',booking_status:'UNVERIFIED'},null,['trip']],
-  trip_budget_item:['Rail estimate',{...plan,trip_id:'$ref:trip'},null,['trip']],
+  trip_budget_item:['Rail estimate',{...plan,trip_id:'$ref:trip'},'trip-cost',['trip']],
+  budget_payment:['Actual transit payment',{...money,date,type:'SPECIAL',budget_item_id:'$ref:cost',payment_instrument:'Cash'},null,['budget_item']],
+  trip_payment:['Actual rail payment',{...money,date,type:'SPECIAL',budget_item_id:'$ref:trip-cost',payment_instrument:'Wise'},null,['trip_budget_item']],
   income_entry:['Reported income',{...money,date}],
   expense:['Confirmed expense',{...money,date,type:'SPECIAL'}],
   cash_event:['Confirmed receipt',{...money,date,kind:'INCOME'}],grant:['Potential subsidy',{...money,status:'可申請'}],
@@ -18,10 +21,12 @@ const samples={
   fixed_bill_rule:['Rent schedule',{...money,due_date:date,frequency:'MONTHLY',bill:'rent'},'bill'],
   bill_payment:['Confirmed rent payment',{...money,date,period_date:date,rule_id:'$ref:bill'},null,['fixed_bill_rule']],
   fx_quote:['Documented rate',{currency:'EUR',rate:8,date,source:'Synthetic reference'}],
-  fx_plan:['Example FX allocation',{start_date:date,from_account_id:'$ref:account',bank_account_id:'$ref:euro',bank_target:450},null,['account','euro']],
-  fx_projection:['Example monthly forecast',{period:'2027-01',planned_eur:100,cash_eur:40,bank_eur:150,reserve_hkd:1500}],
-  fx_exchange:['Example recorded conversion',{date,from_account_id:'$ref:account',to_account_id:'$ref:euro',
-    hkd_paid:860,eur_received:100,fee_hkd:6,provider:'Example exchange provider'},null,['account','euro']],
+  fx_plan:['Departure plan',{target_eur:4000,target_breakdown:[{label:'EUR Cash',amount:500},{label:'Citi GW',amount:3500}]}],
+  fx_projection:['Monthly plan',{period:'2027-01',planned_eur:100,reserve_hkd:1500,
+    holdings:[{label:'EUR Cash',amount:50},{label:'Citi GW',amount:100}],spending:[{label:'WeWa',amount:25,currency:'EUR'}]}],
+  fx_exchange:['Confirmed exchange',{eur_received:100,rate:8.46}],
+  fx_holding:['Confirmed holdings',{amount:100,scope:'FX_HOLDINGS',currency:'EUR',as_of:date}],
+  fx_total:['Example confirmed exchange total',{as_of:date,amount:100}],
   euro:['Example EUR account',{kind:'BANK',currency:'EUR'},'euro'],
   task:['Check travel options',{done:false,trip_id:'$ref:trip',group:'PACKING'},null,['trip']],
   course:['Example course',{credits:3,home_approval:'PENDING',host_approval:'PENDING'}],
@@ -41,34 +46,26 @@ function sampleBatch(entities,batch_id) {
     if(operations.has(key))return;
     const [description,data,alias,dependencies=[]]=samples[key];
     for(const dependency of dependencies)add(dependency);
-    operations.set(key,{op:'ADD',entity:['other','euro'].includes(key)?'account':key,...(alias?{local_ref:alias}:{}),data:{description,...data}});
+    const entity=['other','euro'].includes(key)?'account':key==='fx_holding'?'balance':key.endsWith('_payment')&&key!=='bill_payment'?'expense':key;
+    operations.set(key,{op:'ADD',entity,...(alias?{local_ref:alias}:{}),data:{description,...data}});
   };
   for(const entity of entities)add(entity);
   return {protocol:'workie-transfer',version:1,batch_id,operations:[...operations.values()]};
 }
 export function transferExample(scope='all',batchId=crypto.randomUUID()) {
-  return JSON.stringify(sampleBatch(scope==='fx'?['fx_projection']:scopeEntities(scope),batchId),null,2);
+  const scopes=Array.isArray(scope)?scope:[scope];
+  const examples={fx:['fx_exchange','fx_projection','fx_holding','fx_plan'],budget:['budget_payment'],trips:['itinerary_stage','trip_payment']};
+  const entities=scopes.flatMap(key=>examples[key]??scopeEntities(key));
+  return JSON.stringify(sampleBatch(entities,batchId),null,2);
 }
 
 export const importIntents=Object.freeze({add:'Add new records',update:'Update existing records',both:'Add and update records'});
-const privateContextFields=new Set(['contact','address','location']);
-export function importContext(rows,inventory=rows) {
-  const excluded=new Set(inventory.filter(row=>!Object.hasOwn(aiImportRegistry,row.entity)).map(row=>row.id));
-  return rows.filter(row=>Object.hasOwn(aiImportRegistry,row.entity)).map(row=>{
-    const {fields,references}=aiImportRegistry[row.entity];
-    const linkedToTutoring=excluded.has(row.data.owner_id)||row.data.source_id||row.data.student_id||
-      row.data.work_income_id||row.data.included_work_ids?.length;
-    const data=Object.fromEntries(Object.entries(row.data).filter(([key,value])=>
-      Object.hasOwn(fields,key)&&!privateContextFields.has(key)&&!(linkedToTutoring&&['note','file_name'].includes(key))&&
-      !(references.includes(key)&&excluded.has(value))));
-    if(linkedToTutoring)data.description='Record with private Work context';
-    return {entity:row.entity,record_id:row.id,expected_revision:row.revision,data};
-  });
-}
+export {importContext} from './ai-context.mjs';
 
 export function inventoryCoverage(eligible,context,complete) {
-  const accounts=fxAccountIds(eligible);
-  const inventory=(rows,module)=>rows.filter(row=>aiRecordModule(row,accounts)===module);
+  const normalized=eligible.map(row=>({...row,id:row.id??row.record_id}));
+  const moduleOf=aiModuleLookup(normalized);
+  const inventory=(rows,module)=>rows.filter(row=>moduleOf({...row,id:row.id??row.record_id})===module);
   return Object.keys(aiImportModules).map(module=>{
     const total=inventory(eligible,module).length,included=inventory(context,module);
     return {module,count:included.length,coverage:complete||total===included.length&&included.length>0?
@@ -79,6 +76,15 @@ export function inventoryCoverage(eligible,context,complete) {
 }
 
 export function importInstructions(scope='all',{tripId=null,intent=null,context=[],coverage=null,rateContext=[]}={}) {
+  // Older callers supply serialized records. Apply the same scope boundary
+  // before generating any instructions, including coverage and linked records.
+  if(Object.hasOwn(planningModules,scope)){
+    const modules=new Set([scope]);
+    const records=context.map(row=>({id:row.record_id,revision:row.expected_revision,entity:row.entity,data:row.data}));
+    const scoped=conversationContext(records,{modules,selected:new Set(records.map(row=>row.id))});
+    scoped.coverage=coverage?.filter(item=>item.module===scope)??[{module:scope,coverage:'selected or partial context'}];
+    return conversationInstructions({modules,intent:intent??'both',mode:'new',context:scoped});
+  }
   const entities=scopeEntities(scope),batchId=crypto.randomUUID();
   const example=sampleBatch(entities,batchId);
   const described=[...new Set(example.operations.map(operation=>operation.entity))];
@@ -109,7 +115,7 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
       'Never infer exact times from approximate durations. Keep planning_status APPROVED separate from booking_status CONFIRMED. '+
       'Include operator, service_number, accommodation, transfer and important operational Notes where known. '+
       'Link budget_item_id only to an existing cost for the same Trip. A stage or booking does not create a payment or duplicate a flight/rail cost. '+
-      'Research and request verified geographical coordinates, exact city/station/airport names and countries. Use departure_country/arrival_country, departure_lat/departure_lon and arrival_lat/arrival_lon (decimal degrees, complete pairs). Cite the geographical source in source. If coordinates cannot be verified, omit them and retain exact names and countries for automatic geocoding. Example verified location: arrival_location: Brno, arrival_country: Czechia, arrival_lat: 49.1922443, arrival_lon: 16.6113382, source: OpenStreetMap relation 438171 via Photon. route_geometry must be a verified transport route as [longitude,latitude] pairs; omit it when unknown. Workie draws schematic connections between saved locations, not verified transport geometry. Workie generates its map and hourly Time Strip from these records.',
+      'Research and request verified geographical coordinates, exact city/station/airport names and countries. Use departure_country/arrival_country, departure_lat/departure_lon and arrival_lat/arrival_lon (decimal degrees, complete pairs). Cite the geographical source in source. If coordinates cannot be verified, omit them and retain exact names and countries for automatic geocoding. Example verified location: arrival_location: Brno, arrival_country: Czechia, arrival_lat: 49.1922443, arrival_lon: 16.6113382, source: OpenStreetMap relation 438171 via Photon. route_geometry must be a verified transport route as [longitude,latitude] pairs; omit it when unknown. Workie shows known points independently and draws only supplied route geometry. Workie generates its map and hourly Time Strip from these records.',
     'When planning or updating an existing journey, inspect relevant connected Gmail booking confirmations, amendments and cancellations if access is available. '+
       'Prioritize the latest verified operational information. If booking evidence is inaccessible, identify the missing verification; do not invent bookings, times or cancellations. '+
       'This is the existing external AI-assisted workflow, not a Gmail connector inside Workie.',
@@ -155,7 +161,7 @@ export function importInstructions(scope='all',{tripId=null,intent=null,context=
 
 // Diagnose the user's exact draft, including accepted fenced JSON. The repair
 // prompt exports only affected values and narrowly relevant field definitions.
-export function describeAIImportFailure(error,source) {
+export function describeAIImportFailure(error,source,{fxOnly=false}={}) {
   const payload=readProposalForDiagnosis(source);
   const definitions=new Map();
   const sections=new Set();
@@ -174,7 +180,8 @@ export function describeAIImportFailure(error,source) {
     const fieldPath=match?.[2]??'';
     const details=issue.details??{};
     const entity=details.entity??operation?.entity;
-    const registry=Object.hasOwn(aiImportRegistry,entity)?aiImportRegistry[entity]:null;
+    const registry=Object.hasOwn(aiImportRegistry,entity)?{...aiImportRegistry[entity],
+      fields:fxOnly&&entity==='balance'?fxAIFields(entity):aiImportRegistry[entity].fields}:null;
     const field=details.field??fieldPath.match(/^(?:data|changes)\.([^.\[]+)/)?.[1];
     const rules=field&&registry&&Object.hasOwn(registry.fields,field)?{[field]:registry.fields[field]}:
       registry&&['data','changes'].includes(fieldPath)?registry.fields:null;
@@ -184,6 +191,8 @@ export function describeAIImportFailure(error,source) {
     if(field&&registry?.references.includes(field))
       sections.add('Link with exact existing Workie IDs. Use "$ref:alias" only for a matching ADD local_ref in the same batch. Do not invent links.');
     if(fieldPath?.endsWith('refundable_amount'))sections.add(refundableRules);
+    if(['expense','cash_event'].includes(entity))sections.add(aiPaymentRules);
+    if(fxOnly||['fx_plan','fx_total','fx_exchange','fx_projection'].includes(entity))sections.add(aiFxRules);
     if(fieldPath==='record_id'||fieldPath==='expected_revision'||/record changed/.test(expected)){
       sections.add(aiUpdateRules);
       if(/record changed/.test(expected))

@@ -7,6 +7,7 @@ export const places = {
   bts: {name:'Bratislava', lon:17.10674, lat:48.14816, zone:'Europe/Bratislava'},
   hkg: {name:'Hong Kong', local:'香港', lon:114.17469, lat:22.27832, zone:'Asia/Hong_Kong'},
 };
+export const knownMapPlace=key=>Number.isFinite(places[key]?.lat)&&Number.isFinite(places[key]?.lon);
 export const modeLabels = {stay:'Stay', flight:'Flight', train:'Train', bus:'Coach', walk:'Walk', unknown:'Mode pending',car:'Car',ferry:'Ferry'};
 
 export function schedule(trip) {
@@ -51,13 +52,15 @@ export function localTime(moment, place, withZone = false, locale = 'en-GB') {
   return timeFormats.get(key).format(moment);
 }
 
-export const stageName = stage => stage.mode === 'stay' ? places[stage.to].name :
+export const stageName = stage => stage.mode === 'stay' ?
+  places[!knownMapPlace(stage.to)&&knownMapPlace(stage.from)?stage.from:stage.to].name :
   places[stage.from].name + ' → ' + places[stage.to].name;
 
 export function routePoints(stage) {
   const {lon:a,lat:b}=places[stage.from], {lon:c,lat:d}=places[stage.to];
   if(stage.geometry)return stage.geometry;
-  if (stage.persisted||stage.mode !== 'flight') return [[a,b],[c,d]];
+  if(stage.persisted)return [];
+  if (stage.mode !== 'flight') return [[a,b],[c,d]];
   const radians=Math.PI/180;
   const vector=(lon,lat)=>[Math.cos(lat)*Math.cos(lon),Math.cos(lat)*Math.sin(lon),Math.sin(lat)];
   const from=vector(a*radians,b*radians),to=vector(c*radians,d*radians);

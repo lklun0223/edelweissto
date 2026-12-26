@@ -19,7 +19,7 @@ export function itineraryForm(data,costs,adding,language){
     input('operator','Operator')+input('service_number','Flight / train / service number')+
     '<label>'+t('Linked planned cost')+'<select name="budget_item_id"><option value="">'+t('None')+'</option>'+costs.map(row=>'<option value="'+esc(row.id)+'"'+(row.id===data.budget_item_id?' selected':'')+'>'+esc(row.data.description)+'</option>').join('')+'</select></label>'+
     text('accommodation','Accommodation')+text('transfer','Transfer information')+text('note','Operational Notes')+text('source','Booking or research source')+
-    '<details><summary>'+t('Map locations')+'</summary>'+['departure','arrival'].map(prefix=>input(prefix+'_lat',(prefix==='departure'?'Departure':'Arrival')+' latitude','number')+input(prefix+'_lon',(prefix==='departure'?'Departure':'Arrival')+' longitude','number')).join('')+'</details></div>'+
+    '<details><summary>'+t('Map locations')+'</summary>'+['departure','arrival'].map(prefix=>input(prefix+'_lat',(prefix==='departure'?'Departure':'Arrival')+' latitude','number')+input(prefix+'_lon',(prefix==='departure'?'Departure':'Arrival')+' longitude','number')).join('')+(data.route_geometry?'<label><input type="checkbox" name="remove_route">'+t('Remove saved route geometry')+'</label>':'')+'</details></div>'+
     '<p role="alert"></p><footer>'+ '<button type="button" class="p4-btn" data-act="cancel-stage">'+t('Cancel')+'</button><button type="submit" class="p4-btn p4-emphasis">'+t('Save stage')+'</button></footer></form>';
 }
 export function readItineraryForm(form,original={}){
@@ -40,6 +40,6 @@ export function readItineraryForm(form,original={}){
     data[prefix+'_date']=fields[prefix+'_local']?.slice(0,10)||fields[prefix+'_date']||null;
     for(const part of ['lat','lon'])data[prefix+'_'+part]=fields[prefix+'_'+part]===''?null:Number(fields[prefix+'_'+part]);
   }
-  if(original.route_geometry&&['departure','arrival'].some(prefix=>['lat','lon'].some(part=>(data[prefix+'_'+part]??null)!==(original[prefix+'_'+part]??null))))data.route_geometry=null;
+  if(original.route_geometry&&fields.remove_route)data.route_geometry=null;
   return data;
 }

@@ -59,7 +59,7 @@
 .ng-metrics { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1rem; padding-block:1.5rem; }
 .ng-metrics dt { color:var(--ui-muted); font-size:.8rem; margin-bottom:.4rem; }
 .ng-metrics dd { font-size:clamp(.9rem,3.7vw,1.25rem); font-weight:600; font-variant-numeric:tabular-nums; overflow-wrap:anywhere; }
-.ng-warning { font-size:.85rem; border-inline-start:3px solid var(--ui-gold); padding:.5rem .75rem; margin-block:.75rem; }
+.ng-warning { font-size:.85rem; border-inline-start:3px solid var(--status-warning); padding:.5rem .75rem; margin-block:.75rem; background:var(--status-warning-wash); }
 .ng-record { display:flex; flex-wrap:wrap; gap:.3rem; border-bottom:1px solid var(--ng-border); padding:.75rem 0; align-items:center; min-width:0; }
 .ng-record-open { flex:1 1 13rem; display:flex; justify-content:space-between; text-align:left; gap:.75rem; border:0; background:transparent; color:inherit; padding:.5rem 0; cursor:pointer; min-width:0; min-height:44px; }
 .ng-record-open span { display:flex; flex-direction:column; overflow-wrap:anywhere; }
@@ -314,22 +314,13 @@
 /* Paper, instrument and control surfaces share a measured type and depth scale. */
 :root {
   --ng-display: "Cormorant Garamond", Georgia, "PingFang TC", "Microsoft JhengHei", serif;
-  --ng-sheet: #fffcf6;
-  --ng-paper: #fbf6ec;
-  --ng-instrument: #f1e6d8;
-  --ng-metal: #815c2f;
-  --ng-rule: #c7b39d;
-  --ng-depth: 0 1px 0 #fffaf1 inset, 0 8px 22px #53352112;
-  --ng-control-depth: 0 1px 0 #fffdf6 inset, 0 12px 32px #4b291d31;
-}
-:root.dark {
-  --ng-sheet: #302631;
-  --ng-paper: #251e27;
-  --ng-instrument: #21191f;
-  --ng-metal: #e7be80;
-  --ng-rule: #675062;
-  --ng-depth: 0 1px 0 #f2d7ff16 inset, 0 8px 22px #08040750;
-  --ng-control-depth: 0 1px 0 #f2d7ff25 inset, 0 12px 32px #08040780;
+  --ng-sheet:var(--product-surface);
+  --ng-paper:var(--product-paper);
+  --ng-instrument:var(--product-well);
+  --ng-metal:var(--product-action);
+  --ng-rule:var(--product-line);
+  --ng-depth:var(--product-shadow);
+  --ng-control-depth:var(--product-shadow);
 }
 .ng-page-header { padding: .75rem 0 clamp(.9rem,2vw,1.5rem); }
 .ng-masthead { min-height:44px; display:flex; flex-wrap:wrap; justify-content:space-between; align-items:center; gap:.6rem; border-bottom:1px solid var(--ng-rule); padding-bottom:.6rem; margin-bottom:.9rem; }

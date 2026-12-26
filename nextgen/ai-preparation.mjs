@@ -1,10 +1,10 @@
-import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,fxAccountIds,TransferValidationError} from './wtp.mjs';
+import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,TransferValidationError,costPaymentLink,linkablePayment,fxAIFields} from './wtp.mjs';
 import {clone,prepareAIImport,today} from './ledger.mjs';
 import {rateRequirements} from './rates.mjs';
 import {createFXService} from './automatic-fx.mjs';
 // Resolve only validated currency/date dependencies. This provisional ledger is
 // disposable; opening a review never writes financial records or batch history.
-export async function prepareAIWithRates(ledger,text,{service,scope}={}){
+export async function prepareAIWithRates(ledger,text,{service,scope,modules=scope&&scope!=='all'?new Set([scope==='subsidy'?'finance':scope]):null,intent='both',selection,links=selection}={}){
   const batch=parseWtp(text,{asOf:today(),ai:true});
   if(ledger.batches.some(row=>row.id===batch.batch_id))return prepareAIImport(ledger,text);
   const identity=new Map(ledger.records.map(row=>[row.id,row]));
@@ -23,15 +23,37 @@ export async function prepareAIWithRates(ledger,text,{service,scope}={}){
     if(existing===undefined)proposed.records.push({id,entity:change.entity,revision:1,data:change.after});
     else proposed.records[existing]={...proposed.records[existing],data:change.after};
   });
-  const accounts=fxAccountIds(proposed.records);
-  const outside=diff.findIndex(change=>aiRecordModule({entity:change.entity,data:change.after},accounts)!=='fx');
-  if(scope==='fx'&&outside!==-1){
-    const change=diff[outside];
-    throw new TransferValidationError('$.operations['+outside+'].entity',
-      'FX Management accepts allocation, monthly projection, actual exchange, and snapshots of linked FX accounts. Open the matching module for other records.',
-      {entity:change.entity,recordId:change.record_id,label:change.after.description});
+  const proposedById=new Map(proposed.records.map(row=>[row.id,row]));
+  const added=new Set(ids.filter(Boolean));
+  const moduleOf=(change,index)=>aiRecordModule(proposedById.get(ids[index]??change.record_id),proposedById,modules);
+  for(const [index,change] of diff.entries()){
+    const before=identity.get(change.record_id);
+    const reject=message=>{throw new TransferValidationError('$.operations['+index+']',message,
+      {entity:change.entity,recordId:change.record_id,label:change.after.description});};
+    const module=moduleOf(change,index),paymentScope=module==='budget'||module==='trips';
+    const linkExisting=paymentScope&&linkablePayment(before)&&selection?.has(before.id);
+    if(modules&&(!modules.has(module)||before&&!linkExisting&&!modules.has(aiRecordModule(before,identity,modules))))
+      reject('This record is outside the selected modules.');
+    if(intent!=='both'&&intent!==change.op.toLowerCase())reject('This operation is outside the requested intent.');
+    if(change.op==='UPDATE'&&selection&&!selection.has(change.record_id))reject('Select this record before updating it.');
+    const operation=batch.operations[index],fields=operation.data??operation.changes;
+    if(module==='fx'&&change.entity==='balance'&&Object.keys(fields).some(key=>!Object.hasOwn(fxAIFields('balance'),key)))
+      reject('FX holdings are independent of account links.');
+    const paymentLink=costPaymentLink(proposedById.get(ids[index]??change.record_id),proposedById);
+    if(paymentScope&&paymentLink&&links&&(Object.hasOwn(fields,'budget_item_id')||Object.hasOwn(fields,'related_id'))){
+      const allowed=id=>links.has(id)||added.has(id);
+      if(!allowed(paymentLink)||change.after.kind==='REFUND'&&!allowed(change.after.related_id))
+        reject('Include the linked cost and original payment in the sharing scope.');
+    }
+    if(paymentScope&&paymentLink&&change.entity==='expense'&&change.after.type!=='SPECIAL')
+      reject('A linked actual payment must be a Special expense.');
+    if(paymentLink&&linkExisting&&before.data.trip_id&&before.data.trip_id!==proposedById.get(paymentLink)?.data.trip_id)
+      reject('Choose a cost belonging to the payment’s existing trip.');
+    if(paymentScope&&paymentLink&&change.after.kind==='SECURITY_PAYMENT'&&
+      proposedById.get(paymentLink)?.data.kind!=='SECURITY_DEPOSIT')
+      reject('Choose a refundable deposit for this payment.');
   }
-  if(diff.length&&outside===-1)return prepareAIImport(ledger,text);
+  if(diff.length&&diff.every((change,index)=>moduleOf(change,index)==='fx'))return prepareAIImport(ledger,text);
   service??=createFXService({getLedger:()=>ledger});
   const retrieval=await service.refresh({ledger:proposed});
   const prepared=await prepareAIImport(ledger,text);

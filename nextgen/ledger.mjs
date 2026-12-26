@@ -1,10 +1,11 @@
 import {validateItinerary} from './itinerary.mjs';
 import {cachedReference,validReference} from './reference-cache.mjs';
 import {allocateWaterfall,expectedCoverage} from './coverage.mjs';
-import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,importRegistry,TransferValidationError,aiAddIds,resolveProposalLinks,fxAccountIds} from './wtp.mjs';
+import {schema,parseWtp,validateRecord,batchHash,previewWtp,aiImportRegistry,importRegistry,TransferValidationError,aiAddIds,resolveProposalLinks,fxAccountIds,costPaymentLink,linkablePayment} from './wtp.mjs';
 import {calendarDay,lessonInterval,weekOf} from './lesson-time.mjs';
 import {migrateWorkDetails} from './legacy-work.mjs';
 import {validateJourney} from './exchange-progress.mjs';
+import {fundingChecks} from './fx-funding-check.mjs';
 
 export const clone = value => structuredClone(value);
 export const today = () => new Intl.DateTimeFormat('en-CA',{
@@ -24,7 +25,7 @@ function sum(values) {
   return total;
 }
 export function fingerprint(row) {
-  const {payment_method,...financialData}=row.data;
+  const {payment_method,payment_instrument,display_order,...financialData}=row.data;
   return JSON.stringify([row.entity,financialData]);
 }
 export function emptyLedger() {
@@ -326,7 +327,7 @@ function refundableProjection(ledger,row,entry,payments,refundsByPayment,toHkd) 
     totalHkd:entry.estimate(total),remainingHkd,heldHkd,paidHkd,nonRefundableHkd:entry.estimate(nonRefundable),expectedNetHkd,refundedHkd:returned};
 }
 export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{exchangeOverrideOnly=false}={}) {
-  const balances=ledger.records.filter(row=>row.entity==='balance' && row.data.scope!=='ACCOUNT' &&
+  const balances=ledger.records.filter(row=>row.entity==='balance' && !['ACCOUNT','FX_HOLDINGS'].includes(row.data.scope) &&
     (!exchangeOverrideOnly||row.data.scope==='EXCHANGE') && row.data.as_of<=asOf).reverse()
     .sort((a,b)=>b.data.as_of.localeCompare(a.data.as_of));
   const base=balances[0]??null, issues=[], historyReview=[],changes=[],applied=[];
@@ -400,14 +401,15 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
     const original=plannedNative(row.budgetBaseline??row.data);
     const unlinkedPaid=!row.derivedFrom && row.origin?.raw?.budgetStatus==='paid' && !payments.length;
     const complete=Boolean(row.data.completed_on&&row.data.completed_on<=asOf);
+    const closed=['WAIVED','CANCELLED'].includes(row.data.obligation_status);
     const actualPaid=unlinkedPaid?null:sum([
       ...payments.map(payment=>paymentValue(ledger,payment)),
       ...refunds.map(refund=>{const value=paymentValue(ledger,refund);return value===null?null:-value;}),
     ]);
     const currency=row.data.currency,originalCurrency=row.budgetBaseline?.currency??currency;
-    // Closed plans retain their completion-date valuation, not today's planning rate.
-    const valuationDate=complete?row.data.completed_on:asOf;
-    const estimate=native=>native===null?null:convert(complete?ledger:valuationLedger,native/100,currency,valuationDate);
+    const closedDate=closed&&complete?row.data.completed_on:null;
+    const valuationDate=closedDate??asOf,valuation=closedDate?ledger:valuationLedger;
+    const estimate=native=>native===null?null:convert(valuation,native/100,currency,valuationDate);
     const planned=estimate(required);
     const netNative=paidGross===null||refundsInItemCurrency===null?null:sum([paidGross,-refundsInItemCurrency]);
     const netAtPlanningRate=estimate(netNative);
@@ -423,15 +425,15 @@ export function financialModel(ledger,asOf=today(),valuationLedger=ledger,{excha
       rounding:delta(afterPayments,delta(planned,deducted)),
       refundFloor:delta(afterRefundFloor,afterPayments),
       overpayment:delta(openValue,afterRefundFloor),
-      closed:complete?delta(0,openValue):0,
+      closed:closed?delta(0,openValue):0,
     };
-    const remaining=complete?0:required===null||paidAgainstPlan===null||unlinkedPaid?null:
+    const remaining=closed?0:required===null||paidAgainstPlan===null||unlinkedPaid?null:
       openNative;
     const entry={id:row.id,category:row.data.category,currency,originalCurrency,
       required,originalNative:original,remaining,paidNative:paidAgainstPlan,unlinkedPaid,
-      missingQuote:!quote(complete?ledger:valuationLedger,currency,valuationDate),missingOriginalQuote:!quote(complete?ledger:valuationLedger,originalCurrency,valuationDate),
-      planned,planningQuote:quote(complete?ledger:valuationLedger,currency,valuationDate),reconciliation,
-      original:original===null?null:convert(complete?ledger:valuationLedger,original/100,originalCurrency,valuationDate),
+      missingQuote:!quote(valuation,currency,valuationDate),missingOriginalQuote:!quote(valuation,originalCurrency,valuationDate),
+      planned,planningQuote:quote(valuation,currency,valuationDate),reconciliation,closed,
+      original:original===null?null:convert(valuation,original/100,originalCurrency,valuationDate),
       linkedPayments:payments.length,paymentIds:payments.map(payment=>payment.id),refundIds:refunds.map(refund=>refund.id),
       paid:actualPaid,complete,deposit,
       cents:remaining===null?null:convert(valuationLedger,remaining/100,currency,asOf)};
@@ -465,7 +467,7 @@ function plannedNative(data) {
 }
 function accountMovements(ledger,id,asOf) {
   const details=includedExpenseDetails(ledger,asOf);
-  return ledger.records.filter(row=>row.data.date<=asOf&&!row.data.voided&&
+  return ledger.records.filter(row=>row.data.date&&row.data.date<=asOf&&!row.data.voided&&
     (['account_transfer','fx_exchange'].includes(row.entity)&&(row.data.from_account_id===id||row.data.to_account_id===id) ||
       cashDirection(row)!==0&&row.data.account_id===id&&!details.has(row.id)));
 }
@@ -484,7 +486,9 @@ export function accountBalances(ledger,asOf=today()) {
       }
       if(!base || row.data.date<=base.data.as_of) {known=false;continue;}
       if(row.entity==='fx_exchange'){
-        values.push(row.data.to_account_id===account.id?cents(row.data.eur_received):-(cents(row.data.hkd_paid)-(row.data.fee_expense_id?cents(row.data.fee_hkd)??0:0)));
+        const paid=cents(row.data.hkd_paid);
+        values.push(row.data.to_account_id===account.id?cents(row.data.eur_received):
+          paid===null?null:-(paid-(row.data.fee_expense_id?cents(row.data.fee_hkd)??0:0)));
         continue;
       }
       const sign=row.entity==='account_transfer'?(row.data.to_account_id===account.id?1:-1):cashDirection(row);
@@ -566,6 +570,14 @@ export function validateRelations(ledger, operations=new Map()) {
       recordId:affected?.id,label:affected?.data.description,entity:affected?.entity,field,value:affected?.data[field],
     });
   };
+  for(const [id,check] of fundingChecks(ledger.records)){
+    if(check.status==='mismatch'){
+      const delta=(expected,actual)=>((expected-actual)/100).toFixed(2);
+      reject('Monthly funding does not balance. Expected minus stated closing: EUR '+delta(check.expectedEUR,check.closeEUR)+
+        ', HKD '+delta(check.expectedHKD,check.closeHKD)+(check.fxMismatch?'. FX amount and cost must agree.':''),'reserve_hkd',id);
+    }
+    if(check.status==='discontinuity')reject('Opening EUR and HKD must equal the previous month’s closing balances.','opening_hkd',id,check.previous);
+  }
   const settings=ledger.settings;
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Workspace settings need recovery.');
   validateJourney(settings);
@@ -667,6 +679,15 @@ export function validateRelations(ledger, operations=new Map()) {
       const id=row.data[key];
       if(id && !entities.includes(records.get(id)?.entity)) reject(row.data.description+' has an invalid '+key,key,row.id,id);
     }
+    if(['fx_plan','fx_projection'].includes(row.entity)){
+      const allocationIds=new Set();
+      for(const allocation of row.data.allocations??[]){
+        const id=allocation.account_id,account=records.get(id);
+        if(account?.entity!=='account'||account.data.currency!=='EUR'||allocationIds.has(id))
+          reject('Choose a distinct EUR account for each allocation.','allocations',row.id,id);
+        allocationIds.add(id);
+      }
+    }
     if(row.entity==='fx_plan'){
       if(fxPlan)reject('Only one FX allocation plan can be saved.','description',row.id,fxPlan);
       fxPlan=row.id;
@@ -679,17 +700,20 @@ export function validateRelations(ledger, operations=new Map()) {
     }
     if(row.entity==='fx_projection'){
       const month=row.data.period;
+      if(row.data.opening_as_of&&row.data.opening_as_of.slice(0,7)!==month)reject('Opening balance date must fall within the forecast month.','opening_as_of',row.id);
       if(fxMonths.has(month))reject('Edit the existing plan for this month.','period',row.id,fxMonths.get(month));
       fxMonths.set(month,row.id);
     }
     if(row.entity==='fx_exchange'){
       const {from_account_id:from,to_account_id:to,hkd_paid:hkd,eur_received:eur}=row.data;
-      if(records.get(from)?.data.currency!=='HKD')reject('Choose the HKD account that paid for this exchange.','from_account_id',row.id,from);
-      if(records.get(to)?.data.currency!=='EUR')reject('Choose the EUR account that received this exchange.','to_account_id',row.id,to);
-      if(cents(hkd)<=0)reject('Enter the HKD amount actually paid.','hkd_paid',row.id);
-      if(cents(eur)<=0)reject('Enter the EUR amount actually received.','eur_received',row.id);
+      if(from&&records.get(from)?.data.currency!=='HKD')reject('Choose the HKD account that paid for this exchange.','from_account_id',row.id,from);
+      if(to&&records.get(to)?.data.currency!=='EUR')reject('Choose the EUR account that received this exchange.','to_account_id',row.id,to);
+      if(hkd!=null&&hkd<=0||hkd==null&&eur==null)reject('Enter at least one confirmed positive exchange amount.','hkd_paid',row.id);
+      if(eur!=null&&eur<=0)reject('Enter the EUR amount actually received.','eur_received',row.id);
+      if(row.data.period&&(row.data.period>today().slice(0,7)||row.data.date&&row.data.period!==row.data.date.slice(0,7)))
+        reject('Use the confirmed month of the exchange.','period',row.id);
       const fee=cents(row.data.fee_hkd)??0,feeId=row.data.fee_expense_id;
-      if(fee>=cents(hkd))reject('Fees must be lower than the total paid.','fee_hkd',row.id);
+      if(fee>0&&hkd!=null&&fee>=cents(hkd))reject('Fees must be lower than the total paid.','fee_hkd',row.id);
       if(feeId){
         const expense=records.get(feeId),data=expense.data;
         if(fxFees.has(feeId))reject('This fee expense is already linked to another exchange.','fee_expense_id',row.id,fxFees.get(feeId));
@@ -699,6 +723,14 @@ export function validateRelations(ledger, operations=new Map()) {
         fxFees.set(feeId,row.id);
       }
     }
+    if(row.entity==='fx_total'){
+      if(row.data.start_date&&row.data.start_date>row.data.as_of)
+        reject('The covered period must end on or after its start.','start_date',row.id);
+      if(row.data.account_id&&records.get(row.data.account_id)?.data.currency!=='EUR')
+        reject('Choose a EUR account.','account_id',row.id);
+    }
+    if(row.entity==='balance'&&row.data.scope==='FX_HOLDINGS'&&(row.data.currency!=='EUR'||row.data.account_id))
+      reject('A confirmed FX total is in EUR and has no linked account.','scope',row.id);
     if(row.data.currency==='HKD'&&row.data.settlement_hkd!=null)
       reject('HKD payments already record the settled HKD amount. Clear the separate settlement amount.','settlement_hkd',row.id);
     if(row.data.weekly_balance_effect!=null&&!isBudgetPayment(row,records))
@@ -898,13 +930,20 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
   }
   const proposedRecords=new Map(ledger.records.map(row=>[row.id,row]));
   diff.forEach((change,index)=>{
-    if(change.after)proposedRecords.set(newIds[index]??change.record_id,{entity:change.entity,data:change.after});
+    const id=newIds[index]??change.record_id;
+    if(change.after)proposedRecords.set(id,{id,entity:change.entity,data:change.after});
     else proposedRecords.delete(change.record_id);
   });
   diff.forEach((change,index)=>{
     const row=proposedRecords.get(newIds[index]);
     if(change.op==='ADD'&&isBudgetPayment(row,proposedRecords))row.data.weekly_balance_effect??='BUDGET_ONLY';
   });
+  if(aiImport)for(const [index,change] of diff.entries()){
+    const row=proposedRecords.get(newIds[index]??change.record_id);
+    if(change.op==='ADD'&&row.entity==='cash_event'&&row.data.kind==='REFUND'&&
+      !Object.hasOwn(batch.operations[index].data,'weekly_balance_effect')&&isBudgetPayment(row,proposedRecords))
+      row.data.weekly_balance_effect=weeklyBalanceEffect(proposedRecords.get(row.data.related_id),proposedRecords);
+  }
   if(weeklyTransfer) {
     for(const [index,change] of diff.entries()) {
       if(change.op!=='ADD')continue;
@@ -933,7 +972,7 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
     else {
       const row=next.records[original];
       const preservePlan=['budget_item','trip_budget_item'].includes(row.entity)&&!row.budgetBaseline&&
-        Object.keys(batch.operations[index].changes).some(key=>key!=='category')&&
+        Object.keys(batch.operations[index].changes).some(key=>key!=='category'&&key!=='display_order')&&
         (row.entity==='trip_budget_item'||row.data.trip_id||ledger.settings.departure_date&&ledger.settings.departure_date<=today()||
           change.after.completed_on||row.data.currency!==change.after.currency);
       const budgetBaseline=preservePlan?Object.fromEntries(['amount','currency','frequency','start_date','end_date','share','participants']
@@ -953,8 +992,14 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
     const byId=new Map(next.records.map(row=>[row.id,row]));
     function duplicateKey(entity,data){
       if(!data)return null;
+      if((entity==='expense'||entity==='cash_event')&&data.amount>0&&!data.voided){
+        const cost=costPaymentLink({entity,data},byId);
+        if(cost)return JSON.stringify([entity,data.kind??'PAYMENT',cost,data.kind==='REFUND'?data.related_id:null,data.date,data.currency,data.amount]);
+      }
+      if(entity==='balance'&&data.scope==='FX_HOLDINGS')return JSON.stringify([entity,data.scope,data.as_of]);
+      if(entity==='fx_total')return JSON.stringify([entity,data.account_id??null,data.start_date??null,data.as_of]);
       if(entity==='balance'&&data.scope==='ACCOUNT'&&fxAccounts.has(data.account_id))return JSON.stringify([entity,data.account_id,data.as_of]);
-      if(entity==='fx_exchange')return JSON.stringify([entity,...['date','from_account_id','to_account_id','hkd_paid','eur_received','fee_hkd','provider','note']
+      if(entity==='fx_exchange')return JSON.stringify([entity,...['date','period','rate','from_account_id','to_account_id','hkd_paid','eur_received']
         .map(key=>data[key]??null)]);
       return null;
     }
@@ -966,11 +1011,34 @@ export async function prepareBatch(ledger,source,{weeklyTransfer=false,budgetPla
     for(const [index,change] of diff.entries()) {
       const {trip_id,budget_item_id}=change.after;
       const key=duplicateKey(change.entity,change.after);
+      if(change.op==='ADD'&&budget_item_id&&change.entity==='expense'){
+        const name=value=>value?.normalize('NFKC').trim().toLowerCase();
+        const matching=next.records.find(row=>linkablePayment(row)&&['amount','date','currency'].every(field=>row.data[field]===change.after[field])&&
+          (name(row.data.description)===name(change.after.description)||name(row.data.description)===name(byId.get(budget_item_id)?.data.description)||
+            row.data.payment_instrument&&name(row.data.payment_instrument)===name(change.after.payment_instrument)));
+        if(matching)throw new TransferValidationError('$.operations['+index+'].data.budget_item_id',
+          'A matching unlinked expense may be this payment. Select it under Link an existing payment and update its ID.',
+          {entity:change.entity,label:change.after.description});
+      }
+      if(change.op==='ADD'&&change.entity==='fx_exchange'&&change.after.eur_received==null)
+        throw new TransferValidationError('$.operations['+index+'].data.eur_received',
+          'Enter the confirmed EUR received for this exchange.',{entity:change.entity});
+      if(change.op==='ADD'&&change.entity==='fx_exchange'){
+        const proposed=change.after;
+        const amounts=['hkd_paid','eur_received'];
+        const matching=next.records.some(row=>row.id!==change.record_id&&row.entity==='fx_exchange'&&(row.data.date??null)===(proposed.date??null)&&
+          amounts.some(field=>proposed[field]!=null&&proposed[field]===row.data[field])&&
+          [...amounts,'rate','period','from_account_id','to_account_id'].every(field=>
+            proposed[field]==null||row.data[field]==null||proposed[field]===row.data[field]));
+        if(matching)throw new TransferValidationError('$.operations['+index+'].data.date',
+          'A matching exchange may already be recorded. Update its existing ID to complete missing details.',
+          {entity:change.entity,label:proposed.description});
+      }
       if(key&&key!==duplicateKey(change.entity,change.before)&&keys.get(key)>1){
-        const field=change.entity==='balance'?'as_of':'date';
+        const field=['balance','fx_total'].includes(change.entity)?'as_of':'date';
         throw new TransferValidationError('$.operations['+index+'].'+(change.op==='ADD'?'data.':'changes.')+field,
-          change.entity==='balance'?'A snapshot already exists for this account and date. Update its existing record ID and revision.':
-            'An identical FX transaction already exists. Verify the transaction and update its existing record if needed.',
+          field==='as_of'?'A snapshot or total already exists for this account or scope and date. Update its existing ID and revision.':
+            'An identical payment or exchange already exists. Verify the transaction and update its existing ID and revision if needed.',
           {entity:change.entity,recordId:change.record_id,label:change.after.description,value:change.after[field]});
       }
       const fields=batch.operations[index].data??batch.operations[index].changes;
