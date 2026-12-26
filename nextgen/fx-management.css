@@ -233,3 +233,25 @@
 .ng-budget-fx-empty{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:.25rem .6rem}
 .ng-budget-fx-empty h3,.ng-budget-fx-empty p{margin:0}
 @media(pointer:coarse){.ng-budget-fx-months summary{min-height:44px;line-height:44px}}
+
+
+/* A payment instrument owns one column; currency is a property of the amount,
+   never a separate duplicate column. Balances are prominent, spending secondary. */
+.ng-fx-month-funding[hidden]{display:none}
+.ng-fx-month-table .ng-fx-method-cell{display:grid;gap:.14rem;justify-items:end;align-content:start;justify-content:stretch;min-width:0}
+.ng-fx-method-balance{font-weight:650;white-space:nowrap;font-variant-numeric:tabular-nums;font-size:.88rem}
+.ng-fx-month-table .ng-fx-method-spend{display:flex;flex-direction:column;align-items:end;gap:.1rem;font-variant-numeric:tabular-nums;text-align:end;white-space:normal;font-weight:600}
+.ng-fx-method-cell:has(.ng-fx-method-balance) .ng-fx-method-spend{flex-direction:row;flex-wrap:wrap;justify-content:flex-end;align-items:baseline;font-size:.76rem;font-weight:500;gap:.15rem .3rem}
+.ng-fx-method-spend small,.ng-fx-method-missing{color:var(--product-muted);font-size:.7rem;font-weight:450;line-height:1.3}
+.ng-fx-month-table td{vertical-align:top;font-variant-numeric:tabular-nums}
+.ng-fx-month-table th{vertical-align:top}
+.ng-fx-table-legend{margin:.3rem 0!important;line-height:1.45}
+.ng-fx-duplicate-warning{color:var(--product-muted);font-size:.74rem;white-space:normal}
+.ng-fx-breakdown>.ng-fx-duplicate-warning{margin:.15rem 1.25rem}
+.ng-fx-method-cell .ng-fx-spending-all-mobile{display:none}
+@media(max-width:660px){
+  .ng-fx-month-table .ng-fx-method-cell{justify-items:start;gap:.18rem}
+  .ng-fx-method-cell .ng-fx-spending-all-mobile{display:block;text-align:start;min-height:30px}
+  .ng-fx-month-table .ng-fx-method-spend,.ng-fx-method-cell:has(.ng-fx-method-balance) .ng-fx-method-spend{justify-content:flex-start;align-items:start;text-align:start;min-height:44px}
+  .ng-fx-month-table .ng-fx-method-balance{font-size:.9rem}
+}

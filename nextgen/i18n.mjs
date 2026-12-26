@@ -1,4 +1,7 @@
 export const translations={
+  'Month-end balances · Planned spending · HKD reserve includes exchanges and card repayment':'月底結餘 · 計劃支出 · 預留港幣包括換匯及信用卡還款',
+  'Some months have no recorded allocation. Totals include recorded amounts only.':'部分月份尚未記錄分配，合計只包括已記錄金額。',
+  'Spend':'支出','Spending not recorded':'尚未記錄支出','Multiple balances — check plan':'多筆結餘，請核對','Duplicate payment method entries — check the saved plan.':'支付方式有重複記錄，請核對。',
   'Spending breakdown':'支付明細','All months':'全期','Planned payment allocation':'計劃支付分配',
   'Planned allocations, not recorded payments.':'以下為計劃分配，並非實際付款。',
   'EUR equivalent':'歐元等值','HKD equivalent':'港幣等值','Breakdown not provided':'尚未提供明細',
@@ -8,7 +11,7 @@ export const translations={
 
   'Opening EUR balance':'期初歐元結餘','Opening HKD reserve':'期初預留港幣','Opening balance date':'期初結餘日期',
   'Estimated HKD exchange cost':'預計換匯成本（港幣）','Other money in':'其他資金流入','Other money out':'其他資金流出',
-  'Monthly funding actions':'本月資金安排','Monthly funding reconciled':'收支相符',
+  'Monthly funding actions':'本月資金安排','Monthly funding reconciled':'結餘核對相符',
   'Funding not reconciled — opening or flows missing':'尚未核對收支：欠期初結餘或資金流向',
   'Funding does not balance':'收支不符','Opening does not match previous month':'期初結餘與上月不符',
   'This forecast has balances only. Add a funding bridge before using it as an action plan.':'此預測只有結餘，補齊資金流向後才可按計劃執行。',

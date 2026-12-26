@@ -95,7 +95,10 @@ def verify(page, url, dark):
         new('balance', description='Confirmed holdings', scope='FX_HOLDINGS', currency='EUR', as_of=day, amount=900),
         new('fx_projection', description='Current forecast', period=month, planned_eur=350, reserve_hkd=2200,
             holdings=[{'label':'EUR Cash','amount':420},{'label':'Citi GW','amount':1500}],
-            spending=[{'label':'WeWa','amount':600,'currency':'HKD'}]),
+            spending=[{'label':'WeWa','amount':600,'currency':'HKD'},
+                {'label':'Cash','amount':30,'currency':'EUR','items':[{'description':'Cash food','amount':30,'hkd_equivalent':250}]},
+                {'label':'Cash','amount':10,'currency':'HKD','items':[{'description':'HK cash','amount':10,'eur_equivalent':1}]},
+                {'label':'Citi GW','amount':60,'currency':'EUR','items':[{'description':'Card purchase','amount':60,'hkd_equivalent':500}]}]),
     ]
     def review(dialog):
         expect(dialog.get_by_text('Confirmed exchange A',exact=True)).to_be_visible()
@@ -117,9 +120,9 @@ def verify(page, url, dark):
     expect(card.locator('[data-fx-summary=holdings]')).to_contain_text('900.00')
     expect(card.locator('[data-fx-summary=target]')).to_contain_text('Citi GW')
     card.click()
-    for value in ['420.00','1,500.00','2,200.00','600.00','HKD']:
+    for value in ['420.00','1,500.00','2,200.00','600.00','HK$']:
         expect(month_row).to_contain_text(value)
-    for value in ['EUR Cash','Citi GW','WeWa']:
+    for value in ['Cash','Citi GW','WeWa']:
         expect(page.locator('.ng-fx-month-table thead')).to_contain_text(value)
     expect(page.locator('.ng-fx-timeline')).not_to_contain_text('WeWa')
     expect(page.locator('.ng-fx-timeline select')).to_have_count(0)
@@ -132,6 +135,24 @@ def verify(page, url, dark):
     breakdown=page.locator('.ng-fx-breakdown[open]')
     expect(breakdown).to_contain_text('Breakdown not provided')
     expect(breakdown).to_contain_text('600.00')
+    breakdown.get_by_role('button',name='Close',exact=True).click()
+    cash=month_row.locator('[data-fx-method="cash"]')
+    expect(cash).to_have_count(1)
+    for value in ['420.00','30.00','10.00']:
+        expect(cash).to_contain_text(value)
+    citi=month_row.locator('[data-fx-method="citi gw"]')
+    expect(citi).to_have_count(1)
+    expect(citi).to_contain_text('1,500.00')
+    expect(citi).to_contain_text('60.00')
+    cash.locator('.ng-fx-method-spend').first.click()
+    expect(breakdown).to_contain_text('Cash food')
+    expect(breakdown).not_to_contain_text('HK cash')
+    breakdown.get_by_role('button',name='Close',exact=True).click()
+    (cash.locator('.ng-fx-spending-all-mobile') if page.viewport_size['width']<=660 else page.locator('.ng-fx-method-heading[aria-label="Cash · All months"]')).click()
+    expect(breakdown).to_contain_text('Cash food')
+    expect(breakdown).to_contain_text('HK cash')
+    expect(breakdown.locator('footer')).to_contain_text('31.00')
+    expect(breakdown.locator('footer')).to_contain_text('260.00')
     breakdown.get_by_role('button',name='Close',exact=True).click()
     assert month_row.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
     history.locator(':scope > summary').click()
@@ -156,7 +177,7 @@ def verify(page, url, dark):
     import_batch(page,'Existing chat',[executable],lambda dialog:
         expect(dialog.get_by_text('Monthly funding reconciled',exact=True)).to_be_visible())
     forecast_row=page.locator(f'#ng-fx-monthly tr[data-period="{period}"]')
-    forecast_row.locator('td').first.click()
+    forecast_row.locator('.ng-fx-month-open').click()
     panel=page.locator('.ng-fx-month-funding')
     expect(panel).to_contain_text('Monthly funding reconciled')
     page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")

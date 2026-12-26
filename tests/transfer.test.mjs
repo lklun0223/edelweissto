@@ -319,3 +319,29 @@ test('FX spending breakdown reconciles by method and month and links Budget with
   const prompt=conversationInstructions({modules:new Set(['fx']),context:conversationContext(next.records,{selected:new Set(next.records.map(r=>r.id)),modules:new Set(['fx'])}),mode:'existing',intent:'both'});
   assert.match(prompt,/budget_record_id/);assert.match(prompt,/item total MUST equal spending.amount/);
 });
+
+test('FX method identity combines holdings and purchases without combining native currencies',async()=>{
+  const {paymentColumns,methodAllocations}=await import('../nextgen/fx-spending.mjs');
+  const shared={description:'Mixed methods',period:'2027-02',holdings:[{label:'EUR Cash',amount:370},{label:'Citi GW',amount:3548}],
+    spending:[{label:'Cash',amount:30,currency:'EUR',items:[{description:'Food',amount:30,hkd_equivalent:250}]},
+      {label:'Cash',amount:10,currency:'HKD',items:[{description:'HK purchase',amount:10,eur_equivalent:1}]},
+      {label:'Citi GW',amount:670,currency:'EUR'}]};
+  const result=await prepareAIWithRates(emptyLedger(),batch(add('fx_projection',shared),add('fx_projection',{description:'Unrecorded month',period:'2027-03'})),fx);
+  const row=result.next.records.find(r=>r.data.period==='2027-02');
+  const columns=paymentColumns([{row,projected:row.data.holdings}],item=>item.label);
+  assert.deepEqual(columns.map(c=>[c.key,c.holding,c.currencies]),[['cash',true,['EUR','HKD']],['citi gw',true,['EUR']]]);
+  const cash=methodAllocations(result.next.records,{label:'EUR Cash'});
+  assert.deepEqual(cash.totals,[{currency:'EUR',amount:3000},{currency:'HKD',amount:1000}]);
+  assert.equal(cash.total,null);assert.equal(cash.eur,3100);assert.equal(cash.hkd,26000);
+  assert.deepEqual(cash.unrecorded,['2027-03']);
+  const citi=methodAllocations(result.next.records,{label:'Citi GW'});
+  assert.equal(citi.eur,67000);assert.equal(citi.hkd,null);
+  await assert.rejects(()=>prepareAIWithRates(emptyLedger(),batch(add('fx_projection',{...shared,spending:[...shared.spending,{label:'EUR Cash',amount:2,currency:'EUR'}]})),fx),/Duplicate payment method and currency/);
+  await assert.rejects(()=>prepareAIWithRates(emptyLedger(),batch(add('fx_projection',{...shared,spending:[{label:'HKD reserve',amount:5,currency:'HKD'}]})),fx),/reserve is not a payment method/);
+  await assert.rejects(()=>prepareAIWithRates(emptyLedger(),batch(add('fx_projection',{...shared,spending:[{label:'Cash',amount:30,currency:'EUR',items:[{description:'Unresolved item',amount:30,budget_record_id:'not-a-real-item'}]}]})),fx),/existing Budget or Trip cost/);
+  for(const mode of ['new','existing']){
+    const prompt=conversationInstructions({modules:new Set(['fx']),context:conversationContext(result.next.records,{selected:new Set(result.next.records.map(r=>r.id)),modules:new Set(['fx'])}),mode,intent:'both'});
+    assert.match(prompt,/PAYMENT METHOD IDENTITY/);assert.match(prompt,/Do not append currency/);
+    assert.match(prompt,/balanced closing pools alone do not prove/);assert.match(prompt,/explicitly agreed split/);
+  }
+});
