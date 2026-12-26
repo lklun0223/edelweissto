@@ -159,6 +159,8 @@ def verify(page, url, dark):
     forecast_row.locator('td').first.click()
     panel=page.locator('.ng-fx-month-funding')
     expect(panel).to_contain_text('Monthly funding reconciled')
+    page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+    assert page.locator('.ng-fx-plot-scroll').evaluate_all("""scrolls=>scrolls.every(el=>{const marker=el.querySelector('.ng-fx-chart-cursor').getBoundingClientRect(),box=el.getBoundingClientRect();return marker.left>=box.left-1&&marker.right<=box.right+1})""")
     for value in ['2,000.00','420.00','250.00','1,330.00','220.00']:
         expect(panel).to_contain_text(value)
     expect(page.locator('.ng-fx-month-table thead')).to_contain_text('Other card')
@@ -172,7 +174,19 @@ def verify(page, url, dark):
     expect(breakdown.locator('footer')).to_contain_text('30.00')
     expect(breakdown).not_to_contain_text('80.00')
     assert breakdown.evaluate('el=>el.scrollWidth<=el.clientWidth+1')
-    breakdown.get_by_role('button',name='Close',exact=True).click()
+    def aligned():
+        return breakdown.locator(".ng-fx-breakdown-row").evaluate_all("rows=>{const header=[...rows[0].children].map(el=>el.getBoundingClientRect().right);return rows.every(row=>[...row.children].every((el,i)=>Math.abs(el.getBoundingClientRect().right-header[i])<1.1))}")
+    assert aligned()
+    if page.viewport_size['width']<=660:
+        old=page.viewport_size
+        page.set_viewport_size({'width':320,'height':568})
+        page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
+        assert aligned()
+        assert breakdown.locator('.ng-fx-breakdown-scroll').evaluate('el=>el.scrollWidth<=el.clientWidth+1')
+        page.set_viewport_size(old)
+    page.keyboard.press('Escape')
+    expect(breakdown).to_have_count(0)
+    assert forecast_row.locator('[data-fx-spending-amount="New method"]').evaluate('el=>document.activeElement===el')
     (forecast_row.locator('.ng-fx-spending-all-mobile[aria-label="New method HKD · All months"]') if page.viewport_size['width']<=660 else page.locator('.ng-fx-method-heading[aria-label="New method HKD · All months"]')).click()
     expect(breakdown.locator('footer')).to_contain_text('330.00')
     expect(breakdown).to_contain_text('180.00')
@@ -182,6 +196,11 @@ def verify(page, url, dark):
     page.locator('.p4-row').filter(has_text=cost['data']['description']).first.click()
     expect(page.locator('.ng-budget-fx-allocations')).to_contain_text('New method')
     expect(page.locator('.ng-budget-fx-allocations')).to_contain_text('180.00')
+    months=page.locator('.ng-budget-fx-months')
+    expect(months).to_have_count(1)
+    months.locator('summary').click()
+    expect(months).to_contain_text('100.00')
+    expect(months).to_contain_text('80.00')
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
     print(f'{page.viewport_size["width"]}px: Existing/New chat, undated FX math, independent plan, retained legacy data and executable funding bridge passed')
 

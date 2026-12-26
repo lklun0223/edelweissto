@@ -1733,13 +1733,15 @@ function budgetDetailSections(item,obligation,metadata,rateAction) {
   }
   draw();
   const allocations=budgetAllocations(ledger.records,item.id);
-  const allocationPanel=h('section',{class:'ng-budget-fx-allocations'},
+  const monthLabel=row=>compactDate(row.period+'-01',{month:'short',year:'numeric'});
+  const allocationPanel=h('section',{class:'ng-budget-fx-allocations'+(allocations.length?'':' ng-budget-fx-empty')},
     h('h3',{},tr('Planned payment allocation')),
     allocations.length?h('dl',{},...allocations.map(method=>h('div',{},
-      h('dt',{},method.label,h('small',{},...method.rows.map((row,index)=>h('span',{},index?' · ':null,
-        compactDate(row.period+'-01',{month:'short',year:'numeric'}),' ',moneyText(cents(row.amount),method.currency,{native:true}))))),
+      h('dt',{},method.label,method.rows.length===1?h('small',{},monthLabel(method.rows[0])):null),
       h('dd',{},moneyText(method.amount,method.currency,{native:true}),
-        method.currency!=='HKD'&&method.hkd!=null?h('small',{},'≈ ',moneyText(method.hkd,'HKD',{native:true})):null)))):
+        method.currency!=='HKD'&&method.hkd!=null?h('small',{},'≈ ',moneyText(method.hkd,'HKD',{native:true})):null),
+      method.rows.length>1?h('details',{class:'ng-budget-fx-months'},h('summary',{},tr('Monthly breakdown')),
+        ...method.rows.map(row=>h('div',{},h('span',{},monthLabel(row)),h('span',{},moneyText(cents(row.amount),method.currency,{native:true}))))):null))):
       h('p',{class:'ng-caption'},tr('No linked spending allocations')));
   return h('div',{class:'ng-record-sections'},allocationPanel,h('div',{class:'ng-record-section-controls'},...controls),body);
 }

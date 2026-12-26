@@ -483,10 +483,12 @@ function paymentAllocationDetails(record,ledger){
   const methods=budgetAllocations(ledger.records,record.id);
   const month=period=>new Intl.DateTimeFormat(ledger.settings.language==='zh-Hant'?'zh-HK':'en-HK',
     {year:'numeric',month:'short',timeZone:'UTC'}).format(new Date(period+'-01T00:00:00Z'));
-  const list=methods.map(method=>'<div><dt>'+esc(method.label)+'<small>'+method.rows.map(row=>
-    esc(month(row.period)+' · '+fmt(Math.round(row.amount*100),method.currency))).join(' · ')+'</small></dt><dd>'+
-    esc(fmt(method.amount,method.currency))+(method.currency!=='HKD'&&method.hkd!==null?'<small>≈ '+esc(fmt(method.hkd,'HKD'))+'</small>':'')+'</dd></div>').join('');
-  return '<section class="ng-budget-fx-allocations p4-payment-allocation"><h3>'+t('Planned payment allocation')+'</h3>'+
+  const list=methods.map(method=>'<div><dt>'+esc(method.label)+(method.rows.length===1?
+    '<small>'+esc(month(method.rows[0].period))+'</small>':'')+'</dt><dd>'+
+    esc(fmt(method.amount,method.currency))+(method.currency!=='HKD'&&method.hkd!==null?'<small>≈ '+esc(fmt(method.hkd,'HKD'))+'</small>':'')+'</dd>'+
+    (method.rows.length>1?'<details class="ng-budget-fx-months"><summary>'+t('Monthly breakdown')+'</summary>'+
+      method.rows.map(row=>'<div><span>'+esc(month(row.period))+'</span><span>'+esc(fmt(Math.round(row.amount*100),method.currency))+'</span></div>').join('')+'</details>':'')+'</div>').join('');
+  return '<section class="ng-budget-fx-allocations p4-payment-allocation'+(list?'':' ng-budget-fx-empty')+'"><h3>'+t('Planned payment allocation')+'</h3>'+
     (list?'<dl>'+list+'</dl>':'<p class="ng-caption">'+t('No linked spending allocations')+'</p>')+'</section>';
 }
 function refundableDetails(entry,ledger,{compact=false}={}){

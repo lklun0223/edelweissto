@@ -339,8 +339,17 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
 .ng-prep-fx-progress{grid-column:1/-1;display:grid;grid-template-columns:auto minmax(1rem,1fr);align-items:center;gap:.55rem;}
 .ng-prep-fx-card svg{color:var(--product-action);}
 
-.ng-prep-fx-metrics{grid-template-columns:repeat(3,minmax(0,1fr));}
-.ng-prep-fx-metric[data-fx-summary=holdings]{grid-column:1;}
-.ng-prep-fx-metric[data-fx-summary=target]{grid-column:2/-1;}
-.ng-prep-fx-targets{display:flex;flex-wrap:wrap;gap:.15rem .55rem;}
-@media(max-width:440px){.ng-prep-fx-metrics{grid-template-columns:repeat(2,minmax(0,1fr));}.ng-prep-fx-metric[data-fx-summary=remaining]{grid-column:1/-1;}.ng-prep-fx-metric[data-fx-summary=target]{grid-column:2;}}
+/* Three figures answer the immediate planning question; the historical/target
+   context stays visible but quieter below. */
+.ng-prep-fx-metrics{grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem .8rem}
+.ng-prep-fx-metrics>.ng-prep-fx-metric{align-content:start}
+.ng-prep-fx-metrics>.ng-prep-fx-metric b{font-size:clamp(.98rem,1.5vw,1.14rem);line-height:1.25}
+.ng-prep-fx-secondary{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2fr);
+  border-top:1px solid var(--product-line);padding-top:.55rem;gap:.45rem .8rem}
+.ng-prep-fx-secondary .ng-prep-fx-metric b{font-size:.86rem;font-weight:550}
+.ng-prep-fx-targets{display:flex;flex-wrap:wrap;gap:.15rem .55rem}
+@media(max-width:440px){
+  .ng-prep-fx-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .ng-prep-fx-metric[data-fx-summary=remaining]{grid-column:1/-1}
+  .ng-prep-fx-secondary{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
+}

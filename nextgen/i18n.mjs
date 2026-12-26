@@ -4,7 +4,7 @@ export const translations={
   'EUR equivalent':'歐元等值','HKD equivalent':'港幣等值','Breakdown not provided':'尚未提供明細',
   'No planned spending':'未有計劃支出','No linked spending allocations':'尚未有此項目的支付分配',
   'Linked budget item':'對應預算項目','No linked record':'未連結項目','Add budget item':'加入預算項目',
-  'Timeline':'時間線',
+  'Timeline':'時間線','Total':'合計','Monthly breakdown':'每月明細',
 
   'Opening EUR balance':'期初歐元結餘','Opening HKD reserve':'期初預留港幣','Opening balance date':'期初結餘日期',
   'Estimated HKD exchange cost':'預計換匯成本（港幣）','Other money in':'其他資金流入','Other money out':'其他資金流出',

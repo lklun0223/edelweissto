@@ -142,7 +142,8 @@ function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,hasAggregat
   const start=monthIndex(keys[0]),end=monthIndex(keys.at(-1)),span=end-start;
   const x=month=>span?10+480*(monthIndex(month)-start)/span:250;
   const tickCount=Math.min(7,span);
-  const ticks=tickCount?Array.from({length:tickCount+1},(_,i)=>monthKey(start+Math.round(span*i/tickCount))):keys;
+  // Show actual plan months, including gaps, rather than spreading labels evenly over dates.
+  const ticks=span<=12?keys:tickCount?Array.from({length:tickCount+1},(_,i)=>monthKey(start+Math.round(span*i/tickCount))):keys;
   const monthLabel=month=>new Intl.DateTimeFormat(ledger.settings.language==='zh-Hant'?'zh-HK':'en-HK',
     {month:'short',year:'2-digit',timeZone:'UTC'}).format(new Date(month+'-01T00:00:00Z'));
   const periodTitle=h('strong',{'aria-live':'polite'});
@@ -172,7 +173,7 @@ function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,hasAggregat
     const labels=h('div',{class:'ng-fx-point-labels','aria-hidden':'true'});
     plot.addEventListener('click',choose);
     const axis=h('div',{class:'ng-fx-value-axis','aria-hidden':'true'},
-      ...Array.from({length:5},(_,i)=>h('span',{},((4-i)*unit/100).toLocaleString(ledger.settings.language,
+      ...Array.from({length:5},(_,i)=>h('span',{style:'top:'+y((4-i)*unit)/120*100+'%'},((4-i)*unit/100).toLocaleString(ledger.settings.language,
         {notation:cap>=1e7?'compact':'standard'}))));
     for(let i=0;i<5;i++)plot.append(svg('line',{class:'ng-fx-grid-line',x1:10,x2:490,y1:y(i*unit),y2:y(i*unit)}));
     const cursor=svg('line',{class:'ng-fx-chart-cursor',y1:12,y2:108});
@@ -210,6 +211,8 @@ function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,hasAggregat
     const number=new Intl.NumberFormat(ledger.settings.language,{maximumFractionDigits:2});
     for(const point of markerLabels){
       point.node=h('span',{class:'ng-fx-point-label','data-month':point.key,style:'--plot-label-color:'+colors[point.index%colors.length]},number.format(point.value/100));
+      point.leader=svg('line',{class:'ng-fx-label-leader',stroke:colors[point.index%colors.length]});
+      plot.append(point.leader);
       labels.append(point.node);
     }
     // Keep every recorded/forecast point labelled. Fit labels to the real plot,
@@ -236,20 +239,31 @@ function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,hasAggregat
         // Dense imported plans remain readable by scrolling the plot instead of suppressing labels.
         best??={left:Math.min(width-w,Math.max(0,baseX-w/2)),top:Math.max(0,Math.min(height-h,baseY))};
         node.style.left=best.left+'px';node.style.top=best.top+'px';
+        // Connect displaced labels to the corresponding point without adding visual clutter
+        // to labels already immediately above their marker.
+        const px=x(point.key)/500*width,py=y(point.value)/120*height;
+        const lx=Math.max(best.left+2,Math.min(best.left+w-2,px));
+        const ly=Math.max(best.top,Math.min(best.top+h,py));
+        for(const [attr,v] of Object.entries({x1:x(point.key),y1:y(point.value),x2:lx/width*500,y2:ly/height*120}))
+          point.leader.setAttribute(attr,v);
+        point.leader.toggleAttribute('data-displaced',Math.hypot(lx-px,ly-py)>10);
         occupied.push({...best,right:best.left+w,bottom:best.top+h});
       }
     };
     const observer=new ResizeObserver(()=>{if(labels.isConnected)layout();else observer.disconnect();});observer.observe(labels);
-    views.push({cursor,details,items,labels,y});
-    return h('section',{class:'ng-fx-funding-plot'},h('h4',{},tr(label)+' · '+currency),
-      h('div',{class:'ng-fx-plot-scroll',tabindex:'0','aria-label':tr('Timeline')},h('div',{class:'ng-fx-funding-plot-grid',style:'--fx-plot-min:'+Math.max(440,keys.length*86)+'px'},axis,h('div',{class:'ng-fx-chart-area'},plot,labels),h('div',{class:'ng-fx-month-axis','aria-hidden':'true'},
-        ...ticks.map(key=>h('span',{},monthLabel(key)))))),details);
+    const area=h('div',{class:'ng-fx-chart-area'},plot,labels);
+    const scroll=h('div',{class:'ng-fx-plot-scroll',tabindex:'0','aria-label':tr('Timeline')+' · '+tr(label),
+      onkeydown:event=>{if(['ArrowLeft','ArrowRight'].includes(event.key)){event.preventDefault();move(event.key==='ArrowLeft'?-1:1);}}},
+      h('div',{class:'ng-fx-funding-plot-grid',style:'--fx-plot-min:'+Math.max(440,keys.length*86,Math.min(span,24)*76)+'px'},axis,area,
+        h('div',{class:'ng-fx-month-axis','aria-hidden':'true'},...ticks.map(key=>h('span',{style:'left:'+x(key)/5+'%','data-month-tick':key},monthLabel(key))))));
+    views.push({cursor,details,items,labels,scroll,area});
+    return h('section',{class:'ng-fx-funding-plot'},h('h4',{},tr(label)+' · '+currency),scroll,details);
   }
   function select(key){
     active=key;
     periodTitle.textContent=periodLabel(key);
     previous.disabled=key===keys[0];next.disabled=key===keys.at(-1);
-    for(const {cursor,details,items,labels,y} of views){
+    for(const {cursor,details,items,labels,scroll,area} of views){
       cursor.setAttribute('x1',x(key));cursor.setAttribute('x2',x(key));
       const points=items.flatMap((item,index)=>[
         [item.actual.get(key)?.value,false],[item.forecast.get(key),true]
@@ -259,6 +273,14 @@ function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,hasAggregat
         h('dd',{},...points.filter(point=>point.item===item).map(({value,forecast})=>
           h('span',{},tr(forecast?'Forecast':'Actual snapshot'),' ',money(value,item.currency)))))));
       for(const label of labels.children)label.toggleAttribute('data-active',label.dataset.month===key);
+      for(const tick of scroll.querySelectorAll('[data-month-tick]'))tick.toggleAttribute('data-active',tick.dataset.monthTick===key);
+      requestAnimationFrame(()=>{
+        if(!scroll.isConnected||active!==key)return;
+        const viewport=scroll.getBoundingClientRect(),plotBounds=area.getBoundingClientRect();
+        const selected=plotBounds.left+x(key)/500*plotBounds.width;
+        if(selected<viewport.left+22||selected>viewport.right-22)
+          scroll.scrollLeft+=selected-(viewport.left+viewport.width/2);
+      });
     }
     onSelect(key);
   }
@@ -280,11 +302,12 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
     'aria-describedby':'ng-prep-fx-summary','data-prep-tool':'fx',onclick:open},
     h('span',{class:'ng-prep-fx-heading'},icon('ArrowLeftRight'),h('strong',{},tr('FX Management')),icon('ChevronRight')),
     h('span',{class:'ng-prep-fx-metrics',id:'ng-prep-fx-summary'},
-      metric('exchanged','EUR exchanged',converted,position.reference?tr('Reference only')+' · '+position.reference.data.as_of:null),
+      metric('holdings','Recorded EUR holdings',totalHoldings,aggregate?.data.as_of),
       metric('month','To exchange this month',position.thisMonth),
       metric('remaining','To exchange before departure',remaining),
-      metric('holdings','Recorded EUR holdings',totalHoldings,aggregate?.data.as_of),
-      metric('target','Departure EUR target',target,targetBreakdown.length?h('span',{class:'ng-prep-fx-targets'},...targetBreakdown):null)));
+      h('span',{class:'ng-prep-fx-secondary'},
+        metric('exchanged','EUR exchanged',converted,position.reference?tr('Reference only')+' · '+position.reference.data.as_of:null),
+        metric('target','Departure EUR target',target,targetBreakdown.length?h('span',{class:'ng-prep-fx-targets'},...targetBreakdown):null))));
 }
 
 export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton}){
@@ -365,38 +388,43 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
       }});
     const holdingColumns=[...new Map(months.flatMap(month=>month.projected).map(item=>[item.key,item])).values()];
     const spendingColumns=[...new Map(months.flatMap(({row})=>(row.data.spending??[]).map(item=>[methodKey(item.label,item.currency),item]))).values()];
-    const moneyOrDash=(value,currency)=>value==null?'—':money(value,currency);
-    const openSpending=(method,period=null)=>{
+    const displayNumber=new Intl.NumberFormat(ledger.settings.language,{minimumFractionDigits:2,maximumFractionDigits:2});
+    const amount=value=>value==null?'—':displayNumber.format(value/100);
+    const openSpending=(method,period=null,opener=document.activeElement)=>{
       const allocation=methodAllocations(ledger.records,method,period);
       if(document.querySelector('dialog[open]'))return;
       const headerTitle=method.label+' · '+(period?periodLabel(period):tr('All months'));
       const title=h('h2',{id:'ng-fx-spending-title'},headerTitle);
       const total=h('div',{class:'ng-fx-breakdown-total'},h('div',{},h('small',{},tr('Planned spending')),
-        h('strong',{},money(allocation.total,method.currency))),h('span',{},tr('EUR equivalent'),' ',moneyOrDash(allocation.eur,'EUR')),
-        method.currency!=='HKD'?h('span',{},tr('HKD equivalent'),' ',moneyOrDash(allocation.hkd,'HKD')):null);
+        h('strong',{},money(allocation.total,method.currency))));
       const extraCurrency=!['EUR','HKD'].includes(method.currency);
+      const values=(eur,hkd,native,tag='span')=>[h(tag,{},amount(eur)),h(tag,{},amount(hkd)),extraCurrency?h(tag,{},amount(native)):null];
       const amountRow=(group)=>h('div',{class:'ng-fx-breakdown-row'},
         h('div',{class:'ng-fx-breakdown-name'},h('strong',{},ledger.records.find(row=>row.id===group.budget_record_id)?.data.description??group.description),
-          !period?h('small',{},...group.rows.map((row,index)=>h('span',{},index?' / ':null,periodLabel(row.period),' · ',money(cents(row.amount),method.currency)))):null),
-        h('span',{},moneyOrDash(group.eur,'EUR')),h('span',{},moneyOrDash(group.hkd,'HKD')),
-        extraCurrency?h('span',{},moneyOrDash(group.native,method.currency)):null);
+          !period?h('small',{class:'ng-fx-breakdown-periods'},...group.rows.map(row=>h('span',{},periodLabel(row.period),' · ',amount(cents(row.amount)), ' ',method.currency))):null),
+        ...values(group.eur,group.hkd,group.native));
+      const missingRow=month=>h('div',{class:'ng-fx-breakdown-row ng-fx-breakdown-missing'},h('div',{},h('strong',{},tr('Breakdown not provided')),
+        h('small',{},periodLabel(month.period))),...values(method.currency==='EUR'?cents(month.amount):null,method.currency==='HKD'?cents(month.amount):null,cents(month.amount)));
       const modal=h('dialog',{class:'ng-workie-surface ng-fx-breakdown','aria-labelledby':title.id,lang:ledger.settings.language},
         h('header',{},h('div',{},title,h('p',{},tr('Planned allocations, not recorded payments.'))),
           h('button',{type:'button',class:'ng-fx-breakdown-close','aria-label':tr('Close'),onclick:()=>modal.close()},'×')),
         total,
         h('div',{class:'ng-fx-breakdown-scroll'},
-          allocation.groups.length?h('div',{class:'ng-fx-breakdown-list'+(extraCurrency?' ng-fx-breakdown-extra':'')},
+          h('div',{class:'ng-fx-breakdown-list'+(extraCurrency?' ng-fx-breakdown-extra':'')},
             h('div',{class:'ng-fx-breakdown-row ng-fx-breakdown-head'},h('span',{},tr('Budget item')),h('span',{},tr('EUR equivalent')),h('span',{},'HKD'),extraCurrency?h('span',{},method.currency):null),
-            ...allocation.groups.map(amountRow)):null,
-          allocation.missing.length?h('section',{class:'ng-fx-breakdown-missing'},h('strong',{},tr('Breakdown not provided')),
-            ...allocation.missing.map(month=>h('div',{},periodLabel(month.period),money(cents(month.amount),method.currency)))):null,
-          !allocation.items.length&&!allocation.missing.length?h('p',{class:'ng-caption'},tr('No planned spending')):null),
-        h('footer',{class:'ng-fx-breakdown-footer ng-fx-breakdown-row'+(extraCurrency?' ng-fx-breakdown-footer-extra':'')},h('strong',{},tr('Total')),h('strong',{},moneyOrDash(allocation.eur,'EUR')),h('strong',{},moneyOrDash(allocation.hkd,'HKD')),extraCurrency?h('strong',{},money(allocation.total,method.currency)):null));
-      modal.addEventListener('close',()=>modal.remove(),{once:true});
+            ...allocation.groups.map(amountRow),...allocation.missing.map(missingRow),
+            !allocation.items.length&&!allocation.missing.length?h('p',{class:'ng-caption ng-fx-breakdown-empty'},tr('No planned spending')):null,
+            h('footer',{class:'ng-fx-breakdown-footer ng-fx-breakdown-row'},h('strong',{},tr('Total')),...values(allocation.eur,allocation.hkd,allocation.total,'strong')))));
+      modal.addEventListener('close',()=>{modal.remove();if(opener?.isConnected)opener.focus({preventScroll:true});},{once:true});
+      modal.addEventListener('click',event=>{
+        if(event.target!==modal)return;
+        const rect=modal.getBoundingClientRect();
+        if(event.clientX<rect.left||event.clientX>rect.right||event.clientY<rect.top||event.clientY>rect.bottom)modal.close();
+      });
       document.body.append(modal);modal.showModal();
     };
     const methodHeader=method=>({label:method.label+' · '+method.currency,node:h('button',{type:'button',class:'ng-fx-spending-link ng-fx-method-heading',
-      'aria-label':method.label+' '+method.currency+' · '+tr('All months'),onclick:()=>openSpending(method)},method.label+' · '+method.currency,' ↗')});
+      'aria-label':method.label+' '+method.currency+' · '+tr('All months'),onclick:event=>openSpending(method,null,event.currentTarget)},method.label+' · '+method.currency)});
     const monthlyRows=months.map(({row,total,projected})=>{
       const data=row.data,reference=data.reference_cost_hkd!=null;
       const monthButton=button(periodLabel(data.period),()=>edit('fx_projection',row),'tertiary');
@@ -408,8 +436,8 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
         ...spendingColumns.map(column=>{
           const item=data.spending?.find(item=>methodKey(item.label,item.currency)===methodKey(column.label,column.currency));
           return item?h('div',{class:'ng-fx-spending-cell'},h('button',{type:'button',class:'ng-fx-spending-link','data-fx-spending-amount':column.label,
-            'aria-label':periodLabel(data.period)+' · '+column.label+' · '+tr('Spending breakdown'),onclick:event=>{event.stopPropagation();openSpending(column,data.period);}},money(cents(item.amount),column.currency)),
-            h('button',{type:'button',class:'ng-fx-spending-all-mobile','aria-label':column.label+' '+column.currency+' · '+tr('All months'),onclick:event=>{event.stopPropagation();openSpending(column);}},column.label+' · '+column.currency,' ↗')):
+            'aria-label':periodLabel(data.period)+' · '+column.label+' · '+tr('Spending breakdown'),onclick:event=>{event.stopPropagation();timeline?.select(data.period);openSpending(column,data.period,event.currentTarget);}},money(cents(item.amount),column.currency)),
+            h('button',{type:'button',class:'ng-fx-spending-all-mobile','aria-label':column.label+' '+column.currency+' · '+tr('All months'),onclick:event=>{event.stopPropagation();openSpending(column,null,event.currentTarget);}},column.label+' · '+column.currency,' ↗')):
             money(null,column.currency);
         })];
     });
@@ -420,7 +448,7 @@ export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,edit
         const period=months[index].row.data.period;
         row.dataset.period=period;
         row.onclick=()=>timeline?.select(period);
-        row.onfocusin=()=>timeline?.select(period);
+        row.onfocusin=event=>{if(!event.target.classList.contains('ng-fx-spending-all-mobile'))timeline?.select(period);};
       });
       if(timeline)timeline.select(timeline.active);else renderFunding(months[0].row.data.period);
     }
