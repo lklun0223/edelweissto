@@ -39,7 +39,7 @@ const registration = `if ('serviceWorker' in navigator) {
 const policy = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src https://photon.komoot.io https://api.frankfurter.dev/v2/rates; frame-src 'none'; worker-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'";
 const originalPolicy = index.match(/<meta http-equiv="Content-Security-Policy"[^>]*>/)?.[0];
 if (!originalPolicy) throw new Error('Workie CSP tag changed. Review the staging build before publishing.');
-const stagingIndex = replaceExactlyOnce(replaceExactlyOnce(index, registration, ''), originalPolicy,
+let stagingIndex = replaceExactlyOnce(replaceExactlyOnce(index, registration, ''), originalPolicy,
   `<meta http-equiv="Content-Security-Policy" content="${policy}">
 <meta name="robots" content="noindex, nofollow">`)
   .replace('<title>Workie</title>', '<title>Workie Staging</title>');
@@ -53,6 +53,20 @@ for (const file of appFiles) {
   });
 }
 await writeFile(new URL(repositoryPath, output), sampleOnly);
+// Pages caches static assets independently of index.html. Use a revision-specific
+// directory, including all module dependencies and styles, so a fresh entry point
+// cannot silently load previous UI code. Retain the unversioned synthetic bundle
+// for compatibility with open pages and the regression fixture's direct imports.
+const revision = process.env.GITHUB_SHA;
+if (revision) {
+  if (!/^[a-f0-9]{40}$/.test(revision)) throw new Error('Invalid staging revision.');
+  const directory = 'nextgen-' + revision;
+  await cp(new URL('nextgen/', output), new URL(directory + '/', output), {recursive:true});
+  stagingIndex = stagingIndex.replaceAll('./nextgen/', './' + directory + '/');
+  const previewPath = new URL(directory + '/p4-preview.mjs', output);
+  const preview = await readFile(previewPath, 'utf8');
+  await writeFile(previewPath, preview.replaceAll('./nextgen/', './' + directory + '/'));
+}
 await writeFile(new URL('index.html', output), stagingIndex);
 await writeFile(new URL('.nojekyll', output), '');
 await writeFile(new URL('404.html', output), '<!doctype html><title>Workie Staging</title><p>Page unavailable. <a href="/">Open Workie Staging</a>.</p>');
