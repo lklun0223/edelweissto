@@ -1,6 +1,7 @@
 """Synthetic-only browser workflow and geometry checks at actual viewport sizes."""
 from pathlib import Path
 from datetime import date, timedelta
+import re
 
 from playwright.sync_api import expect, sync_playwright
 from p6_browser import button, route
@@ -30,7 +31,29 @@ def check(page, url, width):
     expect(page.locator('.v3-chart-legend')).to_be_visible()
     assert page.locator('.v3-chart-allocated').first.evaluate(
         "el=>getComputedStyle(el).backgroundImage.includes('repeating-linear-gradient')")
+    projected=page.locator('[data-finance-metric=projected]')
+    expect(projected).to_be_visible()
+    assert projected.evaluate("el=>Number(getComputedStyle(el.querySelector('dt')).fontWeight)>=700")
+    expect(projected.locator('.ng-flip-number')).to_be_visible()
+    toolbar=page.locator('.ng-header-tools')
+    expect(toolbar).to_have_css('background-color','rgba(0, 0, 0, 0)')
+    if width>=1181:
+        expect(page.locator('#ng-mobile-navigation')).to_have_css('background-color','rgba(0, 0, 0, 0)')
+    else:
+        assert page.locator('#ng-mobile-navigation button').evaluate_all("els=>els.every(el=>el.getBoundingClientRect().height>=44)")
     no_overflow(page,'Home')
+    # Exercise both themes in the actual application, then restore the fixture.
+    if width in (390,1440):
+        dark=page.locator('html').evaluate("el=>el.classList.contains('dark')")
+        page.locator('#ng-theme').click()
+        if dark:
+            expect(page.locator('html')).not_to_have_class(re.compile(r'\bdark\b'))
+        else:
+            expect(page.locator('html')).to_have_class(re.compile(r'\bdark\b'))
+        expect(projected.locator('.ng-flip-number')).to_be_visible()
+        no_overflow(page,'Alternate theme')
+        page.locator('#ng-theme').click()
+        expect(page.locator('#ng-theme')).to_have_attribute('aria-pressed',str(dark).lower())
     route(page, 'Budget')
     rows_aligned(page,'.p4-list .p4-row')
     assert page.locator('.p4-expense-group[open]').evaluate_all("""groups=>groups.every(g=>{
@@ -38,6 +61,21 @@ def check(page, url, width):
       return !row||Math.abs(category.getBoundingClientRect().left-row.getBoundingClientRect().left)<=2;
     })""")
     no_overflow(page,'Budget')
+    # In HKD view, native currency remains visible, but is visibly secondary.
+    currency=page.locator('#ng-currency')
+    original=currency.get_attribute('data-mode')
+    if original!='HKD':
+        currency.click()
+        expect(currency).to_have_attribute('data-mode','HKD')
+    flight=page.locator('.p4-list [data-record=flight]')
+    expect(flight.locator('.p4-amount-main')).to_contain_text('HKD')
+    expect(flight.locator('.p4-amount-reference')).to_contain_text('CNY')
+    assert flight.locator('.p4-row-amount').evaluate("el=>{const a=el.querySelector('.p4-amount-main'),b=el.querySelector('.p4-amount-reference');return Number.parseFloat(getComputedStyle(a).fontSize)>Number.parseFloat(getComputedStyle(b).fontSize)&&a.getBoundingClientRect().bottom<=b.getBoundingClientRect().top+1}")
+    rows_aligned(page,'.p4-list .p4-row')
+    no_overflow(page,'Dual-currency Budget')
+    if original!='HKD':
+        currency.click()
+        expect(currency).to_have_attribute('data-mode',original)
     page.locator('[data-record=pass]').click()
     button(page,'Record payment').click()
     editor=page.locator('#ng-editor.ng-quick-payment')

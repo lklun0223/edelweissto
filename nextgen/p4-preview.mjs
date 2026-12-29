@@ -308,10 +308,18 @@ function attachBoardMotion(root,route){
   }
 }
 const remainingText=(value,ledger)=>ledger.settings.language==='zh-Hant'?'尚欠 '+value:value+' left';
+// Preserve the display-mode amount, while making the original currency or
+// missing-rate explanation a separately readable secondary line.
+function rowMoney(value){
+  const [main,...rest]=String(value??'').split(' · ');
+  return '<span class="p4-amount-main">'+esc(main)+'</span>'+
+    (rest.length?'<span class="p4-amount-reference">'+esc(rest.join(' · '))+'</span>':'');
+}
+
 function lineItem(record,amount,subtitle,status,second,language,movable=true){
   return '<button type="button" class="p4-row" data-record="'+esc(record.id)+'" aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown"'+
     (movable?' data-reorder-id="'+esc(record.id)+'"':'')+'><strong class="p4-row-name">'+esc(record.data.description)+'</strong>'+
-    '<b class="p4-row-amount">'+esc(amount)+'</b>'+
+    '<b class="p4-row-amount">'+rowMoney(amount)+'</b>'+
     (status?paymentStateMarkup(record,status,language):'')+(subtitle?'<small class="'+(status&&record.entity!=='trip'?'p4-row-flag':'p4-row-note')+'">'+esc(subtitle)+'</small>':'')+
     (second?'<small class="p4-row-balance">'+esc(second)+'</small>':'')+'</button>';
 }
@@ -600,7 +608,7 @@ function tripFinances(ledger,model,record,current){
     return '<div class="p4-cost-row" data-reorder-id="'+esc(item.id)+'">'+
       '<button type="button" class="p4-cost-open p4-row" data-act="edit-cost" '+id+' aria-keyshortcuts="Alt+ArrowUp Alt+ArrowDown">'+
       '<strong class="p4-row-name">'+esc(item.data.description)+'</strong><b class="p4-row-amount">'+
-      (entry?moneyText(ledger,entry.required,entry.currency,entry.planned):esc(fmt(Math.round(item.data.amount*100),item.data.currency)))+'</b>'+
+      rowMoney(entry?moneyText(ledger,entry.required,entry.currency,entry.planned):fmt(Math.round(item.data.amount*100),item.data.currency))+'</b>'+
       paymentStateMarkup(item,status,ledger.settings.language)+
       (hasDetails?'<small class="p4-row-balance">'+remainingText(moneyText(ledger,entry.remaining,entry.currency,entry.cents),ledger)+
         ' · '+t('Recorded payment')+' '+paidText(ledger,entry)+'</small>':'')+'</button><div class="p4-cost-actions">'+
