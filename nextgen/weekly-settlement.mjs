@@ -86,6 +86,15 @@ export function isoWeek(week) {
   return 1+Math.round((Date.parse(week)-Date.parse(start))/604800000);
 }
 
+// Keep the weekly formula and the display's item grouping on the same rule.
+export function isWeeklyDeposit(record,ids) {
+  return record.data.kind==='SECURITY_PAYMENT'||ids.get(record.data.budget_item_id)?.data.kind==='SECURITY_DEPOSIT';
+}
+export function isWeeklySpecialExpense(ledger,record,ids=new Map(ledger.records.map(row=>[row.id,row]))) {
+  return isWeeklyDeposit(record,ids)||record.entity==='expense'&&
+    (isBudgetPayment(record,ids)||expenseClassification(ledger,record)==='SPECIAL');
+}
+
 // A formula total is a balance explanation. The recorded movements remain the
 // sole source of actual cash transactions.
 export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
@@ -106,9 +115,8 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
   const observed=Object.hasOwn(draft,'observed')?draft.observed:end<=asOf?sundayVersions(ledger.settings,end).at(-1)?.amount??null:null;
   const ids=new Map(ledger.records.map(record=>[record.id,record]));
   const rows={income:[],expenses:[]};
-  const deposit=record=>record.data.kind==='SECURITY_PAYMENT'||ids.get(record.data.budget_item_id)?.data.kind==='SECURITY_DEPOSIT';
-  const specialOutflow=record=>deposit(record)||record.entity==='expense'&&
-    (isBudgetPayment(record,ids)||expenseClassification(ledger,record)==='SPECIAL');
+  const deposit=record=>isWeeklyDeposit(record,ids);
+  const specialOutflow=record=>isWeeklySpecialExpense(ledger,record,ids);
   for(const movement of recordedMovements(ledger,cutoff,{includeLegacyWeeklyEstimate:false})) {
     if(movement.date<week||movement.kind==='savings')continue;
     const record=ids.get(movement.id);

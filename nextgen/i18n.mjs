@@ -696,7 +696,7 @@ export const translations={
   'Week ending Sunday':'星期日結算','History / Manage':'紀錄／管理','Update weekly income':'更新每週收入',
   'Saving updates the existing weekly total.':'儲存後會更新現有的每週總額。','Received date':'收款日期',
   'Weekly savings':'每週儲蓄','Weekly change':'每週變動','Weekly savings change':'每週儲蓄變動',
-  '4 weeks':'4 週','8 weeks':'8 週','12 weeks':'12 週','All history':'所有紀錄','Open week':'開啟該週',
+  '4 weeks':'4 週','8 weeks':'8 週','12 weeks':'12 週','All history':'所有紀錄','All':'全部','Open week':'開啟該週',
   'Missing balance':'未有餘額','Total expenditure':'總支出','Notes (optional)':'備註（選填）',
   'Explained':'已分配','Unexplained':'尚未分配','weeks without records':'週沒有紀錄',
   'week without records':'週沒有紀錄','Review needed':'待核對',

@@ -596,3 +596,137 @@ html.work-theme-transition::view-transition-new(root) {animation:workie-theme-in
   #nextgen-workspace .ng-prep-terminal .ng-week-chart-head>.ng-button {margin-inline-start:auto;}
   .ng-formula-value .ng-formula-expense-included {font-size:.68rem;}
 }
+
+/* Prep: redesign the actual controls and financial hierarchy, not the panel shell. */
+#nextgen-workspace .ng-prep-terminal .ng-formula-change {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;
+  min-height:46px;margin:.15rem 0 0;padding:.6rem calc(.15rem + 17px + .35rem) .15rem .15rem;
+  gap:.4rem;background:none;border:0;border-radius:0;
+}
+.ng-formula-change .ng-change-label {display:flex;flex-wrap:wrap;align-items:baseline;gap:.35rem;color:var(--product-muted);font-size:.82rem;}
+.ng-formula-change .ng-change-label small {font-size:.7rem;}
+.ng-formula-change .ng-change-amount {display:flex;align-items:center;gap:.3rem;font-weight:650;font-variant-numeric:tabular-nums;}
+.ng-formula-change .ng-change-amount svg {width:1rem;height:1rem;}
+.ng-formula-change[data-sign=negative] .ng-change-amount {color:var(--product-financial-negative);}
+.ng-formula-change[data-sign=positive] .ng-change-amount {color:var(--product-financial-positive);}
+#nextgen-workspace .ng-formula-change[data-sign=negative] .ng-money {color:var(--product-financial-negative);}
+#nextgen-workspace .ng-formula-change[data-sign=positive] .ng-money {color:var(--product-financial-positive);}
+#nextgen-workspace .ng-prep-terminal .ng-chart-ranges {
+  display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:2px;
+  justify-self:start;inline-size:min(100%,16rem);padding:3px;
+  margin:.45rem 0 .7rem;background:var(--product-paper);border-radius:8px;
+  border:1px solid var(--product-line);
+}
+#nextgen-workspace .ng-chart-ranges button {
+  min-block-size:32px;min-inline-size:0;border:0;border-radius:5px;
+  padding:.3rem .42rem;font-size:.77rem;box-shadow:none;
+  color:var(--product-muted);background:none;
+}
+#nextgen-workspace .ng-chart-ranges button:hover {background:var(--product-elevated);}
+#nextgen-workspace .ng-chart-ranges button[aria-pressed=true] {
+  color:var(--product-ink);font-weight:680;background:var(--product-elevated);
+  box-shadow:0 0 0 1px var(--product-control-edge);
+}
+#nextgen-workspace .ng-prep-terminal .ng-week-chart-selected {
+  display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.85fr) minmax(0,.9fr);
+  align-items:start;gap:.7rem;
+}
+.ng-chart-selected-period,.ng-chart-selected-metric {display:grid;gap:.2rem;min-width:0;}
+.ng-chart-selected-period strong {line-height:1.35;}
+.ng-chart-selected-period small,.ng-chart-selected-metric small {font-weight:450;color:var(--product-muted);font-size:.72rem;}
+.ng-chart-selected-metric {text-align:right;}
+.ng-chart-selected-metric .ng-money {font-size:.95rem;font-weight:650;white-space:normal;}
+#nextgen-workspace .ng-prep-terminal .ng-week-record-group {margin-block-start:0;}
+#nextgen-workspace .ng-prep-terminal .ng-week-record-group+.ng-week-record-group {margin-block-start:.6rem;}
+#nextgen-workspace .ng-prep-terminal .ng-expense-equation {padding:.2rem 0 0;}
+#nextgen-workspace .ng-prep-terminal .ng-expense-equation-row {
+  grid-template-columns:minmax(0,1fr) auto;gap:.15rem .7rem;
+  align-items:center;padding:.6rem 0;min-height:46px;
+}
+.ng-expense-equation-row dt {
+  display:grid;grid-template-columns:1.1rem minmax(0,1fr) auto;
+  align-items:center;column-gap:.3rem;
+}
+.ng-expense-equation-row dt strong {grid-column:2;grid-row:1;}
+.ng-expense-equation-row dt small {grid-column:2/-1;grid-row:2;}
+.ng-expense-operator {grid-column:1;grid-row:1;color:var(--product-muted);font-weight:500;font-variant-numeric:tabular-nums;}
+.ng-expense-detail-toggle {
+  grid-column:3;grid-row:1;display:inline-flex;align-items:center;justify-content:center;gap:.25rem;
+  color:var(--product-muted);border:0;background:none;min-width:38px;min-height:36px;
+  border-radius:5px;padding:.2rem .25rem;cursor:pointer;font:550 .77rem var(--ui-font);
+}
+.ng-expense-detail-toggle:hover {background:var(--product-elevated);color:var(--product-ink);}
+.ng-expense-detail-toggle svg {width:.8rem;height:.8rem;}
+.ng-expense-detail-toggle[aria-expanded=true] svg {transform:rotate(180deg);}
+.ng-expense-equation-row .ng-week-expense-details {
+  grid-column:1/-1;min-width:0;text-align:left;margin:0;padding-left:1.45rem;font-weight:400;
+}
+.ng-expense-equation-row .ng-week-expense-details[hidden] {display:none;}
+.ng-week-expense-details .ng-week-detail {margin:0;padding:0;min-width:0;}
+.ng-week-expense-details .ng-week-transactions {margin:.15rem 0 .25rem;border-left:1px solid var(--product-line);padding-left:.65rem;}
+#nextgen-workspace .ng-week-expense-details .ng-week-transaction {
+  grid-template-columns:minmax(0,1fr) auto auto;align-items:center;min-height:40px;
+  padding:.35rem 0;gap:.3rem .4rem;border-block-end:1px solid var(--product-line);
+}
+#nextgen-workspace .ng-week-expense-details .ng-week-transaction:last-child {border-block-end:none;}
+.ng-week-expense-details .ng-week-transaction strong {font-size:.81rem;font-weight:530;}
+.ng-week-expense-details .ng-week-transaction small {font-size:.71rem;color:var(--product-muted);}
+.ng-week-expense-details .ng-week-transaction .ng-money {font-size:.8rem;font-weight:550;}
+#nextgen-workspace .ng-expense-equation-row[data-week-source=expense] {
+  border-top:1px solid var(--product-control-edge);padding-top:.7rem;margin-top:.15rem;
+}
+#nextgen-workspace .ng-expense-equation-row[data-week-source=expense] dt strong {font-weight:720;}
+#nextgen-workspace .ng-expense-equation-row[data-week-source=expense] dd .ng-money-value {font-size:1.24rem;font-weight:720;}
+/* All euro amounts remain available in one compact launch card. */
+#nextgen-workspace .ng-prep-terminal .ng-prep-fx-overview {
+  padding:var(--ng-panel-pad);gap:.72rem;
+}
+.ng-prep-fx-overview .ng-prep-fx-heading strong {
+  font:730 clamp(1.15rem,2.8vw,1.4rem)/1.18 var(--ui-font);letter-spacing:-.025em;
+}
+.ng-prep-fx-overview .ng-prep-fx-heading svg {color:var(--product-muted);}
+.ng-prep-fx-overview .ng-prep-fx-metrics {
+  grid-template-columns:minmax(0,1.02fr) minmax(0,.98fr);gap:.65rem 1rem;align-items:center;
+}
+.ng-prep-fx-overview .ng-prep-fx-metrics>.ng-prep-fx-metric {
+  align-content:center;gap:.35rem;
+}
+.ng-prep-fx-overview [data-fx-summary=remaining] b .ng-money-value {
+  font-size:clamp(1.3rem,3vw,1.85rem);line-height:1.08;font-weight:730;letter-spacing:-.035em;
+}
+.ng-prep-fx-overview [data-fx-summary=remaining] b .ng-money-unit {font-size:.75rem;font-weight:600;}
+.ng-prep-fx-support {display:grid;gap:.5rem;border-left:1px solid var(--product-line);padding-left:.85rem;min-width:0;}
+.ng-prep-fx-support .ng-prep-fx-metric {
+  display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:.15rem .45rem;
+}
+.ng-prep-fx-support .ng-prep-fx-detail {grid-column:1/-1;color:var(--product-muted);font-variant-numeric:tabular-nums;}
+.ng-prep-fx-overview .ng-prep-fx-secondary {
+  display:grid;grid-template-columns:minmax(0,1fr);gap:.35rem;padding-top:.65rem;
+}
+.ng-prep-fx-footline {display:flex;justify-content:space-between;gap:.3rem .55rem;align-items:baseline;flex-wrap:wrap;min-width:0;}
+.ng-prep-fx-footline b {font-weight:620;font-size:.85rem;white-space:normal;}
+.ng-prep-fx-goal {display:grid;gap:.25rem;}
+.ng-prep-fx-overview .ng-prep-fx-targets {color:var(--product-muted);font-size:.71rem;gap:.15rem .55rem;}
+.ng-prep-fx-overview .ng-prep-fx-targets .ng-money {font-size:inherit;font-weight:inherit;}
+.ng-prep-fx-overview .ng-prep-fx-exchanged {color:var(--product-muted);}
+.ng-prep-fx-exchanged .ng-prep-fx-reference {flex-basis:100%;font-size:.68rem;}
+@media(max-width:690px),(pointer:coarse) {
+  #nextgen-workspace .ng-chart-ranges button {min-height:44px;}
+  .ng-expense-detail-toggle {min-height:44px;min-width:44px;}
+}
+@media(max-width:440px) {
+  #nextgen-workspace .ng-prep-terminal .ng-chart-ranges {inline-size:100%;}
+  #nextgen-workspace .ng-prep-terminal .ng-week-chart-selected {
+    grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:.55rem;
+  }
+  .ng-chart-selected-period {grid-column:1/-1;}
+  .ng-chart-selected-metric {text-align:start;}
+  .ng-chart-selected-metric:last-child {text-align:right;}
+  .ng-prep-fx-overview .ng-prep-fx-metrics {grid-template-columns:minmax(0,1fr);}
+  .ng-prep-fx-overview .ng-prep-fx-metrics>.ng-prep-fx-metric {grid-column:auto;}
+  .ng-prep-fx-support {border-left:0;padding-left:0;gap:.5rem;}
+  #nextgen-workspace .ng-prep-terminal .ng-prep-fx-overview {gap:.7rem;}
+  .ng-expense-equation-row dt {grid-template-columns:.8rem minmax(0,1fr) auto;column-gap:.18rem;}
+  .ng-expense-equation-row .ng-week-expense-details {padding-left:.95rem;}
+  .ng-week-expense-details .ng-week-transactions {padding-left:.35rem;}
+}

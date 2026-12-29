@@ -150,11 +150,21 @@ def check(page, url, width):
     if values['general'] is not None and values['expense'] is not None:
         assert values['general']+values['special']==values['expense']
         expect(page.locator('[data-included-special]')).to_have_attribute('data-included-special',str(values['special']))
-    disclosure=expense_group.locator('.ng-week-record-disclosure')
-    expect(disclosure).to_be_visible()
-    if not disclosure.evaluate("el=>el.open"):
-        disclosure.locator('summary').click()
-    expect(disclosure.get_by_text('一月旅行',exact=True)).to_be_visible()
+    special_row=expense_group.locator('[data-week-source=special]')
+    toggle=special_row.locator('.ng-expense-detail-toggle')
+    details=special_row.locator('.ng-week-expense-details')
+    expect(toggle).to_be_visible()
+    if not details.is_visible():
+        toggle.click()
+    expect(details.get_by_text('一月旅行',exact=True)).to_be_visible()
+    expect(special_row.locator('.ng-expense-operator')).to_have_text('+')
+    expect(expense_group.locator('[data-week-source=expense] .ng-expense-operator')).to_have_text('=')
+    toggle.click()
+    expect(details).to_be_hidden()
+    toggle.click()
+    expect(details.get_by_text('一月旅行',exact=True)).to_be_visible()
+    assert page.locator('.ng-formula-change .ng-week-track').count()==0
+    no_overflow(page,'Expense equation')
     chart=page.locator('.ng-week-savings-chart')
     chart.locator('[data-chart-range="4"]').click()
     expect(chart.locator('[data-chart-range="4"]')).to_have_attribute('aria-pressed','true')
@@ -178,6 +188,11 @@ def check(page, url, width):
     assert records(page)==before_history
     card=page.locator('.ng-prep-fx-card')
     expect(card).to_be_visible()
+    assert card.evaluate("""el=>{
+      const main=el.querySelector('[data-fx-summary=remaining] .ng-money-value');
+      const small=el.querySelector('[data-fx-summary=holdings] .ng-money-value');
+      return !main||!small||parseFloat(getComputedStyle(main).fontSize)>parseFloat(getComputedStyle(small).fontSize);
+    }""")
     no_overflow(page,'Prep')
     card.click()
     expect(page.locator('#ng-fx-monthly')).to_be_visible()

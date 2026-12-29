@@ -299,17 +299,24 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
   const metric=(id,label,value,detail)=>h('span',{class:'ng-prep-fx-metric','data-fx-summary':id},
     h('small',{},tr(label)),h('b',{},money(value)),detail?h('small',{class:'ng-prep-fx-detail'},detail):null);
   const {totalHoldings,aggregate,target,allocations,remaining,converted}=position;
-  const targetBreakdown=allocations.map(item=>h('span',{},accountLabel(item,tr)+' · ',money(item.target)));
-  return h('button',{type:'button',class:'ng-prep-fx-card','aria-label':tr('FX Management'),
+  const targetBreakdown=allocations.map(item=>h('span',{},accountLabel(item,tr)+' ',money(item.target)));
+  // A single dominant amount, two supporting figures, and a quiet planning footer.
+  // Cumulative exchanges and present holdings remain separate facts.
+  return h('button',{type:'button',class:'ng-prep-fx-card ng-prep-fx-overview','aria-label':tr('FX Management'),
     'aria-describedby':'ng-prep-fx-summary','data-prep-tool':'fx',onclick:open},
-    h('span',{class:'ng-prep-fx-heading'},icon('ArrowLeftRight'),h('strong',{},tr('FX Management')),icon('ChevronRight')),
+    h('span',{class:'ng-prep-fx-heading'},h('strong',{},tr('FX Management')),icon('ChevronRight')),
     h('span',{class:'ng-prep-fx-metrics',id:'ng-prep-fx-summary'},
-      metric('holdings','Recorded EUR holdings',totalHoldings,aggregate?.data.as_of),
-      metric('month','To exchange this month',position.thisMonth),
       metric('remaining','To exchange before departure',remaining),
-      h('span',{class:'ng-prep-fx-secondary'},
-        metric('exchanged','EUR exchanged',converted,position.reference?tr('Reference only')+' · '+position.reference.data.as_of:null),
-        metric('target','Departure EUR target',target,targetBreakdown.length?h('span',{class:'ng-prep-fx-targets'},...targetBreakdown):null))));
+      h('span',{class:'ng-prep-fx-support'},
+        metric('month','To exchange this month',position.thisMonth),
+        metric('holdings','Recorded EUR holdings',totalHoldings,aggregate?.data.as_of))),
+    h('span',{class:'ng-prep-fx-secondary'},
+      h('span',{class:'ng-prep-fx-goal','data-fx-summary':'target'},
+        h('span',{class:'ng-prep-fx-footline'},h('small',{},tr('Departure EUR target')),h('b',{},money(target))),
+        targetBreakdown.length?h('span',{class:'ng-prep-fx-targets'},...targetBreakdown):null),
+      h('span',{class:'ng-prep-fx-footline ng-prep-fx-exchanged','data-fx-summary':'exchanged'},
+        h('small',{},tr('EUR exchanged')),h('b',{},money(converted)),
+        position.reference?h('small',{class:'ng-prep-fx-reference'},tr('Reference only')+' · '+position.reference.data.as_of):null)));
 }
 
 export function fxManagement({ledger,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton}){
