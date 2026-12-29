@@ -356,3 +356,14 @@ button.ng-fx-envelope-row:hover,button.ng-fx-envelope-row[aria-pressed=true]{bac
  .ng-fx-envelope-detail-grid{grid-template-columns:minmax(3rem,.8fr) repeat(3,minmax(0,1fr));gap:.35rem;font-size:.72rem}
  .ng-fx-envelope-detail-grid>*:nth-child(-n+4){font-size:.65rem}
 }
+
+.ng-fx-envelope-track i{display:flex;align-items:center;justify-content:center;overflow:hidden;font-style:normal}
+.ng-fx-envelope-track i span{white-space:nowrap;font-size:.72rem;font-weight:600;color:#222b29;font-variant-numeric:tabular-nums;padding-inline:.1rem;line-height:1.2}
+.ng-fx-envelope-track .ng-fx-envelope-unassigned span{font-weight:630;color:var(--product-ink);background:var(--product-panel,var(--product-bg,#282828));padding:.06rem .25rem;border-radius:2px}
+.ng-fx-envelope-audit{border-top:1px solid var(--product-line);padding:.65rem 0 0}
+.ng-fx-envelope-audit summary{min-height:32px;cursor:pointer;font-size:.83rem;font-weight:550}
+.ng-fx-envelope-audit p{margin:.4rem 0}
+.ng-fx-envelope-audit-grid{display:grid;grid-template-columns:minmax(5rem,2fr) repeat(2,minmax(0,1fr));gap:.35rem .55rem;align-items:start;font-size:.79rem;font-variant-numeric:tabular-nums}
+.ng-fx-envelope-audit-grid>*{padding:.3rem 0;border-bottom:1px solid var(--product-line);min-width:0;overflow-wrap:anywhere}
+.ng-fx-envelope-audit-grid>*:not(:nth-child(3n+1)){text-align:end}
+@media(max-width:660px){.ng-fx-envelope-track i span{display:none}.ng-fx-envelope-audit-grid{font-size:.72rem}}

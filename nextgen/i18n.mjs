@@ -1,4 +1,9 @@
 export const translations={
+  'Recorded payments':'已記錄付款','Payment method':'支付方式','Recorded allocations':'已記錄分配',
+  'Remaining budget':'剩餘預算','Check allocation differences':'核對各項分配',
+  'Unlinked planned spending':'尚未連結預算項目的計劃支出','Linked allocation':'已連結的分配',
+  'Unlinked spending cannot be matched to specific Budget or Trip items. The list below compares linked allocations only, not actual missing payments.':'尚未連結的支出無法對應至個別預算或旅程項目。以下只比較已連結的分配，並非指實際欠款。',
+
   'As at':'截至','Full exchange budget':'交換計劃總預算',
   'Includes Budget and Trips, including earlier payments. Remaining allocation is not a bank balance.':'包括預算及旅程，連同早前已付款項。剩餘分配額並非銀行結餘。',
   'Allocated by method':'已分配至支付方式','Not yet allocated':'尚未分配',

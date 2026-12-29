@@ -299,9 +299,12 @@ function paymentBudgetView({budget,h,tr,money,periodLabel,onSelect}){
   const palette=new Map(budget.methods.map((method,i)=>[method.key,colors[i%colors.length]]));
   const gap=budget.gap;
   const cap=Math.max(1,budget.gross??0,budget.allocated??0,...budget.points.map(point=>point.remaining??0));
+  const compact=new Intl.NumberFormat(undefined,{maximumFractionDigits:0});
+  const segment=(value,color,extra={})=>h('i',{...extra,style:'--segment:'+value/cap*100+'%;--method-color:'+color},
+    value/cap>=.075?h('span',{},compact.format(value/100)):null);
   const bar=rows=>h('span',{class:'ng-fx-envelope-track','aria-hidden':'true'},
-    ...rows.filter(row=>row.remaining>0).map(row=>h('i',{style:'--segment:'+row.remaining/cap*100+'%;--method-color:'+palette.get(row.key)})),
-    gap>0?h('i',{class:'ng-fx-envelope-unassigned',style:'--segment:'+gap/cap*100+'%'}):null);
+    ...rows.filter(row=>row.remaining>0).map(row=>segment(row.remaining,palette.get(row.key))),
+    gap>0?segment(gap,'transparent',{class:'ng-fx-envelope-unassigned'}):null);
   const label=method=>h('span',{class:'ng-fx-method-key'},h('i',{style:'--method-color:'+palette.get(method.key)}),tr(method.label));
   const totalLine=h('div',{class:'ng-fx-envelope-row ng-fx-envelope-start'},
     h('strong',{},tr('Full exchange budget')),bar(budget.methods.map(method=>({...method,remaining:method.total}))),h('strong',{},money(budget.gross,'HKD')));
@@ -324,13 +327,19 @@ function paymentBudgetView({budget,h,tr,money,periodLabel,onSelect}){
     h('p',{class:'ng-caption'},tr('Includes Budget and Trips, including earlier payments. Remaining allocation is not a bank balance.')),
     h('div',{class:'ng-fx-envelope-metrics'},
       h('span',{},h('small',{},tr('Recorded payments')),h('b',{},money(budget.paid,'HKD'))),
-      h('span',{},h('small',{},tr('Allocated by method')),h('b',{},money(budget.allocated,'HKD'))),
+      h('span',{},h('small',{},tr('Recorded allocations')),h('b',{},money(budget.allocated,'HKD'))),
       h('span',{},h('small',{},tr(gap!==null&&gap<0?'Allocation exceeds budget':'Not yet allocated')),h('b',{},money(gap===null?null:Math.abs(gap),'HKD')))),
     h('div',{class:'ng-fx-envelope-legend'},...budget.methods.map(label),gap>0?h('span',{class:'ng-fx-method-key'},h('i',{class:'ng-fx-envelope-unassigned'}),tr('Not yet allocated')):null),
-    h('div',{class:'ng-fx-envelope-head'},h('span',{},tr('As at')),h('span',{},tr('Remaining budget by payment method')),h('span',{},tr('Remaining allocation'))),
+    h('div',{class:'ng-fx-envelope-head'},h('span',{},tr('As at')),h('span',{},tr('Remaining budget by payment method')),h('span',{},tr('Remaining budget'))),
     totalLine,...rows,
     (budget.unknown.length||budget.conflicts.length||gap===null||gap<0)?h('p',{class:'ng-fx-flow-warning'},tr('Allocation needs review. Some amounts are missing or overlap recorded payments; figures are not a verified full budget.')):null,
-    details);
+    details,
+    (gap!==0||budget.unknown.length||budget.conflicts.length)?h('details',{class:'ng-fx-envelope-audit'},
+      h('summary',{},tr('Check allocation differences')),
+      h('p',{class:'ng-caption'},tr('Unlinked planned spending'),' · ',money(budget.unlinkedForecast,'HKD')),
+      h('p',{class:'ng-caption'},tr('Unlinked spending cannot be matched to specific Budget or Trip items. The list below compares linked allocations only, not actual missing payments.')),
+      h('div',{class:'ng-fx-envelope-audit-grid'},h('small',{},tr('Budget item')),h('small',{},tr('Still to pay')),h('small',{},tr('Linked allocation')),
+        ...budget.differences.flatMap(item=>[h('span',{},item.name),money(item.outstanding,'HKD'),money(item.assigned,'HKD')]))):null);
   return {panel,select};
 }
 
