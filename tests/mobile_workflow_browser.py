@@ -140,6 +140,42 @@ def check(page, url, width):
     expect(expense).to_be_hidden()
     assert any(r['entity']=='expense' and r['data']['description']=='一月旅行' and r['data']['amount']==19.5 and r['data']['type']=='SPECIAL' for r in records(page))
     no_overflow(page,'Special expense')
+    # Weekly expense breakdown is the decomposition of the same total, never a second charge.
+    expense_group=page.locator('[data-record-group=expenses]')
+    assert expense_group.locator('[data-week-source]').evaluate_all(
+        "rows=>rows.map(row=>row.dataset.weekSource)")==['general','special','expense']
+    values=expense_group.locator('[data-week-source]').evaluate_all(
+        "rows=>Object.fromEntries(rows.map(row=>[row.dataset.weekSource,row.hasAttribute('data-cents')?Number(row.dataset.cents):null]))")
+    assert values['special']>=1950
+    if values['general'] is not None and values['expense'] is not None:
+        assert values['general']+values['special']==values['expense']
+        expect(page.locator('[data-included-special]')).to_have_attribute('data-included-special',str(values['special']))
+    disclosure=expense_group.locator('.ng-week-record-disclosure')
+    expect(disclosure).to_be_visible()
+    if not disclosure.evaluate("el=>el.open"):
+        disclosure.locator('summary').click()
+    expect(disclosure.get_by_text('一月旅行',exact=True)).to_be_visible()
+    chart=page.locator('.ng-week-savings-chart')
+    chart.locator('[data-chart-range="4"]').click()
+    expect(chart.locator('[data-chart-range="4"]')).to_have_attribute('aria-pressed','true')
+    chart.locator('[data-chart-range=all]').click()
+    expect(chart.locator('[data-chart-range=all]')).to_have_attribute('aria-pressed','true')
+    before_history=records(page)
+    button(chart,'Review weekly figures').click()
+    history=page.locator('.ng-ledger-history')
+    expect(history).to_be_visible()
+    history_rows=history.locator('.ng-week-ledger > section')
+    days=history_rows.evaluate_all("rows=>rows.map(row=>row.dataset.week)")
+    assert days==sorted(days,reverse=True) and len(days)>=8
+    assert history.locator('.ng-week-line[aria-expanded=true]').count()==0
+    expect(history.locator('footer button[type=submit]')).to_be_disabled()
+    history_rows.first.locator('.ng-week-line').click()
+    expect(history_rows.first.locator('.ng-week-line')).to_have_attribute('aria-expanded','true')
+    expect(history.locator('footer button[type=submit]')).to_be_disabled()
+    no_overflow(page,'Weekly history')
+    button(history,'Cancel').click()
+    expect(history).to_be_hidden()
+    assert records(page)==before_history
     card=page.locator('.ng-prep-fx-card')
     expect(card).to_be_visible()
     no_overflow(page,'Prep')

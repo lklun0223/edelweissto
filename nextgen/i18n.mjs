@@ -538,7 +538,7 @@ export const translations={
   'Replaces saved expense total':'取代已儲存的總支出',
   'Calculated balances stay estimates until you record the Sunday balance.':'記錄週日結餘前，計算所得的結餘仍屬估算。',
   'Review the recorded receipts before replacing the saved income total.':'取代已儲存的總收入前，請先檢視已記錄的收款。',
-  'Includes Special Expenses':'包括特別支出','Current Sunday balance':'本週日結餘',
+  'Includes Special Expenses':'含特別支出','Current Sunday balance':'本週日結餘',
   'Waiting for amounts':'等待輸入金額','Entered':'已輸入','Edited':'已修改','Saved':'已儲存',
 
   'Review total expense':'檢視總支出','Review income':'檢視收入',
@@ -557,6 +557,8 @@ export const translations={
   'Mark complete':'標為已完成','Reopen item':'重新開啟項目','Leave an amount blank to keep its saved value.':'金額留空會保留已儲存的結餘。',
   'Items needing a category':'待分類的項目',
   'Week {number}':'第 {number} 週','History':'歷史紀錄','Prep':'前置',
+  'Week':'週次','Period':'日期','Sunday balance':'週日結餘','Hong Kong weeks':'香港時間','Incomplete':'未完成',
+  'Income records':'收入記錄','Expense records':'支出記錄',
   'Unpaid':'未付款','Paid':'已付款','Partly paid':'已付部分','Left':'尚需支付',
   'Add transport item':'新增交通項目','Add housing item':'新增住宿項目',
   'Add food item':'新增飲食項目','Add leisure item':'新增休閒項目',
