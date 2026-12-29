@@ -762,7 +762,7 @@ export const translations={
   'Save payment':'儲存付款','Save refund':'儲存退款','End time':'結束時間',
   'Started':'開始於','Actual lesson date':'實際上課日期','Actual start time':'實際開始時間','Start now':'立即開始',
   'Start from entered time':'從指定時間開始','Hourly rate required':'請先設定時薪','Hourly rate override':'指定時薪',
-  'New expense':'新增支出','Amount':'金額','Currency':'貨幣','Expense saved.':'支出已儲存。',
+  'New expense':'新增支出','Amount':'金額','Currency':'貨幣','Expense saved.':'支出已儲存。','Special Expenses':'特別支出','Week saved.':'已儲存每週記錄。',
   'Recent expenses':'最近支出','Saved expenses appear here.':'已儲存的支出會顯示在這裡。',
   'Default expense currency':'預設支出貨幣','Balance options':'餘額選項',
   'Add item':'新增項目','AI export':'匯出至 AI','AI import':'從 AI 匯入',

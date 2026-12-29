@@ -593,10 +593,10 @@ function adjustEditorViewport() {
   const changed=surface.style.getPropertyValue('--ng-viewport-height')!==height;
   surface.style.setProperty('--ng-viewport-height',height);
   surface.style.setProperty('--ng-viewport-bottom',offset+'px');
-  if(changed&&offset>70)requestAnimationFrame(()=>{
+  if(changed)requestAnimationFrame(()=>{
     const field=document.activeElement;
     const scroll=field?.closest('.ng-sheet-body,.ng-editor-body');
-    if(!surface.open||!scroll||!surface.contains(field))return;
+    if(!surface.open||!scroll||!surface.contains(field)||surface.hasAttribute('data-composing'))return;
     const bounds=scroll.getBoundingClientRect(),control=field.getBoundingClientRect();
     if(control.bottom>bounds.bottom-12||control.top<bounds.top+12)
       field.scrollIntoView({block:'nearest',behavior:'instant'});
@@ -841,6 +841,7 @@ function currencyOption(currency) {
 }
 function recordWeeklyExpense(report,{specialOnly=false}={}) {
   transferDialog(tr(specialOnly?'Add Special Expense':'New expense'),(modal,close)=>{
+    modal.classList.add('ng-expense-sheet');
     const totals=ledger.records.filter(row=>row.entity==='expense'&&row.data.type==='GENERAL'&&
       row.data.entry_week===report.week&&!row.data.voided);
     const original=!specialOnly&&totals.length===1?totals[0]:null;
@@ -849,7 +850,7 @@ function recordWeeklyExpense(report,{specialOnly=false}={}) {
     const currency=h('select',{name:'currency'},...expenseCurrencies().map(currencyOption));
     const defaultCurrency=ledger.settings.expense_currency??'HKD';
     currency.value=original?.data.currency??defaultCurrency;
-    const description=h('input',{name:'description',maxlength:240,value:original?.data.description??''});
+    const description=h('input',{name:'description',type:'text',inputmode:'text',spellcheck:'true',autocapitalize:'sentences',maxlength:240,value:original?.data.description??''});
     const cutoff=observationDay(report.end);
     const date=h('input',{name:'date',type:'date',min:report.week,max:cutoff,value:cutoff,required:true});
     const actualDate=entryField('Expense date',date);
@@ -893,8 +894,9 @@ function recordWeeklyExpense(report,{specialOnly=false}={}) {
     date.addEventListener('input',present);currency.addEventListener('change',present);fundingAccount.addEventListener('change',present);
     const fields=h('div',{},actualDate,period,generalHint,ambiguity);
     const panel=h('form',{id:'ng-new-expense',class:'ng-entry-form ng-expense-composer'},specialOnly?null:choices,
-      h('div',{class:'ng-amount-entry'},entryField('Amount',figure),entryField('Currency',currency)),fields,includedField);
-    entrySubmit(panel,modal,close,'Save expense',async current=>{
+      h('div',{class:'ng-amount-entry'},entryField('Amount',figure),entryField('Currency',currency)),
+      fields,entryField('Description (optional)',description),includedField);
+    const {error,submit}=entrySubmit(panel,modal,close,'Save expense',async current=>{
       const aggregate=mode==='GENERAL';
       if(aggregate&&totals.length>1)throw Error('Several totals exist. Use History / Manage to review them before adding another.');
       const data={...(aggregate?original?.data:null),description:description.value.trim()||tr('Expense'),amount:Number(figure.value),
@@ -908,11 +910,13 @@ function recordWeeklyExpense(report,{specialOnly=false}={}) {
     },'expense');
     panel.append(h('details',{class:'ng-entry-options ng-week-bridge'},
       h('summary',{},h('span',{},icon('ChevronDown'),tr('More details'))),
-      entryField('Description (optional)',description),
-      categoryField,methodField,fundingField,
-      h('label',{class:'ng-expense-fixed ng-switch'},h('span',{},tr('Fixed bill')),fixed,h('i',{'aria-hidden':'true'})),hint,
-      manageWeekly('expense',close,report.week)));
-    modal.append(panel);present();
+      h('div',{class:'ng-expense-extra'},categoryField,methodField,fundingField,
+        h('label',{class:'ng-expense-fixed ng-switch'},h('span',{},tr('Fixed bill')),fixed,h('i',{'aria-hidden':'true'})),hint)));
+    submit.setAttribute('form',panel.id);
+    modal.append(panel,h('footer',{class:'ng-scoped-apply ng-expense-footer'},error,
+      h('div',{class:'ng-expense-footer-row'},manageWeekly('expense',close,report.week),
+        h('div',{class:'ng-expense-footer-actions'},button(tr('Cancel'),()=>void close(),'tertiary'),submit))));
+    present();
   },{quick:true});
 }
 function applyTheme(theme) {
@@ -3553,7 +3557,25 @@ function transferDialog(title,body,{quick=false,onDismiss,inlineHost=null}={}) {
     if(returnToSetup)onDismiss?.();
   };
   modal.append(h('header',{},h('h2',{},title),actionButton('Close','X',()=>void close(),{only:true})));
-  modal.addEventListener('cancel',event=>{event.preventDefault();void close();});
+  // The browser owns IME composition and candidate selection. Keep the
+  // actual editor stationary and never interpret the composing key as Save/Close.
+  modal.addEventListener('compositionstart',()=>{modal.dataset.composing='true';});
+  modal.addEventListener('compositionend',()=>{delete modal.dataset.composing;});
+  modal.addEventListener('focusin',event=>{
+    if(event.target.matches('input[type=text],input:not([type]),textarea,[contenteditable=true]')){
+      stopMotion(modal,'enter');
+      modal.dataset.nativeTextEditing='true';
+    }else delete modal.dataset.nativeTextEditing;
+  });
+  modal.addEventListener('focusout',event=>{
+    if(!modal.contains(event.relatedTarget)){
+      delete modal.dataset.composing;delete modal.dataset.nativeTextEditing;
+    }
+  });
+  modal.addEventListener('cancel',event=>{
+    event.preventDefault();
+    if(!modal.hasAttribute('data-composing'))void close();
+  });
   body(modal,close);
   const footer=modal.querySelector('.ng-scoped-apply');
   footer?.remove();
@@ -5080,7 +5102,7 @@ function entrySubmit(panel,modal,close,label,action,anchor='income') {
   panel.append(error,submit);
   panel.addEventListener('submit',async event=>{
     event.preventDefault();
-    if(submit.disabled)return;
+    if(submit.disabled||modal.hasAttribute('data-composing'))return;
     submit.disabled=true;modal.dataset.applying='true';error.textContent='';
     try {
       const revision=ledger.revision;
@@ -5097,6 +5119,7 @@ function entrySubmit(panel,modal,close,label,action,anchor='income') {
       delete modal.dataset.applying;submit.disabled=false;
     }
   });
+  return {error,submit};
 }
 function generalIncomeForm(report,row,earnings,modal,close) {
   const totals=ledger.records.filter(candidate=>generalReceipt(candidate)&&

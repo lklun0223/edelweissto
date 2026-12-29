@@ -384,3 +384,77 @@ html.work-theme-transition::view-transition-new(root) {animation:workie-theme-in
   #nextgen-workspace .p4-detail-head h2 {font-size:1.4rem;}
   #nextgen-workspace[data-folio="true"] .ng-page-header {padding-block-end:.8rem;}
 }
+
+/* Weekly expense entry — a single sheet, with one clear action footer.
+   Native text fields must not be inside a transformed composition surface. */
+.ng-workie-surface[open][data-native-text-editing] {
+  animation:none; transform:none; translate:none; scale:none;
+}
+.ng-budget-transfer-dialog.ng-expense-sheet[open] {
+  width:min(30rem,calc(100vw - 2rem));
+  max-height:min(calc(var(--ng-viewport-height,100dvh) - 1.5rem),48rem);
+  border-radius:15px;
+  animation-fill-mode:backwards;
+}
+.ng-expense-sheet>header {padding:.7rem 1.15rem;}
+.ng-expense-sheet>header h2 {font:680 1.18rem/1.3 var(--ui-font);}
+.ng-expense-sheet .ng-sheet-body {flex:0 1 auto;padding:1.05rem 1.15rem 0.85rem;scroll-padding:12px;}
+.ng-expense-sheet .ng-expense-composer {
+  margin:0;padding:0;border:0;border-radius:0;box-shadow:none;background:none;
+  gap:1rem;display:grid;align-content:start;min-inline-size:0;
+}
+.ng-expense-sheet .ng-amount-entry {
+  grid-template-columns:minmax(0,1fr) minmax(5.4rem,.41fr);
+  gap:.65rem;align-items:start;
+}
+.ng-expense-sheet .ng-field {gap:.38rem;margin:0;min-width:0;}
+.ng-expense-sheet .ng-field>span {font-size:.8rem;font-weight:580;color:var(--product-muted);}
+.ng-expense-sheet .ng-field :is(input:not([type=checkbox]):not([type=radio]),select) {
+  min-inline-size:0;width:100%;height:46px;min-height:46px;
+  padding:.5rem .65rem;border-radius:8px;font-family:var(--ui-font);font-size:16px;
+  background:var(--product-elevated);border:1px solid var(--product-line);
+}
+.ng-expense-sheet .ng-amount-entry :is(input,select) {height:56px;min-height:56px;}
+.ng-expense-sheet .ng-amount-entry input[name=amount] {
+  font-size:clamp(1.5rem,5vw,1.9rem);font-weight:650;letter-spacing:-.035em;
+}
+.ng-expense-sheet .ng-amount-entry select {padding-inline-end:1.7rem;}
+.ng-expense-sheet .ng-field :is(input,select):focus-visible {
+  border-color:var(--product-focus);outline:1px solid var(--product-focus);outline-offset:1px;box-shadow:none;
+}
+.ng-expense-sheet .ng-entry-options {margin:0;border-block-start:1px solid var(--product-line);}
+.ng-expense-sheet .ng-entry-options>summary {padding:.45rem 0;min-height:44px;font-size:.83rem;}
+.ng-expense-sheet .ng-expense-extra {
+  display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:.8rem .65rem;padding:.35rem 0 .2rem;
+}
+.ng-expense-sheet .ng-expense-extra>:is(.ng-switch,.ng-caption) {grid-column:1/-1;}
+.ng-expense-sheet .ng-expense-extra .ng-caption {margin:0;}
+.ng-expense-sheet .ng-expense-extra>[hidden],.ng-expense-sheet .ng-expense-composer [hidden] {display:none!important;}
+.ng-expense-sheet .ng-entry-options[open]::details-content {overflow:visible;transition:none;}
+.ng-expense-sheet .ng-expense-footer {padding:.7rem 1.15rem;background:var(--product-surface);}
+.ng-expense-sheet .ng-expense-footer-row,.ng-expense-sheet .ng-expense-footer-actions {
+  display:flex;align-items:center;justify-content:space-between;gap:.35rem;min-width:0;
+}
+.ng-expense-sheet .ng-expense-footer-row>.ng-button {
+  justify-content:flex-start;color:var(--product-muted);padding-inline:.15rem;
+}
+.ng-expense-sheet .ng-expense-footer .ng-button {width:auto;min-height:44px;white-space:nowrap;}
+.ng-expense-sheet .ng-expense-footer .ng-button.primary {padding-inline:1rem;}
+.ng-expense-sheet .ng-entry-error {margin:0 0 .4rem;}
+.ng-expense-sheet .ng-entry-error:empty {display:none;}
+@media(max-width:690px),(pointer:coarse) and (max-height:650px) {
+  .ng-budget-transfer-dialog.ng-expense-sheet[open] {
+    inset:auto 0 var(--ng-viewport-bottom,0px);margin:0 auto;width:min(36rem,100%);
+    max-height:calc(var(--ng-viewport-height,100dvh) - .25rem);border-radius:18px 18px 0 0;
+    padding:0;
+  }
+  .ng-expense-sheet>header,.ng-expense-sheet .ng-sheet-body {padding-inline:1rem;}
+  .ng-expense-sheet .ng-expense-footer {padding:.5rem 1rem max(.5rem,env(safe-area-inset-bottom));}
+  .ng-expense-sheet .ng-sheet-body {padding-block:.8rem;}
+  .ng-expense-sheet .ng-expense-composer {gap:.8rem;}
+  .ng-expense-sheet .ng-expense-footer-row>.ng-button {font-size:.72rem;white-space:normal;}
+}
+@media(max-width:360px) {
+  .ng-expense-sheet .ng-expense-extra {grid-template-columns:1fr;}
+  .ng-expense-sheet .ng-expense-footer .ng-button.primary {padding-inline:.55rem;}
+}

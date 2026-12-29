@@ -4,7 +4,7 @@ from datetime import date, timedelta
 import re
 
 from playwright.sync_api import expect, sync_playwright
-from p6_browser import button, route
+from p6_browser import button, route, records
 from p6_outstanding_browser import serve
 
 
@@ -97,6 +97,49 @@ def check(page, url, width):
     rows_aligned(page,'.p4-cost-open')
     no_overflow(page,'Trip costs')
     route(page,'Pre-departure')
+    # Real special-expense form: purpose is visible, footer independent of scroll.
+    button(page,'Add Special Expense').click()
+    expense=page.locator('.ng-expense-sheet')
+    expect(expense).to_be_visible()
+    amount=expense.locator('input[name=amount]')
+    purpose=expense.locator('input[name=description]')
+    save=expense.locator('footer button[type=submit]')
+    expect(purpose).to_be_visible()
+    expect(save).to_be_in_viewport()
+    assert expense.evaluate("""el=>{const a=el.querySelector('[name=amount]').getBoundingClientRect(),
+        b=el.querySelector('[name=currency]').getBoundingClientRect();
+        return Math.abs(a.top-b.top)<=1 && Math.abs(a.height-b.height)<=1 &&
+          el.querySelector('.ng-sheet-body').getBoundingClientRect().bottom<=el.querySelector('footer').getBoundingClientRect().top+1
+      }""")
+    amount.fill('19.50')
+    purpose.focus()
+    # CDP dispatches actual browser composition events, unlike filling committed text.
+    cdp=page.context.new_cdp_session(page)
+    cdp.send('Input.imeSetComposition',{'text':'一月','selectionStart':2,'selectionEnd':2})
+    expect(expense).to_have_attribute('data-composing','true')
+    expect(purpose).to_be_focused()
+    assert purpose.evaluate("el=>el.inputMode==='text' && el.spellcheck")
+    assert expense.evaluate("el=>getComputedStyle(el).transform==='none' && getComputedStyle(el).scale==='none'")
+    expense.locator('form').evaluate('form=>form.requestSubmit()')
+    expect(expense).to_be_visible()
+    cdp.send('Input.insertText',{'text':'一月旅行'})
+    expect(purpose).to_have_value('一月旅行')
+    expect(expense).not_to_have_attribute('data-composing','true')
+    if width<500:
+        height=page.viewport_size['height']
+        # Shortened viewport approximates soft-keyboard pressure, not native Gboard.
+        page.set_viewport_size({'width':width,'height':max(310,height-290)})
+        expect(purpose).to_be_in_viewport()
+        expect(save).to_be_in_viewport()
+        expect(purpose).to_have_value('一月旅行')
+        page.set_viewport_size({'width':width,'height':height})
+    expense.locator('details.ng-entry-options > summary').click()
+    expect(expense.locator('[name=category]')).to_be_visible()
+    expect(save).to_be_in_viewport()
+    save.click()
+    expect(expense).to_be_hidden()
+    assert any(r['entity']=='expense' and r['data']['description']=='一月旅行' and r['data']['amount']==19.5 and r['data']['type']=='SPECIAL' for r in records(page))
+    no_overflow(page,'Special expense')
     card=page.locator('.ng-prep-fx-card')
     expect(card).to_be_visible()
     no_overflow(page,'Prep')
