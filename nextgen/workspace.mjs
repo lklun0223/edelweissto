@@ -635,7 +635,7 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   included_in_general_id:'Included in General total',
   payment_method:'Payment type',payment_instrument:'Payment instrument',obligation_status:'Outstanding obligation',
   account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'EUR bank account',
-  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',opening_eur:'Opening EUR balance',opening_hkd:'Opening HKD reserve',opening_as_of:'Opening balance date',fx_cost_hkd:'Estimated HKD exchange cost',funding_in:'Other money in',funding_out:'Other money out',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
+  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',opening_eur:'Opening EUR balance',opening_hkd:'Opening HKD reserve',opening_as_of:'Opening balance date',fx_cost_hkd:'Estimated HKD exchange cost',exchange_allocations:'Exchange destinations',funding_in:'Other money in',funding_out:'Other money out',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
   bank_eur:'Projected bank balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening bank balance',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
@@ -659,7 +659,7 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});
   const lookup=id=>(records instanceof Map?records.get(id):records.find(row=>row.id===id))?.data.description??id;
   if(key===recommendationField)return recommendationLabels(value).join(' · ')||tr('None');
-  if(['target_breakdown','holdings','spending','funding_in','funding_out'].includes(key))return value.map(item=>
+  if(['target_breakdown','holdings','spending','funding_in','funding_out','exchange_allocations'].includes(key))return value.map(item=>
     item.label+' · '+amount(cents(item.amount),item.currency??'EUR',{native:true})+
     (item.items?.length?' — '+item.items.map(entry=>entry.description+' '+amount(cents(entry.amount),item.currency,{native:true})).join('; '):'')).join(' / ')||'—';
   if(key==='allocations'){
@@ -5630,7 +5630,7 @@ function preDeparture() {
         ledger.settings.timer?.running?tr('Timer running'):tr('Earnings and tutoring')));
     else if(prepTool==='fx'){
       headerActions().append(aiImportAction('fx',{display:'AI Import'}));
-      content.append(fxManagement({ledger,openingRate:displayQuote(ledger,'EUR'),h,tr,moneyText,compactDate,
+      content.append(fxManagement({ledger,model:displayModel(),openingRate:displayQuote(ledger,'EUR'),h,tr,moneyText,compactDate,
         editAction,button,edit,editExchange:editFxTransaction,remove,skeleton:()=>workspaceSkeleton(h,'rates',tr('Checking rates…')),
         rateRecovery:()=>showSection('Settings','exchange-rates'),
         retryRate:()=>retryReference('Retry',()=>Boolean(displayQuote(ledger,'EUR')))}));

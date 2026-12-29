@@ -154,7 +154,7 @@ test('legacy FX records remain available and only planning fields appear in inst
     assert.match(prompt,/target_breakdown/);
     assert.match(prompt,/WeWa/);
     assert.match(prompt,/Old Wallet/);
-    assert.doesNotMatch(prompt,/account:|account_id|allocations[:?]/);
+    assert.doesNotMatch(prompt,/account:|account_id|(?<![\w_])allocations[:?]/);
   }
   const {next}=await prepareAIWithRates(legacy.next,batch(
     add('fx_exchange',{description:'Confirmed conversion A',eur_received:1150,rate:8.492}),

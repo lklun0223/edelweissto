@@ -703,6 +703,15 @@ export function validateRelations(ledger, operations=new Map()) {
       if(row.data.opening_as_of&&row.data.opening_as_of.slice(0,7)!==month)reject('Opening balance date must fall within the forecast month.','opening_as_of',row.id);
       if(fxMonths.has(month))reject('Edit the existing plan for this month.','period',row.id,fxMonths.get(month));
       fxMonths.set(month,row.id);
+      if(row.data.exchange_allocations){
+        const parts=row.data.exchange_allocations;
+        for(const [currency,key] of [['EUR','planned_eur'],['HKD','fx_cost_hkd']]){
+          const allocated=parts.filter(item=>item.currency===currency).reduce((total,item)=>total+cents(item.amount),0);
+          const planned=cents(row.data[key]);
+          if(allocated>0&&(planned===null||allocated>planned))
+            reject('Exchange allocations must not exceed the known monthly total in '+currency+'.','exchange_allocations',row.id);
+        }
+      }
     }
     if(row.entity==='fx_exchange'){
       const {from_account_id:from,to_account_id:to,hkd_paid:hkd,eur_received:eur}=row.data;

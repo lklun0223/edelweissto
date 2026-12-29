@@ -1,4 +1,4 @@
-const CACHE = 'workie-p6-workspace-v51';
+const CACHE = 'workie-p6-workspace-v52';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
@@ -74,6 +74,10 @@ const SHELL_PATHS = [
   "nextgen/workspace-touch.mjs",
   "nextgen/workspace-skeleton.mjs",
   "nextgen/fx-management.mjs",
+  "nextgen/fx-funding-overview.mjs",
+  "nextgen/fx-funding-check.mjs",
+  "nextgen/fx-method-labels.mjs",
+  "nextgen/fx-spending.mjs",
   "nextgen/fx-management.css",
   "nextgen/wtp-prompt.mjs",
   "nextgen/wtp.mjs",
