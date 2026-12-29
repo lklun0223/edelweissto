@@ -32,10 +32,10 @@ const counts=changes=>({
 });
 const changedFields=({before,after})=>[...new Set([...Object.keys(before??{}),...Object.keys(after)])]
   .filter(key=>key!=='entry_created_at'&&JSON.stringify(before?.[key])!==JSON.stringify(after[key]));
-const projected=ledger=>planningModel(ledger,sundayHistory(ledger.settings).at(-1),today(),valuationLedger(ledger));
+const projected=(ledger,selection)=>planningModel(ledger,sundayHistory(ledger.settings).at(-1),today(),valuationLedger(ledger),selection);
 
-function financialProjection(current,after,changes) {
-  const from=projected(current),to=projected(after);
+function financialProjection(current,after,changes,selection) {
+  const from=projected(current,selection),to=projected(after,selection);
   const scopes=new Set([null]);
   const priorRows=new Map(current.records.map(record=>[record.id,record.data]));
   const updatedRows=new Map(after.records.map(record=>[record.id,record.data]));
@@ -69,7 +69,7 @@ function financialProjection(current,after,changes) {
 }
 
 export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fieldValue,amount,dateLabel,
-  getLedger,readDraft,save,onDone,onView,onResume,rateService,initialScope='all',tripId=null,startAt='choice',itineraryReviewSample=null,fxAudit=false}) {
+  getLedger,getScenario=()=>new Set(),readDraft,save,onDone,onView,onResume,rateService,initialScope='all',tripId=null,startAt='choice',itineraryReviewSample=null,fxAudit=false}) {
   host.classList.add('ng-ai-import');
   host.lang=getLedger().settings.language??'en';
   if(!own(importScopes,initialScope))initialScope='all';
@@ -173,8 +173,14 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   }
   const buildContext=()=>{
     const ledger=getLedger(),base=conversationContext(ledger.records,{selected:includedIds(),modules:scopes,inventory,related,excluded});
-    if(!fxAudit||!scopes.has('fx'))return base;
-    const model=projected(ledger),rate=displayQuote(ledger,'EUR')?.rate,projections=fxPosition(ledger).projections;
+    if(!fxAudit||!scopes.has('fx')){
+      if(scopes.has('trips')){
+        const visible=new Set([...base.selected,...base.references,...base.identities].map(row=>row.record_id));
+        base.scenarioExcludedTrips=[...getScenario()].filter(id=>visible.has(id)&&ledger.records.some(row=>row.id===id&&row.data.status==='PLANNED'));
+      }
+      return base;
+    }
+    const model=projected(ledger,getScenario()),rate=displayQuote(ledger,'EUR')?.rate,projections=fxPosition(ledger).projections;
     const complete=base.coverage.every(item=>item.details===item.eligible)&&!partial&&!excluded.size;
     return fxAuditContext(ledger.records,base,model,paymentBudgetOverview(model,projections,ledger,rate),complete);
   };
@@ -594,7 +600,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     const fxOnly=changes.length>0&&changes.every(change=>moduleOf({id:change.record_id,entity:change.entity,data:change.after})==='fx');
     const moneyChanges=!fxOnly&&changes.some(row=>row.entity==='fx_quote'||row.entity==='trip'&&row.op==='UPDATE'||
       row.after.amount!=null&&row.entity!=='trip'&&(row.op==='ADD'||changedFields(row).some(key=>key!==recommendationField)));
-    const financial=moneyChanges?financialProjection(current,after,changes):[];
+    const financial=moneyChanges?financialProjection(current,after,changes,getScenario()):[];
     const readMoney=value=>{
       if(typeof value==='number')return amount(value,'HKD');
       if(value===null)return tr('Unavailable with existing rates or records');

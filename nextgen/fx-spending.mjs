@@ -5,10 +5,14 @@ export const methodKey=paymentCurrencyKey;
 const sum=values=>{if(values.some(value=>value==null))return null;const total=values.reduce((a,b)=>a+b,0);return Number.isSafeInteger(total)?total:null;};
 export const equivalent=(item,currency,methodCurrency)=>currency===methodCurrency?cents(item.amount):
   cents(item[currency==='EUR'?'eur_equivalent':'hkd_equivalent']);
-export function methodAllocations(records,method,period=null){
+export function methodAllocations(records,method,period=null,excludedCosts=null){
   const matching=entry=>paymentIdentity(entry.label)===paymentIdentity(method.label)&&(!method.currency||entry.currency===method.currency);
   const projections=records.filter(row=>row.entity==='fx_projection'&&(!period||row.data.period===period)).sort((a,b)=>a.data.period.localeCompare(b.data.period));
-  const months=projections.flatMap(({data})=>(data.spending??[]).filter(matching).map(entry=>({period:data.period,...entry})));
+  const months=projections.flatMap(({data})=>(data.spending??[]).filter(matching).map(entry=>{
+    if(!excludedCosts?.size||!entry.items?.length)return {period:data.period,...entry};
+    const items=entry.items.filter(item=>!excludedCosts.has(item.budget_record_id));
+    return {period:data.period,...entry,items,amount:sum(items.map(item=>cents(item.amount)))/100};
+  }));
   const unrecorded=projections.filter(({data})=>!(data.spending??[]).some(matching)).map(({data})=>data.period);
   const items=months.flatMap(month=>(month.items??[]).map(item=>({...item,period:month.period,currency:month.currency})));
   const missing=months.filter(month=>cents(month.amount)>0&&!month.items?.length);

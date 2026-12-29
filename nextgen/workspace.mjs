@@ -168,18 +168,12 @@ function toggleScenarioTrip(id){
   content.querySelector('[data-scenario-trip="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
 }
 function scenarioProjection(model){
-  const ids=scenarioTrips();
-  const excluded=new Set(ledger.records.filter(row=>row.entity==='trip'&&ids.has(row.id)&&row.data.status==='PLANNED').map(row=>row.id));
-  if(!excluded.size)return null;
-  const remaining=sumKnown(model.obligations.filter((_,index)=>!excluded.has(model.budgetRows[index].data.trip_id)).map(row=>row.cents));
-  return h('aside',{class:'ng-scenario-projection','aria-label':tr('Scenario projection')},
-    h('strong',{},tr('Scenario projection')),
-    h('span',{},tr('{count} trips excluded from projected costs').replace('{count}',excluded.size)),
-    h('dl',{},h('div',{},h('dt',{},tr('Scenario still to pay')),h('dd',{},availableMoney(remaining))),
-      h('div',{},h('dt',{},tr('Scenario funding position')),h('dd',{},availableMoney(difference(model.expected,remaining))))));
+  const excluded=model.scenarioExcludedTrips??[];
+  if(!excluded.length)return null;
+  return h('p',{class:'ng-caption ng-scenario-projection'},tr('{count} trips excluded from projected costs').replace('{count}',excluded.length));
 }
 function displayModel() {
-  return planningModel(ledger,sundayHistory(ledger.settings).at(-1),today(),valuationLedger(ledger));
+  return planningModel(ledger,sundayHistory(ledger.settings).at(-1),today(),valuationLedger(ledger),scenarioTrips());
 }
 const previewMode=workspacePreview();
 const localEmptyPreview=previewMode==='empty',samplePreview=previewMode==='sample';
@@ -635,7 +629,7 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   included_in_general_id:'Included in General total',
   payment_method:'Payment type',payment_instrument:'Payment instrument',obligation_status:'Outstanding obligation',
   account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'EUR bank account',
-  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',opening_eur:'Opening EUR balance',opening_hkd:'Opening HKD reserve',opening_as_of:'Opening balance date',fx_cost_hkd:'Estimated HKD exchange cost',exchange_allocations:'Exchange destinations',funding_in:'Other money in',funding_out:'Other money out',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
+  allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',used_eur:'Confirmed EUR used',used_eur_as_of:'EUR usage as at',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',opening_eur:'Opening EUR balance',opening_hkd:'Opening HKD reserve',opening_as_of:'Opening balance date',fx_cost_hkd:'Estimated HKD exchange cost',exchange_allocations:'Exchange destinations',funding_in:'Other money in',funding_out:'Other money out',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
   bank_eur:'Projected bank balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening bank balance',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
@@ -653,7 +647,7 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   const rule=schema[entity]?.[key];
   if(typeof value==='boolean')return tr(value?'Yes':'No');
   if(key==='settlement_hkd'||['hkd_paid','reserved_hkd','fee_hkd','reserve_hkd','reference_cost_hkd','opening_hkd','fx_cost_hkd'].includes(key))return amount(cents(value),'HKD');
-  if(['remaining_eur','eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur','opening_eur','target_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
+  if(['remaining_eur','used_eur','eur_received','cash_eur','bank_eur','cash_target','bank_target','cash_opening','bank_opening','planned_eur','opening_eur','target_eur'].includes(key))return amount(cents(value),'EUR',{native:true});
   if((key==='amount'||rule?.type==='money')&&record.currency)return amount(cents(value),record.currency,['expense','cash_event','income_entry','savings_deposit','bill_payment','account_transfer'].includes(entity)&&key==='amount'?{...options,hkd:paymentValue(ledger,{data:record}),approx:record.settlement_hkd==null}:options);
   if(rule?.enum)return tr(optionLabels[value]??value);
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});
@@ -1571,7 +1565,7 @@ function recordRow(row,folio=false,{select,selected=false,detail=false}={}) {
       ' · '+tr('Host university')+' '+fieldValue(row.entity,data,'host_approval'):
     [data.payment_method?fieldValue(row.entity,data,'payment_method'):null,
       data.account_id?fieldValue(row.entity,data,'account_id'):null].filter(Boolean).join(' · ');
-  const remaining=budget?renderedModel?.obligations.find(item=>item.id===row.id):null;
+  const remaining=budget?(renderedModel?.originalObligations??renderedModel?.obligations)?.find(item=>item.id===row.id):null;
   const paymentIds=new Set(budget?ledger.records.filter(payment=>payment.data.budget_item_id===row.id||
     payment.entity==='cash_event'&&payment.data.kind==='SECURITY_PAYMENT'&&payment.data.related_id===row.id)
     .filter(payment=>!payment.data.voided).map(payment=>payment.id):[]);
@@ -1706,7 +1700,7 @@ function openBudgetPayment(item,payment=null,refundFor=null) {
   const opener=document.activeElement;
   opener.dataset.editorAnchor='payment-'+item.id;
   expandedPayments.add(item.id);
-  const outstanding=renderedModel?.obligations.find(row=>row.id===item.id)?.remaining;
+  const outstanding=(renderedModel?.originalObligations??renderedModel?.obligations)?.find(row=>row.id===item.id)?.remaining;
   const prefill=!payment&&!refundFor&&Number.isSafeInteger(outstanding)&&outstanding>0?outstanding/100:undefined;
   edit(entity,payment,{...defaults,amount:prefill,paymentFor:item.data.description,paymentItem:item.id,
     quickPayment:!payment&&!refundFor,recommendations:recommendationLabels(item.data[recommendationField])});
@@ -3604,7 +3598,7 @@ function openAIImport(scope='all',{onDismiss,tripId,startAt,fxAudit=false}={}) {
   transferDialog(tr('AI Import'),(modal,close)=>mountAIImport(modal,close,{
     h,button,icon,tr,names,fieldLabel,fieldValue:(entity,data,key,map)=>schema[entity]?.[key]?.type==='date'&&data?.[key]!=null?
       reviewDate(data[key],{day:'numeric',month:'short',year:'numeric'}):fieldValue(entity,data,key,map,{native:true}),amount:(value,code)=>amount(value,code,{native:true}),dateLabel:reviewDate,
-    getLedger:()=>ledger,readDraft:()=>seed,
+    getLedger:()=>ledger,getScenario:scenarioTrips,readDraft:()=>seed,
     rateService:fxService,save:(next,id)=>save(next,'Apply Workie Transfer '+id),
     onDone:revision=>showUndo(revision,tr('Changes saved on this device.')),
     onView:showImportedRecord,onResume:async(resumeScope,resumeTrip,resumeAudit)=>{

@@ -65,3 +65,42 @@ test('explicit FX allocation audit includes financial records only as read-only 
   assert.equal(audit.fxAudit.allocated_unpaid,3000000);
   assert.equal(fxAuditContext(records,base,model,budget,false).fxAudit.gross,undefined);
 });
+
+import {applyTripScenario, planPosition, planningModel,travelFunding} from '../nextgen/product-finance.mjs';
+import {fxPosition} from '../nextgen/fx-management.mjs';
+test('scenario excludes only future costs, preserves paid history and individual trip estimate',()=>{
+  const trip={id:'trip',entity:'trip',data:{status:'PLANNED'}};
+  const cost={id:'cost',entity:'trip_budget_item',data:{trip_id:'trip',description:'Synthetic trip'}};
+  const original={id:'cost',planned:120000,cents:95000,paid:25000,remaining:95000,paymentIds:['paid'],refundIds:[]};
+  const model={budgetRows:[cost],obligations:[original],available:100000,expected:100000,approved:0,total:95000};
+  const ledger={...emptyLedger(),records:[trip,cost,{id:'paid',entity:'expense',data:{currency:'HKD',date:'2026-12-01',amount:250,budget_item_id:'cost',payment_instrument:'GW'}}]};
+  const result=applyTripScenario(model,ledger,new Set(['trip']));
+  assert.equal(result.total,0);
+  assert.equal(result.obligations[0].planned,25000);
+  assert.equal(result.obligations[0].paid,25000);
+  assert.equal(planPosition(result,'trip').total,95000);
+  assert.equal(travelFunding(result,[trip]).tripsOutstanding,0);
+  assert.equal(model.obligations[0].cents,95000);
+  const forecast={row:{id:'projected',data:{period:'2027-02',spending:[{label:'GW',currency:'HKD',amount:950,items:[{budget_record_id:'cost',amount:950}]}]}}};
+  const budget=paymentBudgetOverview(result,[forecast],ledger,8.4);
+  assert.equal(budget.paid,25000);
+  assert.equal(budget.allocated,25000);
+  assert.equal(budget.excludedForecast[0].amount,95000);
+  assert.equal(applyTripScenario(model,ledger,new Set()).total,95000);
+});
+test('cumulative exchange target does not fall when held EUR decreases; usage is not guessed',()=>{
+  const ledger={...emptyLedger(),records:[
+    {id:'plan',entity:'fx_plan',data:{description:'Synthetic',target_eur:4000,remaining_eur:2335}},
+    {id:'holdings',entity:'balance',data:{scope:'FX_HOLDINGS',amount:1665,as_of:'2026-12-29'}},
+    {id:'fx',entity:'fx_total',data:{amount:1750,as_of:'2026-12-29'}}
+  ]};
+  const position=fxPosition(ledger,null,'2026-12-29');
+  assert.equal(position.exchangeTotal,408500);
+  assert.equal(position.used,null);
+  assert.equal(position.usageDifference,8500);
+  ledger.records[0].data.used_eur=85;ledger.records[0].data.used_eur_as_of='2026-12-29';
+  const confirmed=fxPosition(ledger,null,'2026-12-29');
+  assert.equal(confirmed.usageDifference,0);
+  assert.equal(confirmed.used,8500);
+  assert.equal(confirmed.exchangeTotal,408500);
+});

@@ -382,7 +382,7 @@ function tripList(records,model,ledger,current,tripPlanningExamples,scenario){
     const saved=persistedItinerary(ledger,row),measure=saved&&schedule(saved);
     const planned=row.data.status==='PLANNED',excluded=planned&&scenario.has(row.id);
     const entry=lineItem(row,fmt(value.total),[row.data.destination,tripDateLabel(row,tripPlanningExamples,ledger.settings.language)].filter(Boolean).join(' · '),
-      planned?null:statusNames[row.data.status]??row.data.status,row.data.status==='CANCELLED'?translate('Excluded from funding',ledger.settings.language):
+      planned?null:statusNames[row.data.status]??row.data.status,row.data.status==='CANCELLED'||excluded?translate('Excluded from funding',ledger.settings.language):
         remainingText(fmt(value.outstanding),ledger)+(measure&&!measure.untimed?' · '+durationText(measure.total,ledger.settings.language):''),ledger.settings.language,false);
     const reorderId=' data-reorder-id="'+esc(row.id)+'"';
     if(!planned)return '<div'+reorderId+'>'+entry+'</div>';
@@ -616,7 +616,7 @@ function tripFinances(ledger,model,record,current){
       recordOptions(t('Cost actions'),button(t('Delete cost'),'delete-cost','','p4-danger',id),true)+'</div>'+
       refundableDetails(entry,ledger,{compact:true})+'</div>';
   }});
-  return '<section class="p4-trip-costs"><header><h3>'+esc(translate('Trip finances',ledger.settings.language))+'</h3><dl><div><dt>'+t('Estimated total')+'</dt><dd>'+fmt(value.total)+
+  return '<section class="p4-trip-costs"><header><h3>'+esc(translate('Trip finances',ledger.settings.language))+'</h3>'+((model.scenarioExcludedTrips??[]).includes(record.id)?'<p class="ng-caption">'+t('Excluded from funding')+' · '+t('Original trip estimate')+'</p>':'')+'<dl><div><dt>'+t('Estimated total')+'</dt><dd>'+fmt(value.total)+
     '</dd></div><div><dt>'+t('Paid so far')+'</dt><dd>'+fmt(value.paid)+'</dd></div><div><dt>'+t('Still to pay')+'</dt><dd>'+fmt(value.outstanding)+
     '</dd></div></dl></header>'+(linked?'<div class="p4-cost-list"><h4>'+esc(translate('Linked costs',ledger.settings.language))+'</h4>'+linked+'</div>':'')+
     disclosures(ledger,obligations,record.data.note,current)+'</section>';
@@ -856,7 +856,7 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
     const maturity=example.approved?'Confirmed plan':itinerary?'Detailed plan':example.candidates?'Preliminary':'Not planned';
     detail.dataset.maturity=maturity;
     detail.dataset.state=itinerary?'complete':'partial';
-    const status=statusNames[record.data.status]??record.data.status;
+    const status=scenarioExcluded.has(record.id)&&record.data.status==='PLANNED'?'Excluded':statusNames[record.data.status]??record.data.status;
     detail.innerHTML=layoutTitle(record,true,pill(status,t(status))+
       '<span class="p4-plan-state">'+t(maturity)+'</span>',tripPlanningExamples,language)+
       (itinerary?'<section class="p4-geography" aria-label="'+t('Geographical timeline')+'"><div class="p4-map" aria-label="'+t('Travel route')+'">'+

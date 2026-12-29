@@ -188,8 +188,8 @@ def surface(page):
     scenario.click()
     expect(scenario).to_have_attribute('aria-pressed','true')
     route(page,'Home')
-    expect(page.locator('.ng-scenario-projection')).to_contain_text('Scenario projection')
-    expect(funding).to_have_attribute('data-cents',starting)
+    expect(page.locator('.ng-scenario-projection')).to_contain_text('excluded')
+    assert int(funding.get_attribute('data-cents'))>int(starting)
     assert records(page)==before
     route(page,'Trips')
     expect(scenario).to_have_attribute('aria-pressed','true')

@@ -26,7 +26,7 @@ export function fundingOverview(model,projections,rate) {
   const records=projections.map(month=>month.row).sort((a,b)=>a.data.period.localeCompare(b.data.period));
   const checks=fundingChecks(records);
   const obligations=model?.obligations??[];
-  const gross=obligations.length?sum(obligations.map(row=>row.planned)):null;
+  const gross=Object.hasOwn(model??{},'gross')?model.gross:obligations.length?sum(obligations.map(row=>row.planned)):null;
   const outstanding=obligations.length?sum(obligations.map(row=>row.cents)):null;
   const budgetReduction=gross===null||outstanding===null?null:gross-outstanding;
   const months=records.map(row=>{
@@ -100,7 +100,7 @@ export function monthEnd(period){
 // separate plan for currency transfers/settlements and must not be added to it.
 export function paymentBudgetOverview(model,projections,ledger,rate){
   const obligations=model?.obligations??[];
-  const gross=obligations.length?sum(obligations.map(row=>row.planned)):null;
+  const gross=Object.hasOwn(model??{},'gross')?model.gross:obligations.length?sum(obligations.map(row=>row.planned)):null;
   const byId=new Map(ledger.records.map(row=>[row.id,row]));
   const entries=[],unknown=[];
   const add=(label,amount,period,kind,id=null)=>{if(amount===null){unknown.push({label,period,kind});return;}
@@ -114,7 +114,7 @@ export function paymentBudgetOverview(model,projections,ledger,rate){
       const row=byId.get(id);if(!row||seen.has(id))continue;seen.add(id);
       add(method(row),paymentValue(ledger,row),row.data.date?.slice(0,7)??null,'paid',cost.id);
     }
-    if(!cost.deposit)for(const id of cost.refundIds??[]){
+    for(const id of cost.refundIds??[]){
       const row=byId.get(id);if(!row||seen.has(id))continue;seen.add(id);
       const original=byId.get(row.data.related_id)??row;
       const amount=paymentValue(ledger,row);
@@ -122,7 +122,13 @@ export function paymentBudgetOverview(model,projections,ledger,rate){
     }
     if(cost.unlinkedPaid)unknown.push({label:'Unrecorded payment method',kind:'paid'});
   }
-  const linkedForecast=new Map();
+  for(const id of [...(model?.extraTripPayments??[]),...(model?.extraTripRefunds??[])]){
+    const row=byId.get(id);if(!row||seen.has(id))continue;seen.add(id);
+    const refund=row.data.kind==='REFUND',original=refund?byId.get(row.data.related_id)??row:row;
+    const amount=paymentValue(ledger,row);
+    add(method(original),amount===null?null:refund?-amount:amount,row.data.date?.slice(0,7)??null,'paid',original.data.budget_item_id??original.data.trip_id??null);
+  }
+  const linkedForecast=new Map(),excludedForecast=[],excludedCosts=new Set(model?.scenarioExcludedCosts??[]);
   for(const {row} of projections)for(const item of row.data.spending??[]){
     const amountOf=(amount,currency,details)=>{
       if(currency==='HKD')return cents(amount);
@@ -133,6 +139,10 @@ export function paymentBudgetOverview(model,projections,ledger,rate){
     if(item.items?.length){
       for(const part of item.items){
         const amount=amountOf(part.amount,item.currency,[part]);
+        if(excludedCosts.has(part.budget_record_id)){
+          excludedForecast.push({period:row.data.period,label:item.label,record_id:part.budget_record_id,amount});
+          continue;
+        }
         add(item.label,amount,row.data.period,'planned',part.budget_record_id??null);
         if(part.budget_record_id&&amount!==null)linkedForecast.set(part.budget_record_id,(linkedForecast.get(part.budget_record_id)??0)+amount);
       }
@@ -161,5 +171,5 @@ export function paymentBudgetOverview(model,projections,ledger,rate){
   const differences=obligations.filter(cost=>cost.cents!=null&&cost.cents!==(linkedForecast.get(cost.id)??0))
     .map(cost=>({record_id:cost.id,name:byId.get(cost.id)?.data.description??cost.id,outstanding:cost.cents,assigned:linkedForecast.get(cost.id)??0,
       difference:cost.cents-(linkedForecast.get(cost.id)??0)})).sort((a,b)=>Math.abs(b.difference)-Math.abs(a.difference));
-  return {gross,paid,allocated,gap,methods,points,unknown,conflicts,entries,differences,unlinkedForecast};
+  return {gross,paid,allocated,gap,methods,points,unknown,conflicts,entries,differences,unlinkedForecast,excludedForecast};
 }

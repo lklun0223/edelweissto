@@ -55,7 +55,7 @@ export function budgetBreakdown(obligations,key) {
 }
 
 export function planPosition(model,scope=null) {
-  const obligations=model.obligations.filter((_,index)=>budgetScope(model.budgetRows[index])===scope);
+  const obligations=(scope!==null?model.originalObligations??model.obligations:model.obligations).filter((_,index)=>budgetScope(model.budgetRows[index])===scope);
   const total=sumKnown(obligations.map(item=>item.cents));
   return {...model,obligations,total,
     waterfall:allocateWaterfall(model.available,obligations),
@@ -102,8 +102,25 @@ export function fundingPosition(model,ledger=null,asOf=today()) {
   return position;
 }
 
-export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledger) {
-  const model=financialModel(ledger,asOf,valuationLedger,{exchangeOverrideOnly:true});
+// The scenario affects future obligations, never the source records or historic payments.
+export function applyTripScenario(model,ledger,selection=new Set()) {
+  const excluded=new Set(ledger.records.filter(row=>row.entity==='trip'&&row.data.status==='PLANNED'&&selection.has(row.id)).map(row=>row.id));
+  const excludedCosts=new Set(model.budgetRows.filter(row=>excluded.has(budgetScope(row))).map(row=>row.id));
+  if(!excluded.size)return model;
+  const obligations=model.obligations.map(row=>{
+    if(!excludedCosts.has(row.id))return row;
+    const refundable=row.refundable?{...row.refundable,remaining:0,remainingHkd:0,
+      total:difference(row.refundable.total,row.refundable.remaining),totalHkd:difference(row.refundable.totalHkd,row.refundable.remainingHkd),
+      expectedNetHkd:difference(row.paid,row.refundable.heldHkd)}:row.refundable;
+    return {...row,scenarioExcluded:true,planned:row.paid,cents:0,remaining:0,closed:true,refundable,
+      reconciliation:Object.fromEntries(Object.keys(row.reconciliation??{}).map(key=>[key,0]))};
+  });
+  const total=sumKnown(obligations.map(row=>row.cents));
+  return {...model,originalObligations:model.obligations,scenarioExcludedTrips:[...excluded],scenarioExcludedCosts:[...excludedCosts],
+    obligations,total,gap:model.available===null||total===null?null:Math.max(0,total-model.available)};
+}
+export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledger,selection=new Set()) {
+  const model=applyTripScenario(financialModel(ledger,asOf,valuationLedger,{exchangeOverrideOnly:true}),ledger,selection);
   const exchangeOverride=model.base;
   const base=!reference&&ledger.settings.planning_basis==='EXCHANGE'&&!exchangeOverride?.requiresReconciliation?exchangeOverride:null;
   const movements=reference&&!base?recordedMovements(ledger,asOf,{includeLegacyWeeklyEstimate:false})
@@ -111,7 +128,13 @@ export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledg
   const available=base?model.available:reference?sumKnown([reference.balance,...movements.map(row=>row.cents)]):null;
   const approved=model.approved;
   const expected=model.missing?null:sumKnown([available,approved]);
-  return {...model,base,exchangeOverride,reference,available,approved,expected,
+  const tripIds=new Set(ledger.records.filter(row=>row.entity==='trip'&&row.data.status!=='CANCELLED').map(row=>row.id));
+  const scopes=new Map(model.budgetRows.map(row=>[row.id,budgetScope(row)]));
+  const tripCosts=model.obligations.filter(row=>tripIds.has(scopes.get(row.id)));
+  const priorTripSpending=tripSpending(ledger,tripCosts,tripIds,asOf);
+  const recordedPaid=sumKnown([priorTripSpending.paid,...model.obligations.filter(row=>!scopes.get(row.id)).map(row=>row.paid)]);
+  const gross=sumKnown([recordedPaid,model.total]);
+  return {...model,gross,recordedPaid,extraTripPayments:priorTripSpending.extraPayments,extraTripRefunds:priorTripSpending.extraRefunds,base,exchangeOverride,reference,available,approved,expected,
     cashIssue:available!==null?null:base?'Review the cash sources for this allocation.':
       reference?'Add the missing dated exchange rate.':'Enter a Sunday balance to calculate available cash.',
     waterfall:allocateWaterfall(available,model.obligations),planned:allocateWaterfall(expected,model.obligations)};
@@ -166,6 +189,7 @@ export function tripSpending(ledger,obligations,tripIds,asOf=today()) {
   const representedIds=new Set(obligations.flatMap(row=>[...row.paymentIds,...row.refundIds]));
   return {paid:difference(sumKnown([...obligations.map(row=>row.paid),...payments.map(row=>paymentValue(ledger,row))]),
     sumKnown(refunds.map(row=>paymentValue(ledger,row)))),
+    extraPayments:payments.map(row=>row.id),extraRefunds:refunds.map(row=>row.id),
     reference:[...payments,...refunds,...actual.filter(row=>representedIds.has(row.id))]
       .some(row=>row.data.currency!=='HKD'&&row.data.settlement_hkd==null)};
 }
