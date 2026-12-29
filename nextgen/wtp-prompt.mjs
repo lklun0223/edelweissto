@@ -22,8 +22,7 @@ const samples={
   bill_payment:['Confirmed rent payment',{...money,date,period_date:date,rule_id:'$ref:bill'},null,['fixed_bill_rule']],
   fx_quote:['Documented rate',{currency:'EUR',rate:8,date,source:'Synthetic reference'}],
   fx_plan:['Departure plan',{target_eur:4000,target_breakdown:[{label:'Cash',amount:500},{label:'Citi GW',amount:3500}]}],
-  fx_projection:['Monthly plan',{period:'2027-01',planned_eur:100,reserve_hkd:1500,
-    holdings:[{label:'Cash',amount:50},{label:'Citi GW',amount:100}],spending:[{label:'WeWa',amount:25,currency:'EUR'}]}],
+  fx_projection:['Monthly plan',{period:'2027-01',opening_as_of:'2027-01-01',opening_hkd:2000,opening_holdings:[{label:'Cash',amount:50}],actions:[{kind:'EXCHANGE',method:'Citi GW',description:'Planned conversion',currency:'EUR',amount:100,hkd_cost:840}]}],
   fx_exchange:['Confirmed exchange',{eur_received:100,rate:8.46}],
   fx_holding:['Confirmed holdings',{amount:100,scope:'FX_HOLDINGS',currency:'EUR',as_of:date}],
   fx_total:['Example confirmed exchange total',{as_of:date,amount:100}],
@@ -181,7 +180,7 @@ export function describeAIImportFailure(error,source,{fxOnly=false}={}) {
     const details=issue.details??{};
     const entity=details.entity??operation?.entity;
     const registry=Object.hasOwn(aiImportRegistry,entity)?{...aiImportRegistry[entity],
-      fields:fxOnly&&entity==='balance'?fxAIFields(entity):aiImportRegistry[entity].fields}:null;
+      fields:fxOnly&&['balance','fx_projection'].includes(entity)?fxAIFields(entity):aiImportRegistry[entity].fields}:null;
     const field=details.field??fieldPath.match(/^(?:data|changes)\.([^.\[]+)/)?.[1];
     const rules=field&&registry&&Object.hasOwn(registry.fields,field)?{[field]:registry.fields[field]}:
       registry&&['data','changes'].includes(fieldPath)?registry.fields:null;

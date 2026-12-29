@@ -1,4 +1,8 @@
 export const translations={
+  'Total exchange plan':'全期兌換總額','Unreconciled EUR difference':'未核對歐元差額','Monthly actions':'本月資金安排',
+  'Opening EUR by method':'期初歐元分配','Legacy forecast — review with AI':'舊計劃，待 AI 核對',
+  'Plan with AI':'用 AI 制定計劃','Card purchase':'信用卡簽賬','Card repayment':'信用卡還款',
+
   'Exchange plan':'換匯計劃','Budget and allocation':'預算與資金安排','Monthly funding':'每月資金安排','Month-end targets':'月底資金目標',
   'Allocation by payment method':'支付方式分配','Still to pay (allocated)':'已分配待付',
   'Select a payment method for its total, monthly amounts and cost details.':'按下支付方式，查看全期及每月明細。',
@@ -22,7 +26,7 @@ export const translations={
   'Check allocations with AI':'用 AI 核對分配','Difference':'差額',
   'Budget and Trips financial records will be shared as read-only references. Only FX changes can be applied.':'預算及旅程的財務記錄將一併分享以供核對。只可匯入匯率兌換的修改。',
   'Monthly spending and balances':'本月各支付方式結餘及支出','Full-period allocation remaining':'各支付方式全期分配及剩餘額',
-  'All month-end balances':'查看所有月底結餘',
+  'All month-end balances':'月底資金安排',
   'Opening → closing balance':'期初 → 期末結餘','Other net movement':'其他淨變動（推算）',
   'Inferred from balances and planned spending, not a confirmed transfer.':'按結餘及計劃支出推算，並非已確認的轉帳。',
 

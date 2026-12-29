@@ -12,7 +12,7 @@ import {fxAuditContext,conversationContext,conversationEntities,conversationInst
 import {dialogTransform} from './live-motion.mjs';
 import {fxLabelEditor,exchangeImpliedCost,fxPosition} from './fx-management.mjs';
 import {paymentBudgetOverview} from './fx-funding-overview.mjs';
-import {fundingCheck} from './fx-funding-check.mjs';
+import {fundingChecks} from './fx-funding-check.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
 const movementTypes=new Set(['cash_event','savings_deposit','account_transfer','fx_exchange']);
@@ -664,13 +664,14 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       change.entity==='balance'?'Actual snapshot':change.entity==='fx_total'?'Confirmed exchange total':
         change.entity==='fx_exchange'?'FX transaction':'FX allocation settings';
     const period=change.entity==='fx_projection'?monthLabel(data.period):null;
+    const fundingStatus=change.entity==='fx_projection'?fundingChecks(updated.records).get(payment?.id)?.status:null;
     return h('article',{class:'ng-ai-change','data-import-module':module,
       'data-operation-index':change.operationIndex},
       h('div',{class:'ng-ai-change-title'},h('span',{class:'ng-change-badge','data-operation':change.op},
         icon(update?'Pencil':'Plus'),tr(update?'Update':'Add')),
         h('div',{},h('h5',{},update?change.before.description:data.description),
           h('small',{},[moduleLabel(module),tr(fxLabel??names[change.entity]),period].filter(Boolean).join(' · ')))),
-      change.entity==='fx_projection'?h('p',{class:fundingCheck(data).status==='balanced'?'ng-caption':'ng-warning'},tr(fundingCheck(data).status==='balanced'?'Monthly funding reconciled':'Funding not reconciled — opening or flows missing')):null,
+      change.entity==='fx_projection'?h('p',{class:fundingStatus==='balanced'?'ng-caption':'ng-warning'},tr(fundingStatus==='balanced'?'Monthly funding reconciled':'Funding not reconciled — opening or flows missing')):null,
       change.entity==='fx_exchange'?h('p',{class:'ng-ai-links'},amount(cents(data.eur_received),'EUR')+' · '+
         (data.date?dateLabel(data.date):data.period?monthLabel(data.period):tr('Date unknown'))+
         (exchangeImpliedCost(data)===null?'':' · '+tr('Implied HKD cost')+' '+amount(exchangeImpliedCost(data),'HKD'))):null,
@@ -753,7 +754,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
           if(['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)){target[key]=input.read({validate:true});continue;}
           const value=input.value;
           target[key]=rule.type==='boolean'?input.checked:value===''&&rule.nullable?null:
-            ['shares','references','coordinates'].includes(rule.type)?JSON.parse(value):
+            ['shares','references','coordinates','fx-actions'].includes(rule.type)?JSON.parse(value):
             ['money','number'].includes(rule.type)&&value.trim()?Number(value):value;
         }
         saveDraft(JSON.stringify(revised,null,2));

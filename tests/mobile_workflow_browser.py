@@ -209,7 +209,7 @@ def check(page, url, width):
     copy.click()
     expect(dialog).to_have_attribute('data-ai-stage','paste')
     expect(button(dialog,'Paste from clipboard')).to_be_in_viewport()
-    assert page.evaluate('navigator.clipboard.readText()').find('one fx_exchange per confirmed transaction')>=0
+    assert page.evaluate('navigator.clipboard.readText()').find('Record each actual exchange separately')>=0
     no_overflow(page,'AI Import')
     print(f'{width}px: Home, aligned Budget and Trip costs, date shortcuts, FX and clipboard flow passed')
 

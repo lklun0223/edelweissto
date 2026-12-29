@@ -150,7 +150,7 @@ test('legacy FX records remain available and only planning fields appear in inst
   const context=conversationContext(legacy.next.records,{selected,modules});
   for(const mode of ['existing','new']){
     const prompt=conversationInstructions({modules,context,intent:'both',mode});
-    assert.match(prompt,/one fx_exchange per confirmed transaction/);
+    assert.match(prompt,/Record each actual exchange separately/);
     assert.match(prompt,/target_breakdown/);
     assert.match(prompt,/WeWa/);
     assert.match(prompt,/Old Wallet/);
@@ -290,9 +290,9 @@ test('FX monthly shared reserve deducts exchange and card settlement and rejects
   assert.equal(continued.next.records.filter(row=>row.entity==='fx_projection').length,2);
   await assert.rejects(()=>prepareBatch(result.next,batch(add('fx_projection',{...feb,opening_hkd:15000,reserve_hkd:12000}))),/previous month/);
   const text=conversationInstructions({modules:new Set(['fx']),context:conversationContext(result.next.records,{selected:new Set([row.id]),modules:new Set(['fx']),inventory:'details'}),mode:'existing',intent:'both'});
-  assert.match(text,/SINGLE shared expected closing HKD pool/);
-  assert.match(text,/not required columns/);
-  assert.match(text,/paying card statements/);
+  assert.match(text,/planned HKD pool/);
+  assert.match(text,/short exact labels/);
+  assert.match(text,/HKD only on REPAY/);
   assert.doesNotMatch(text,/Spending is never a balance or subtracted from the reserve/);
 });
 
@@ -317,7 +317,7 @@ test('FX spending breakdown reconciles by method and month and links Budget with
   await assert.rejects(()=>prepareBatch(initial.next,batch(make('2027-02',151,[first]))),/must add up exactly/);
   await assert.rejects(()=>prepareBatch(initial.next,batch(make('2027-02',150,[{...first,hkd_equivalent:149}]))),/native currency must equal amount/);
   const prompt=conversationInstructions({modules:new Set(['fx']),context:conversationContext(next.records,{selected:new Set(next.records.map(r=>r.id)),modules:new Set(['fx'])}),mode:'existing',intent:'both'});
-  assert.match(prompt,/budget_record_id/);assert.match(prompt,/item total MUST equal spending.amount/);
+  assert.match(prompt,/budget_record_id/);assert.match(prompt,/Workie computes all closing balances and totals/);
 });
 
 test('FX method identity combines holdings and purchases without combining native currencies',async()=>{
@@ -341,7 +341,7 @@ test('FX method identity combines holdings and purchases without combining nativ
   await assert.rejects(()=>prepareAIWithRates(emptyLedger(),batch(add('fx_projection',{...shared,spending:[{label:'Cash',amount:30,currency:'EUR',items:[{description:'Unresolved item',amount:30,budget_record_id:'not-a-real-item'}]}]})),fx),/existing Budget or Trip cost/);
   for(const mode of ['new','existing']){
     const prompt=conversationInstructions({modules:new Set(['fx']),context:conversationContext(result.next.records,{selected:new Set(result.next.records.map(r=>r.id)),modules:new Set(['fx'])}),mode,intent:'both'});
-    assert.match(prompt,/PAYMENT METHOD IDENTITY/);assert.match(prompt,/Do not append currency/);
-    assert.match(prompt,/balanced closing pools alone do not prove/);assert.match(prompt,/explicitly agreed split/);
+    assert.match(prompt,/short exact labels/);assert.match(prompt,/not invented accounts/);
+    assert.match(prompt,/Reconcile every active unpaid cost/);assert.match(prompt,/including split instalments/);
   }
 });

@@ -571,6 +571,7 @@ export function validateRelations(ledger, operations=new Map()) {
     });
   };
   for(const [id,check] of fundingChecks(ledger.records)){
+    if(check.status==='invalid')reject(check.error,'actions',id);
     if(check.status==='mismatch'){
       const delta=(expected,actual)=>((expected-actual)/100).toFixed(2);
       reject('Monthly funding does not balance. Expected minus stated closing: EUR '+delta(check.expectedEUR,check.closeEUR)+
@@ -703,7 +704,7 @@ export function validateRelations(ledger, operations=new Map()) {
       if(row.data.opening_as_of&&row.data.opening_as_of.slice(0,7)!==month)reject('Opening balance date must fall within the forecast month.','opening_as_of',row.id);
       if(fxMonths.has(month))reject('Edit the existing plan for this month.','period',row.id,fxMonths.get(month));
       fxMonths.set(month,row.id);
-      if(row.data.exchange_allocations){
+      if(row.data.exchange_allocations&&!Array.isArray(row.data.actions)){
         const parts=row.data.exchange_allocations;
         for(const [currency,key] of [['EUR','planned_eur'],['HKD','fx_cost_hkd']]){
           const allocated=parts.filter(item=>item.currency===currency).reduce((total,item)=>total+cents(item.amount),0);

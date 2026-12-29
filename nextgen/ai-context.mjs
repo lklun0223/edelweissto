@@ -28,6 +28,7 @@ export function importContext(rows,inventory=rows) {
         if(amounts.length)data[key]=amounts;
       }
     }
+    if(row.entity==='fx_projection'&&Array.isArray(data.actions)){for(const key of ['planned_eur','holdings','spending','reserve_hkd','opening_eur','fx_cost_hkd','exchange_allocations','funding_in','funding_out','cash_eur','bank_eur','allocations'])delete data[key];}
     if(row.entity==='balance'&&data.scope==='FX_HOLDINGS')delete data.account_id;
     if(linkedToTutoring)data.description='Record with private Work context';
     return {entity:row.entity,record_id:row.id,expected_revision:row.revision,data};
@@ -118,7 +119,7 @@ export function fxAuditContext(records,context,model,budget,complete){
     unallocated:budget.gap,unlinked_planned:budget.unlinkedForecast,unknown_amounts:budget.unknown,
     items:obligations.map(row=>({record_id:row.id,planned:row.planned,paid:row.paid,outstanding:row.cents,deposit:row.deposit,
       linked_payment_ids:row.paymentIds,linked_refund_ids:row.refundIds})),
-    differences:budget.differences,methods:budget.methods,excluded_trip_ids:model.scenarioExcludedTrips??[],excluded_cost_ids:model.scenarioExcludedCosts??[],excluded_forecast:budget.excludedForecast??[],
+    differences:budget.differences.map(({record_id,assigned,difference})=>({record_id,assigned,difference})),excluded_trip_ids:model.scenarioExcludedTrips??[],excluded_cost_ids:model.scenarioExcludedCosts??[],excluded_forecast:budget.excludedForecast??[],
   }:{status:'Partial FX selection. Do not claim a complete reconciliation. Request whole FX module.'};
   return {...context,references:[...context.references,...refs.filter(row=>!seen.has(row.record_id))],fxAudit:audit};
 }
@@ -145,6 +146,7 @@ const typeRules={
   coordinates:'coordinates: 2–500 verified [longitude,latitude] pairs; longitude −180…180, latitude −90…90.',
   shares:'shares: up to 50 {name,share,self} entries with distinct nonempty names. Nonempty lists total 1 and identify exactly one self:true.',
   references:'references: up to 100 distinct existing IDs or batch aliases as allowed for that field.',
+  'fx-actions':'Ordered monthly movements; see the FX instructions below. Each purchase names the cost, not the repayment.',
   'fx-label-amounts':'Labelled EUR balances: [{label,amount}], using the same distinct payment-method short labels as spending and target_breakdown. No currency suffixes.',
   'fx-method-spending':'Monthly method entries: [{label,amount,currency,items?:[{description,amount,budget_record_id?,eur_equivalent?,hkd_equivalent?}]}]. Use one entry per method and currency; reuse the exact same label as holdings when applicable. Sum items in method currency to amount; use exact existing cost IDs when known; omit unknown items/equivalents. Missing is not zero.',
   'fx-spending':'Labelled flows or spending: [{label,amount,currency}], using short labels and the appropriate currency; funding_in/out use EUR or HKD.',
@@ -157,7 +159,7 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
   const targets=context.selected.filter(row=>entities.includes(row.entity));
   const references=[...context.references,...context.selected.filter(row=>!entities.includes(row.entity))];
   const fxOnly=modules.size===1&&modules.has('fx');
-  const fieldsFor=entity=>fxOnly?fxAIFields(entity):aiImportRegistry[entity].fields;
+  const fieldsFor=entity=>modules.has('fx')&&entity==='fx_projection'||fxOnly?fxAIFields(entity):aiImportRegistry[entity].fields;
   const types=new Set(entities.flatMap(entity=>Object.values(fieldsFor(entity)).map(rule=>rule.type)));
   const relationshipFields=new Set(entities.flatMap(entity=>aiImportRegistry[entity].references.filter(key=>Object.hasOwn(fieldsFor(entity),key))));
   const relationshipTargets={
@@ -175,12 +177,12 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     'Workie batch headers (add confirmed operations before exporting)\n'+json({protocol:'workie-transfer',version:1,batch_id:batchId}),
     'Planning scope: '+[...modules].map(module=>planningModules[module]).join(', ')+'.',
     context.scenarioExcludedTrips?.length?'The user excluded these trip IDs from active funding; retain their original plans and actual payments: '+json(context.scenarioExcludedTrips):null,
-    context.fxAudit?'ALLOCATION AUDIT (Budget and Trips records below are READ-ONLY; only FX is writable). First explain the numerical gap between gross budget, recorded payments (including historic payments), unpaid planned allocations, and unallocated/overlapping amounts. Values in audit summary are HKD cents, not HKD dollars. Check by exact budget_record_id, original amount and currency, and linked actual payments. Identify unlinked entries and missing or duplicate allocations. Credit card purchases are costs; their settlements are HKD funding outflows, not additional costs. Currency exchange and cash withdrawals are transfers, not spending. Refundable deposits and refunds must be distinguished; do not silently exclude previously paid items or infer payment methods. Preserve the user’s confirmed plan, dates and exchange evidence; do not invent numbers to force an allocation gap to zero. Explain differences and ask before changing uncertain records. Only export confirmed FX edits; if a Budget or Trip source record needs correction, explain precisely which and ask for a separate import. Excluded trips retain actual payments but their future costs must not be allocated. Recalculate affected monthly forecasts and settlement timing with confirmation; do not erase real payments. Link cost records where known, but unlinked confirmed allocations are allowed; reconcile the overall active budget without forcing a one-to-one mapping. A balanced month does not prove the full budget is allocated. Audit summary: '+json(context.fxAudit):null,
+    context.fxAudit?'FUNDING PLAN (ALLOCATION AUDIT): Budget and Trips financial sources are read-only; only FX is writable. The summary below uses HKD cents; divide by 100 for HKD. Start with gross cost including paid items. Explain unallocated or overlapping costs, then plan monthly actions against exact IDs. Do not use a balancing plug or treat budget as bank cash. Use agreed funding dates and repayments. Existing monthly forecasts are reference only if no actions. '+json(context.fxAudit):null,
     'Only propose changes within this scope. Ignore earlier exports and selections. The Workie state below is current for this export. Ask only for specific missing records, revisions, links or field definitions. Never invent them.',
     'After confirmation and the command “Export Workie Changes”, return exactly one JSON object without Markdown or commentary. Use this batch ID once.',
     'Allowed operations: '+(intent==='both'?'ADD and UPDATE':intent.toUpperCase())+'.',
     aiBatchRules,
-    aiSequenceRules,
+    fxOnly?null:aiSequenceRules,
     intent!=='add'?aiUpdateRules:null,
     entities.includes('itinerary_stage')?aiTimeRules:null,
     intent!=='update'?'ADD format: {"op":"ADD","entity":"…","data":{…}}. Optional local_ref: unique lowercase alias matching [a-z][a-z0-9_-]{0,39}. Use "$ref:alias" only in relationship fields.':'',
@@ -204,14 +206,13 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     entities.includes('itinerary_stage')?'Each stage links to its Trip and has a unique active sequence. Link budget_item_id only to a cost of the same Trip. Use both endpoints for transport and one known location for a Stay. Use verified exact place names and countries, paired coordinates and sourced route geometry; omit unverified coordinates and geometry. Exact times need a location and IANA zone. Keep approximate duration separate and use local dates when exact times are unknown. Preserve planning and verified booking status independently. A stage does not create a payment.':'',
     entities.some(entity=>actuals.has(entity)&&entity!=='balance')?'Use actual dates for linked payments; never fabricate receipts. New linked payments default to BUDGET_ONLY. A refund inherits its original payment’s weekly treatment. Use TRACKED for a payment affecting weekly funds, and preserve existing weekly treatment unless instructed.':'',
     modules.has('fx')&&entities.some(entity=>aiImportModules.fx.includes(entity))?aiFxRules:'',
-    fxOnly&&intent!=='update'?'Example operations (replace the sample values with confirmed data): '+json([
-      {op:'ADD',entity:'fx_exchange',data:{description:'Confirmed exchange',eur_received:100,rate:8.46}},
-      {op:'ADD',entity:'fx_projection',data:{description:'Monthly plan',period:'2027-01',planned_eur:50,
-        opening_eur:205,opening_hkd:1600,fx_cost_hkd:425,
-        holdings:[{label:'EUR Cash',amount:80},{label:'Travel card',amount:150}],reserve_hkd:1000,
-        spending:[{label:'Travel card',amount:25,currency:'EUR',items:[{description:'Planned transport',amount:25,hkd_equivalent:212.5}]},{label:'WeWa',amount:175,currency:'HKD',items:[{description:'Planned food',amount:175,eur_equivalent:20.59}]}],
-        funding_in:[],funding_out:[{label:'EUR purchases',amount:25,currency:'EUR'},{label:'Card statement',amount:175,currency:'HKD'}]}},
-    ]):'',
+    fxOnly&&intent!=='update'?'Illustration only (do not import sample numbers): '+json([
+      {op:'ADD',entity:'fx_projection',data:{description:'January plan',period:'2027-01',opening_as_of:'2027-01-01',
+        opening_holdings:[{label:'Cash',amount:100},{label:'Citi GW',amount:200}],opening_hkd:2000,
+        actions:[{kind:'EXCHANGE',method:'Cash',description:'Cash exchange',currency:'EUR',amount:50,hkd_cost:420},
+          {kind:'PAY',method:'Cash',description:'Meal',currency:'EUR',amount:10,budget_record_id:'<existing cost ID>'},
+          {kind:'CREDIT',method:'WeWa',description:'Travel',currency:'HKD',amount:100,budget_record_id:'<existing cost ID>'}]}},
+    ]):'', 
 
     entities.includes('fx_quote')?'Use positive HKD per unit, actual observation date and reliable source. Check existing quotes before adding; conflicting quotes require review.':'',
     money&&modules.has('finance')&&!entities.includes('fx_quote')?'If an exchange-rate record is required, ask for the relevant Finance schema or have the rate added in Workie.':'',

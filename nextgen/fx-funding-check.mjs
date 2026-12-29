@@ -1,3 +1,4 @@
+import {projectFX} from './fx-plan-engine.mjs';
 // Planning only: HKD reserve and total EUR are separate currency pools. Named
 // spending suggestions are instructions, not a third pool of money.
 const cents=value=>typeof value==='number'&&Number.isSafeInteger(Math.round(value*100))?Math.round(value*100):null;
@@ -19,11 +20,12 @@ export function fundingCheck(data){
 }
 const index=period=>Number(period.slice(0,4))*12+Number(period.slice(5,7))-1;
 export function fundingChecks(records){
-  const rows=records.filter(row=>row.entity==='fx_projection').sort((a,b)=>a.data.period.localeCompare(b.data.period));
+  const rows=projectFX(records);
   const checks=new Map();
   let previous=null;
   for(const row of rows){
     const check=fundingCheck(row.data);
+    if(row.fxPlanStatus==='invalid'){check.status='invalid';check.error=row.fxPlanError;}
     // A current-month rebase to a stated later day is a deliberate new starting
     // point, not a fictitious bridge from last month's forecast.
     const rebase=row.data.opening_as_of?.slice(0,7)===row.data.period&&row.data.opening_as_of.slice(8)!=='01';

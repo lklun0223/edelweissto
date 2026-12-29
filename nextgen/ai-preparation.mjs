@@ -37,13 +37,19 @@ export async function prepareAIWithRates(ledger,text,{service,scope,modules=scop
     if(intent!=='both'&&intent!==change.op.toLowerCase())reject('This operation is outside the requested intent.');
     if(change.op==='UPDATE'&&selection&&!selection.has(change.record_id))reject('Select this record before updating it.');
     const operation=batch.operations[index],fields=operation.data??operation.changes;
-    if(change.entity==='fx_projection'&&Object.hasOwn(fields,'spending')){
-      for(const method of change.after.spending??[])for(const entry of method.items??[]){
+    if(change.entity==='fx_projection'){
+      const parts=Object.hasOwn(fields,'actions')?fields.actions:Object.hasOwn(fields,'spending')?
+        fields.spending.flatMap(method=>method.items??[]):[];
+      for(const entry of parts){
         if(!entry.budget_record_id)continue;
         const cost=proposedById.get(entry.budget_record_id);
         if(!cost||!['budget_item','trip_budget_item'].includes(cost.entity))
           reject('Planned spending must link to an existing Budget or Trip cost, not a parent trip or guessed ID.');
+        if(Object.hasOwn(fields,'actions')&&links&&!links.has(cost.id)&&!added.has(cost.id))
+          reject('Include the linked cost in the funding plan sharing scope.');
       }
+      if(Array.isArray(change.after.actions)&&!Object.hasOwn(fields,'actions')&&['holdings','spending','planned_eur','reserve_hkd','opening_eur','fx_cost_hkd','exchange_allocations','funding_in','funding_out'].some(key=>Object.hasOwn(fields,key)))
+        reject('This month uses actions. Change the actions rather than calculated balances.');
     }
     if(module==='fx'&&change.entity==='balance'&&Object.keys(fields).some(key=>!Object.hasOwn(fxAIFields('balance'),key)))
       reject('FX holdings are independent of account links.');

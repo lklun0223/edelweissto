@@ -1,3 +1,4 @@
+import {projectFX} from './fx-plan-engine.mjs';
 // Monthly spending allocations are planning references, not payments or balances.
 import {cents} from './ledger.mjs';
 import {paymentIdentity,paymentCurrencyKey} from './fx-method-labels.mjs';
@@ -7,7 +8,7 @@ export const equivalent=(item,currency,methodCurrency)=>currency===methodCurrenc
   cents(item[currency==='EUR'?'eur_equivalent':'hkd_equivalent']);
 export function methodAllocations(records,method,period=null,excludedCosts=null){
   const matching=entry=>paymentIdentity(entry.label)===paymentIdentity(method.label)&&(!method.currency||entry.currency===method.currency);
-  const projections=records.filter(row=>row.entity==='fx_projection'&&(!period||row.data.period===period)).sort((a,b)=>a.data.period.localeCompare(b.data.period));
+  const projections=projectFX(records).filter(row=>!period||row.data.period===period);
   const months=projections.flatMap(({data})=>(data.spending??[]).filter(matching).map(entry=>{
     if(!excludedCosts?.size||!entry.items?.length)return {period:data.period,...entry};
     const items=entry.items.filter(item=>!excludedCosts.has(item.budget_record_id));
@@ -38,7 +39,7 @@ export function methodAllocations(records,method,period=null,excludedCosts=null)
 }
 export function budgetAllocations(records,id){
   const groups=new Map();
-  for(const {data} of records.filter(row=>row.entity==='fx_projection')){
+  for(const {data} of projectFX(records)){
     for(const method of data.spending??[]){
       const key=methodKey(method.label,method.currency);
       for(const item of method.items??[]){

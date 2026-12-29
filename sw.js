@@ -76,6 +76,7 @@ const SHELL_PATHS = [
   "nextgen/fx-management.mjs",
   "nextgen/fx-funding-overview.mjs",
   "nextgen/fx-funding-check.mjs",
+  "nextgen/fx-plan-engine.mjs",
   "nextgen/fx-method-labels.mjs",
   "nextgen/fx-spending.mjs",
   "nextgen/fx-management.css",
