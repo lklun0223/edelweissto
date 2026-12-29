@@ -10,6 +10,8 @@ export const translations={
   'Budget and Trips financial records will be shared as read-only references. Only FX changes can be applied.':'預算及旅程的財務記錄將一併分享以供核對。只可匯入匯率兌換的修改。',
   'Monthly spending and balances':'本月各支付方式結餘及支出','Full-period allocation remaining':'各支付方式全期分配及剩餘額',
   'All month-end balances':'查看所有月底結餘',
+  'Opening → closing balance':'期初 → 期末結餘','Other net movement':'其他淨變動（推算）',
+  'Inferred from balances and planned spending, not a confirmed transfer.':'按結餘及計劃支出推算，並非已確認的轉帳。',
 
   'Recorded payments':'已記錄付款','Payment method':'支付方式','Recorded allocations':'已記錄分配',
   'Remaining budget':'剩餘預算','Check allocation differences':'核對各項分配',

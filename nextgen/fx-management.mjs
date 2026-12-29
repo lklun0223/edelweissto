@@ -423,6 +423,8 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
         position.reference?h('small',{class:'ng-prep-fx-reference'},tr('Reference only')+' · '+position.reference.data.as_of):null)));
 }
 
+let allMonthBalancesOpen=false;
+let fullPeriodAllocationOpen=false;
 export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton,auditAllocation}){
   const position=fxPosition(ledger,openingRate),info=position.plan?.data??{};
   const accountName=id=>ledger.records.find(row=>row.id===id)?.data.description;
@@ -509,6 +511,13 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
       ],'ng-fx-flow-lines');
       const month=months.find(item=>item.row.id===row.id);
       const eur=month.projected.length?sum(month.projected.map(item=>item.balance)):null;
+      const [year,monthNumber]=key.split('-').map(Number);
+      const previousPeriod=new Date(Date.UTC(year,monthNumber-2,1)).toISOString().slice(0,7);
+      const prior=months.find(item=>item.row.data.period===previousPeriod);
+      const previousBalances=prior?.projected??[];
+      const fullPeriodDetails=budgetView?.details?h('details',{class:'ng-fx-month-method-details',open:fullPeriodAllocationOpen,
+        ontoggle:event=>{if(event.currentTarget.isConnected)fullPeriodAllocationOpen=event.currentTarget.open;}},
+        h('summary',{},tr('Full-period allocation remaining')),budgetView.details):null;
       const inner=h('div',{class:'ng-fx-flow-grid'},
         h('section',{},h('strong',{},'EUR'),flowGroup('EUR',data.opening_eur,data.planned_eur,eur)),
         h('section',{},h('strong',{},tr('HKD Reserved Funds')),flowGroup('HKD',data.opening_hkd,data.fx_cost_hkd,cents(data.reserve_hkd))));
@@ -518,14 +527,25 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
         breakdown.length?h('section',{class:'ng-fx-destination-list'},h('h5',{},tr('Exchange destinations')),...breakdown):null,
         h('section',{class:'ng-fx-purchase-list'},h('h5',{},tr('Monthly spending and balances')),
           h('small',{},tr('Purchases are not added again to HKD settlements.')),
-          h('div',{class:'ng-fx-month-method-grid'},h('small',{},tr('Payment method')),h('small',{},tr('Closing balance')),h('small',{},tr('Planned spending')),
+          h('div',{class:'ng-fx-month-method-grid'},h('small',{},tr('Payment method')),h('small',{},tr('Opening → closing balance')),h('small',{},tr('Planned spending')),
             ...[...new Map([...month.projected.map(item=>item.name??item.label),...(data.spending??[]).map(item=>item.label)].map(label=>[paymentIdentity(label),label])).values()].map(label=>{
               const holding=month.projected.find(item=>paymentIdentity(item.name??item.label)===paymentIdentity(label));
               const entries=(data.spending??[]).filter(item=>paymentIdentity(item.label)===paymentIdentity(label));
-              return [h('span',{},label),holding?money(holding.balance,'EUR'):'—',
+              const previous=previousBalances.find(item=>paymentIdentity(item.name??item.label)===paymentIdentity(label));
+              const eurSpend=entries.filter(item=>item.currency==='EUR');
+              const net=holding?.balance!=null&&previous?.balance!=null&&eurSpend.length===1?
+                holding.balance-previous.balance+cents(eurSpend[0].amount):null;
+              const anySpending=months.some(month=>month.row.data.spending?.some(item=>paymentIdentity(item.label)===paymentIdentity(label)));
+              return [anySpending?h('button',{type:'button',class:'ng-fx-spending-link ng-fx-month-method-name',
+                'aria-label':label+' · '+tr('All months'),onclick:event=>openSpending({label,display:label},null,event.currentTarget)},label):h('span',{},label),
+                holding?h('span',{class:'ng-fx-month-balance-change'},
+                  previous?.balance!=null?h('small',{},money(previous.balance,'EUR'),' →'):null,
+                  h('strong',{},money(holding.balance,'EUR')),
+                  net!==null&&net!==0?h('small',{class:'ng-fx-inferred-flow',title:tr('Inferred from balances and planned spending, not a confirmed transfer.')},
+                    (net>0?'+':'−')+new Intl.NumberFormat(ledger.settings.language,{style:'currency',currency:'EUR'}).format(Math.abs(net)/100),' ',tr('Other net movement')):null):'—',
                 h('span',{},...entries.map(item=>h('button',{type:'button',class:'ng-fx-spending-link',onclick:event=>openSpending({label:item.label,currency:item.currency,display:item.label},key,event.currentTarget)},money(cents(item.amount),item.currency))),!entries.length?'—':null)];
             }).flat())),
-        budgetView?.details?h('details',{class:'ng-fx-month-method-details'},h('summary',{},tr('Full-period allocation remaining')),budgetView.details):null,
+        fullPeriodDetails,
         data.opening_as_of?h('p',{class:'ng-caption'},tr('Opening balance date')+' · '+compactDate(data.opening_as_of)):null,
         data.reference_cost_hkd!=null?h('p',{class:'ng-caption'},tr('Historical reference'),' · ',money(cents(data.reference_cost_hkd),'HKD')):null,
         data.note?h('p',{class:'ng-caption'},data.note):null].filter(Boolean));
@@ -640,7 +660,7 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
         position.projections.some(item=>item.total>0)?h('div',{'data-fx-reference-slot':'missing'},skeleton?.(),
           h('div',{class:'ng-fx-reference-fallback'},h('p',{class:'ng-caption'},tr('Reference unavailable')),
             retryRate(),button(tr('Add EUR/HKD rate'),rateRecovery,'secondary'))):null,
-      monthlyTable?h('details',{class:'ng-fx-all-months'},h('summary',{},tr('All month-end balances')),
+      monthlyTable?h('details',{class:'ng-fx-all-months',open:allMonthBalancesOpen,ontoggle:event=>{if(event.currentTarget.isConnected)allMonthBalancesOpen=event.currentTarget.open;}},h('summary',{},tr('All month-end balances')),
         h('p',{class:'ng-caption ng-fx-table-legend'},tr('Month-end balances · Planned spending · HKD reserve includes exchanges and card repayment')),monthlyTable):
         h('p',{class:'ng-empty'},tr('No monthly exchanges planned.'))));
     const rateLabel=value=>value==null?unrecordedValue(h,tr):

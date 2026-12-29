@@ -131,7 +131,8 @@ def verify(page, url, dark):
     assert len(set(page.locator('.ng-fx-point-label').evaluate_all("els=>els.map(el=>el.dataset.month)"))) >= 2
     page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
     assert page.locator('.ng-fx-point-labels').evaluate_all("""plots=>plots.every(plot=>{const boxes=[...plot.children].map(el=>el.getBoundingClientRect());return boxes.every((a,i)=>boxes.slice(i+1).every(b=>a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1))})""")
-    page.locator('.ng-fx-all-months > summary').click()
+    if page.locator('.ng-fx-all-months').get_attribute('open') is None:
+        page.locator('.ng-fx-all-months > summary').click()
     month_row.locator('[data-fx-spending-amount="WeWa"]').click()
     breakdown=page.locator('.ng-fx-breakdown[open]')
     expect(breakdown).to_contain_text('Breakdown not provided')
@@ -190,11 +191,13 @@ def verify(page, url, dark):
     import_batch(page,'Existing chat',[executable],lambda dialog:
         expect(dialog.get_by_text('Monthly funding reconciled',exact=True)).to_be_visible())
     forecast_row=page.locator(f'#ng-fx-monthly tr[data-period="{period}"]')
-    page.locator('.ng-fx-all-months > summary').click()
+    if page.locator('.ng-fx-all-months').get_attribute('open') is None:
+        page.locator('.ng-fx-all-months > summary').click()
     forecast_row.locator('.ng-fx-month-open').click()
     panel=page.locator('.ng-fx-month-funding')
     expect(panel).to_contain_text('Monthly funding reconciled')
     expect(panel.locator('.ng-fx-destination-list')).to_contain_text('Travel cash')
+    expect(panel.locator('.ng-fx-month-method-name')).to_contain_text('New method')
     expect(panel.locator('.ng-fx-destination-list')).to_contain_text('168.00')
     expect(page.locator('.ng-fx-envelope')).to_contain_text('Full exchange budget')
     expect(page.locator('.ng-fx-envelope [data-budget-period="2030-02"]')).to_have_attribute('aria-pressed','true')
@@ -209,6 +212,7 @@ def verify(page, url, dark):
     later=new('fx_projection',description='Later allocation',period='2030-03',spending=[{'label':'New method','amount':80,'currency':'HKD','items':[{'description':cost['data']['description'],'budget_record_id':cost['id'],'amount':80,'eur_equivalent':9.5}]}])
     import_batch(page,'Existing chat',[later],lambda dialog:
         expect(dialog.locator('.ng-ai-new-details').first).to_be_visible())
+    expect(page.locator('.ng-fx-all-months')).to_have_attribute('open','')
     forecast_row.locator('[data-fx-spending-amount="New method"]').click()
     expect(breakdown).to_contain_text('Synthetic transport')
     expect(breakdown.locator('footer')).to_contain_text('250.00')
