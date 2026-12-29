@@ -104,6 +104,25 @@ export function conversationContext(records,{selected,modules,related=false,inve
     references:detailed.filter(row=>!explicitIds.has(row.record_id)),identities,coverage};
 }
 
+// Explicit allocation audit: financial source records are references, never writable targets.
+export function fxAuditContext(records,context,model,budget,complete){
+  const obligations=model.obligations??[];
+  const ids=new Set(obligations.flatMap(row=>[row.id,...(row.paymentIds??[]),...(row.refundIds??[])]));
+  const costs=records.filter(row=>ids.has(row.id));
+  for(const row of costs)if(row.data.trip_id)ids.add(row.data.trip_id);
+  const allowed=new Set(['description','category','currency','amount','planned_amount','budget_amount','current_amount','original_amount','date','period','trip_id','budget_item_id','related_id','kind','status','payment_method','payment_instrument','settlement_hkd','completed_on','refundability','refundable','refundable_amount','recommended_payment_methods','state','obligation_status','frequency','start_date','end_date','due_date','share','participants','scenario','priority']);
+  const refs=importContext(records.filter(row=>ids.has(row.id)),records).map(row=>({...row,data:Object.fromEntries(Object.entries(row.data).filter(([key])=>allowed.has(key)))}));
+  const seen=new Set([...context.selected,...context.references,...context.identities].map(row=>row.record_id));
+  const audit=complete?{
+    unit:'HKD cents',gross:budget.gross,recorded_paid:budget.paid,allocated_unpaid:budget.allocated-budget.paid,
+    unallocated:budget.gap,unlinked_planned:budget.unlinkedForecast,unknown_amounts:budget.unknown,
+    items:obligations.map(row=>({record_id:row.id,planned:row.planned,paid:row.paid,outstanding:row.cents,deposit:row.deposit,
+      linked_payment_ids:row.paymentIds,linked_refund_ids:row.refundIds})),
+    differences:budget.differences,methods:budget.methods,
+  }:{status:'Partial FX selection. Do not claim a complete reconciliation. Request whole FX module.'};
+  return {...context,references:[...context.references,...refs.filter(row=>!seen.has(row.record_id))],fxAudit:audit};
+}
+
 export function conversationEntities(modules,intent,selected) {
   const scoped=[...new Set([...modules].flatMap(module=>aiImportModules[module]??[]))];
   if(intent!=='update')return scoped;
@@ -155,6 +174,7 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
   const sections=[
     'Workie batch headers (add confirmed operations before exporting)\n'+json({protocol:'workie-transfer',version:1,batch_id:batchId}),
     'Planning scope: '+[...modules].map(module=>planningModules[module]).join(', ')+'.',
+    context.fxAudit?'ALLOCATION AUDIT (Budget and Trips records below are READ-ONLY; only FX is writable). First explain the numerical gap between gross budget, recorded payments (including historic payments), unpaid planned allocations, and unallocated/overlapping amounts. Values in audit summary are HKD cents, not HKD dollars. Check by exact budget_record_id, original amount and currency, and linked actual payments. Identify unlinked entries and missing or duplicate allocations. Credit card purchases are costs; their settlements are HKD funding outflows, not additional costs. Currency exchange and cash withdrawals are transfers, not spending. Refundable deposits and refunds must be distinguished; do not silently exclude previously paid items or infer payment methods. Preserve the user’s confirmed plan, dates and exchange evidence; do not invent numbers to force an allocation gap to zero. Explain differences and ask before changing uncertain records. Only export confirmed FX edits; if a Budget or Trip source record needs correction, explain precisely which and ask for a separate import. A balanced month does not prove the full budget is allocated. Audit summary: '+json(context.fxAudit):null,
     'Only propose changes within this scope. Ignore earlier exports and selections. The Workie state below is current for this export. Ask only for specific missing records, revisions, links or field definitions. Never invent them.',
     'After confirmation and the command “Export Workie Changes”, return exactly one JSON object without Markdown or commentary. Use this batch ID once.',
     'Allowed operations: '+(intent==='both'?'ADD and UPDATE':intent.toUpperCase())+'.',

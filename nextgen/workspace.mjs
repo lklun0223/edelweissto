@@ -3596,7 +3596,7 @@ function transferDialog(title,body,{quick=false,onDismiss,inlineHost=null}={}) {
 function aiImportAction(scope='all',{display,...options}={}) {
   return actionButton('AI Import','import',()=>openAIImport(scope,options),{display});
 }
-function openAIImport(scope='all',{onDismiss,tripId,startAt}={}) {
+function openAIImport(scope='all',{onDismiss,tripId,startAt,fxAudit=false}={}) {
   if(migrationRequired){say('Review existing records before importing AI changes.',true);return;}
   const reviewDate=(date,options)=> /^\d{4}-\d{2}-\d{2}$/.test(date??'')&&Number.isFinite(Date.parse(date))?
     compactDate(date,options):tr('Date pending');
@@ -3607,10 +3607,10 @@ function openAIImport(scope='all',{onDismiss,tripId,startAt}={}) {
     getLedger:()=>ledger,readDraft:()=>seed,
     rateService:fxService,save:(next,id)=>save(next,'Apply Workie Transfer '+id),
     onDone:revision=>showUndo(revision,tr('Changes saved on this device.')),
-    onView:showImportedRecord,onResume:async(resumeScope,resumeTrip)=>{
+    onView:showImportedRecord,onResume:async(resumeScope,resumeTrip,resumeAudit)=>{
       await close(undefined,{returnToSetup:false});
-      openAIImport(resumeScope,{tripId:resumeTrip,startAt:'paste'});
-    },initialScope:scope,tripId,startAt,
+      openAIImport(resumeScope,{tripId:resumeTrip,startAt:'paste',fxAudit:resumeAudit});
+    },initialScope:scope,tripId,startAt,fxAudit,
     itineraryReviewSample:samplePreview&&scope==='trips'?sampleAssets?.mountItineraryReviewSample:null,
   }),{quick:true,onDismiss});
 }
@@ -5631,7 +5631,7 @@ function preDeparture() {
     else if(prepTool==='fx'){
       headerActions().append(aiImportAction('fx',{display:'AI Import'}));
       content.append(fxManagement({ledger,model:displayModel(),openingRate:displayQuote(ledger,'EUR'),h,tr,moneyText,compactDate,
-        editAction,button,edit,editExchange:editFxTransaction,remove,skeleton:()=>workspaceSkeleton(h,'rates',tr('Checking rates…')),
+        editAction,button,edit,editExchange:editFxTransaction,remove,auditAllocation:()=>openAIImport('fx',{startAt:'prepare',fxAudit:true}),skeleton:()=>workspaceSkeleton(h,'rates',tr('Checking rates…')),
         rateRecovery:()=>showSection('Settings','exchange-rates'),
         retryRate:()=>retryReference('Retry',()=>Boolean(displayQuote(ledger,'EUR')))}));
     }

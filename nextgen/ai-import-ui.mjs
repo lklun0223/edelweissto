@@ -5,12 +5,13 @@ import {TransferSyntaxError,aiImportRegistry,parseWtp,schema,aiImportLimits,aiMo
 import {importScopes,transferExample,describeAIImportFailure} from './wtp-prompt.mjs';
 import {cents,paymentValue,prepareAIImport,today,weeklyBalanceEffect} from './ledger.mjs';
 import {budgetBreakdown,planPosition,planningModel,refundableMetrics,travelCapacity} from './product-finance.mjs';
-import {valuationLedger} from './rates.mjs';
+import {valuationLedger,displayQuote} from './rates.mjs';
 import {sundayHistory} from './weekly-settlement.mjs';
 import {replaceMotion,stopMotion} from './interaction.mjs';
-import {conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
+import {fxAuditContext,conversationContext,conversationEntities,conversationInstructions,planningModules} from './ai-context.mjs';
 import {dialogTransform} from './live-motion.mjs';
-import {fxLabelEditor,exchangeImpliedCost} from './fx-management.mjs';
+import {fxLabelEditor,exchangeImpliedCost,fxPosition} from './fx-management.mjs';
+import {paymentBudgetOverview} from './fx-funding-overview.mjs';
 import {fundingCheck} from './fx-funding-check.mjs';
 
 const paymentTypes=new Set(['expense','bill_payment']);
@@ -68,7 +69,7 @@ function financialProjection(current,after,changes) {
 }
 
 export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fieldValue,amount,dateLabel,
-  getLedger,readDraft,save,onDone,onView,onResume,rateService,initialScope='all',tripId=null,startAt='choice',itineraryReviewSample=null}) {
+  getLedger,readDraft,save,onDone,onView,onResume,rateService,initialScope='all',tripId=null,startAt='choice',itineraryReviewSample=null,fxAudit=false}) {
   host.classList.add('ng-ai-import');
   host.lang=getLedger().settings.language??'en';
   if(!own(importScopes,initialScope))initialScope='all';
@@ -76,7 +77,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const footer=h('footer',{class:'ng-scoped-apply ng-ai-footer'});
   const steps=h('ol',{class:'ng-import-steps','aria-label':tr('Import stages')},
     ...['Prepare','Response','Review'].map(label=>h('li',{},h('i',{'aria-hidden':'true'}),tr(label))));
-  const scopeKey='workie-ai-session-v2:',key=JSON.stringify([initialScope,tripId]);
+  const scopeKey='workie-ai-session-v2:',key=JSON.stringify([initialScope,tripId,...(fxAudit?['allocation-audit']:[])]);
   const pendingKey='workie-ai-pending-response-v2';
   const readSession=(id=key)=>{try{return JSON.parse(localStorage.getItem(scopeKey+id))??{};}catch{return {};}};
   const saved=readSession(),seed=readDraft();
@@ -135,8 +136,8 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     try{
       const pending=localStorage.getItem(pendingKey);
       if(pending&&pending!==key&&onResume){
-        const state=readSession(pending),[scope,trip]=JSON.parse(pending);
-        if(own(importScopes,scope)&&(state.draft||state.authorized))other=()=>onResume(scope,trip);
+        const state=readSession(pending),[scope,trip,kind]=JSON.parse(pending);
+        if(own(importScopes,scope)&&(state.draft||state.authorized))other=()=>onResume(scope,trip,kind==='allocation-audit');
       }
     }catch{}
     const box=h('section',{class:'ng-ai-choices','aria-label':tr('AI import actions')},
@@ -170,7 +171,13 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     return new Set(records.filter(row=>!excluded.has(row.id)&&(isExtra(row)||
       scopes.has(moduleOf(row))&&(!partial||selection.has(row.id)))).map(row=>row.id));
   }
-  const buildContext=()=>conversationContext(getLedger().records,{selected:includedIds(),modules:scopes,inventory,related,excluded});
+  const buildContext=()=>{
+    const ledger=getLedger(),base=conversationContext(ledger.records,{selected:includedIds(),modules:scopes,inventory,related,excluded});
+    if(!fxAudit||!scopes.has('fx'))return base;
+    const model=projected(ledger),rate=displayQuote(ledger,'EUR')?.rate,projections=fxPosition(ledger).projections;
+    const complete=base.coverage.every(item=>item.details===item.eligible)&&!partial&&!excluded.size;
+    return fxAuditContext(ledger.records,base,model,paymentBudgetOverview(model,projections,ledger,rate),complete);
+  };
   const authorize=()=>{
     const {selected,references,identities}=buildContext();
     return {modules:[...scopes],intent,ids:[...includedIds()],links:[...selected,...references,...identities].map(row=>row.record_id)};
@@ -302,6 +309,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     exportPreview.addEventListener('toggle',()=>{if(exportPreview.isConnected)previewOpen=exportPreview.open;});
     const body=h('section',{class:'ng-ai-selection-workspace'},
       h('div',{class:'ng-ai-section-head'},h('h3',{tabindex:'-1'},tr('Prepare for AI'))),
+      fxAudit?h('p',{class:'ng-caption ng-ai-allocation-audit'},tr('Budget and Trips financial records will be shared as read-only references. Only FX changes can be applied.')):null,
       h('div',{class:'ng-ai-scope-line'},planning),
       h('div',{class:'ng-ai-prepare-grid'},
         h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},
@@ -779,5 +787,5 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   }
 
   host.append(area,footer);
-  if(startAt==='paste')paste();else choices();
+  if(startAt==='paste')paste();else if(startAt==='prepare')prepare();else choices();
 }

@@ -45,3 +45,23 @@ test('destinations may not exceed exchange total',async()=>{
   const raw=JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations:[{op:'ADD',entity:'fx_projection',data}]});
   await assert.rejects(()=>prepareBatch(emptyLedger(),raw),/Exchange allocations must not exceed/);
 });
+
+import {conversationContext,fxAuditContext,conversationInstructions} from '../nextgen/ai-context.mjs';
+test('explicit FX allocation audit includes financial records only as read-only context',()=>{
+  const cost={id:'budget',entity:'budget_item',revision:3,data:{description:'Synthetic insurance',currency:'EUR',amount:85.80,category:'OTHERS',note:'private note'}};
+  const payment={id:'paid',entity:'expense',revision:2,data:{description:'Synthetic payment',amount:85.8,currency:'EUR',date:'2026-12-19',payment_instrument:'GW',budget_item_id:'budget'}};
+  const fx={id:'fx',entity:'fx_projection',revision:1,data:{description:'Synthetic month',period:'2027-01'}};
+  const records=[cost,payment,fx,{id:'other',entity:'expense',revision:1,data:{description:'Unrelated private expense',amount:100,currency:'HKD'}}];
+  const modules=new Set(['fx']),base=conversationContext(records,{selected:new Set(['fx']),modules});
+  assert.equal(base.references.length,0);
+  const budget={gross:8000000,paid:1000000,allocated:4000000,gap:4000000,unlinkedForecast:5000,unknown:[],methods:[],differences:[]};
+  const audit=fxAuditContext(records,base,model,budget,true);
+  assert.deepEqual(audit.selected.map(x=>x.record_id),['fx']);
+  assert.deepEqual(audit.references.map(x=>x.record_id),['budget','paid']);
+  assert.equal(audit.references[0].data.note,undefined);
+  const text=conversationInstructions({modules,intent:'both',mode:'existing',context:audit,batchId:'test'});
+  assert.match(text,/ALLOCATION AUDIT/);assert.match(text,/only FX is writable/);
+  assert.match(text,/Synthetic insurance/);assert.doesNotMatch(text,/Unrelated private expense|private note/);
+  assert.equal(audit.fxAudit.allocated_unpaid,3000000);
+  assert.equal(fxAuditContext(records,base,model,budget,false).fxAudit.gross,undefined);
+});

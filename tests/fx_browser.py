@@ -131,6 +131,7 @@ def verify(page, url, dark):
     assert len(set(page.locator('.ng-fx-point-label').evaluate_all("els=>els.map(el=>el.dataset.month)"))) >= 2
     page.evaluate("()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)))")
     assert page.locator('.ng-fx-point-labels').evaluate_all("""plots=>plots.every(plot=>{const boxes=[...plot.children].map(el=>el.getBoundingClientRect());return boxes.every((a,i)=>boxes.slice(i+1).every(b=>a.right<=b.left+1||b.right<=a.left+1||a.bottom<=b.top+1||b.bottom<=a.top+1))})""")
+    page.locator('.ng-fx-all-months > summary').click()
     month_row.locator('[data-fx-spending-amount="WeWa"]').click()
     breakdown=page.locator('.ng-fx-breakdown[open]')
     expect(breakdown).to_contain_text('Breakdown not provided')
@@ -167,6 +168,18 @@ def verify(page, url, dark):
     assert all('date' not in row['data'] and 'hkd_paid' not in row['data'] for row in saved if row['entity']=='fx_exchange')
     assert next(row for row in saved if row['id']==plan['id'])['data']['allocations']==plan['data']['allocations']
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth')
+    button(page,'Check allocations with AI').click()
+    audit=page.locator('.ng-ai-import')
+    expect(audit).to_have_attribute('data-ai-stage','prepare')
+    expect(audit).to_contain_text('Budget and Trips financial records will be shared as read-only references.')
+    button(audit,'Copy Instructions').click()
+    expect(audit).to_have_attribute('data-ai-stage','paste')
+    audit_prompt=page.evaluate('navigator.clipboard.readText()')
+    for rule in ('ALLOCATION AUDIT','only FX is writable','Included reference context (read only)','unallocated'):
+        assert rule in audit_prompt,rule
+    assert 'Planning scope: FX Management.' in audit_prompt
+    page.keyboard.press('Escape')
+    expect(audit).to_have_count(0)
     # An independent future planning month must be an executable funding bridge, not a pile of balances.
     period='2030-02'
     cost=next(row for row in records(page) if row['entity']=='budget_item')
@@ -177,6 +190,7 @@ def verify(page, url, dark):
     import_batch(page,'Existing chat',[executable],lambda dialog:
         expect(dialog.get_by_text('Monthly funding reconciled',exact=True)).to_be_visible())
     forecast_row=page.locator(f'#ng-fx-monthly tr[data-period="{period}"]')
+    page.locator('.ng-fx-all-months > summary').click()
     forecast_row.locator('.ng-fx-month-open').click()
     panel=page.locator('.ng-fx-month-funding')
     expect(panel).to_contain_text('Monthly funding reconciled')

@@ -367,3 +367,36 @@ button.ng-fx-envelope-row:hover,button.ng-fx-envelope-row[aria-pressed=true]{bac
 .ng-fx-envelope-audit-grid>*{padding:.3rem 0;border-bottom:1px solid var(--product-line);min-width:0;overflow-wrap:anywhere}
 .ng-fx-envelope-audit-grid>*:not(:nth-child(3n+1)){text-align:end}
 @media(max-width:660px){.ng-fx-envelope-track i span{display:none}.ng-fx-envelope-audit-grid{font-size:.72rem}}
+
+/* One destination goal, one selected-month workspace. */
+.ng-fx-goal-dashboard{display:grid;gap:.75rem}
+.ng-fx-goal-dashboard .ng-finance-panel-heading{margin:0}
+.ng-fx-goal-total{font-size:clamp(1.65rem,3vw,2.55rem);font-weight:650;letter-spacing:-.045em;font-variant-numeric:tabular-nums;line-height:1.15}
+.ng-fx-goal-split{display:flex;flex-wrap:wrap;gap:.45rem 1.15rem;color:var(--product-muted);font-size:.85rem}
+.ng-fx-goal-track{height:9px;background:color-mix(in srgb,var(--product-line) 65%,transparent);border-radius:4px;overflow:hidden}
+.ng-fx-goal-track i{display:block;height:100%;background:#8fb5a3;border-radius:4px}
+.ng-fx-goal-pair{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1rem}
+.ng-fx-goal-pair>div{display:grid;gap:.3rem;align-content:start;min-width:0}
+.ng-fx-goal-pair>div:last-child{text-align:end}
+.ng-fx-goal-pair small,.ng-fx-goal-secondary dt,.ng-fx-goal-secondary small{color:var(--product-muted);font-size:.78rem}
+.ng-fx-goal-pair strong{font-size:clamp(1.15rem,2vw,1.65rem);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ng-fx-goal-meta{display:flex;align-items:center;flex-wrap:wrap;gap:.3rem .5rem;color:var(--product-muted);font-size:.72rem}
+.ng-fx-goal-secondary{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem 1rem;border-top:1px solid var(--product-line);padding-top:.85rem;margin:.2rem 0 0}
+.ng-fx-goal-secondary>div{display:grid;gap:.3rem;align-content:start;min-width:0}
+.ng-fx-goal-secondary dd{margin:0;font-weight:600;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.ng-fx-allocation-explanation{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}
+.ng-fx-allocation-explanation p{flex:1 1 15rem;margin:0}
+.ng-fx-budget-chart,.ng-fx-all-months,.ng-fx-month-method-details{border-top:1px solid var(--product-line);padding-top:.65rem;min-width:0}
+.ng-fx-budget-chart>summary,.ng-fx-all-months>summary,.ng-fx-month-method-details>summary{cursor:pointer;font-size:.84rem;font-weight:600;padding:.3rem 0 .55rem}
+.ng-fx-budget-chart[open]>summary{margin-bottom:.5rem}
+.ng-fx-month-workspace{border:1px solid var(--product-line);border-radius:10px;padding:clamp(.7rem,1.7vw,1.2rem);display:grid;gap:.45rem;min-width:0;margin-top:1rem}
+.ng-fx-month-workspace .ng-fx-month-funding{margin:0;border:0;padding:.35rem 0}
+.ng-fx-chart-legend{justify-content:flex-end}
+.ng-fx-month-method-grid{display:grid!important;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.35fr);gap:0 .6rem!important;align-items:center;font-size:.83rem;font-variant-numeric:tabular-nums}
+.ng-fx-month-method-grid>*{padding:.46rem 0;border-bottom:1px solid var(--product-line);min-width:0;overflow-wrap:anywhere}
+.ng-fx-month-method-grid>*:not(:nth-child(3n+1)){text-align:end;justify-self:stretch}
+.ng-fx-month-method-grid>span:nth-child(3n){display:flex;flex-direction:column;align-items:flex-end}
+.ng-fx-envelope-audit-grid{grid-template-columns:minmax(4rem,1.7fr) repeat(3,minmax(0,1fr))}
+.ng-fx-envelope-audit-grid>*{text-align:end}
+.ng-fx-envelope-audit-grid>*:nth-child(4n+1){text-align:start}
+@media(max-width:660px){.ng-fx-goal-secondary{grid-template-columns:repeat(2,minmax(0,1fr))}.ng-fx-month-method-grid{font-size:.75rem}.ng-fx-goal-pair{gap:.5rem}}

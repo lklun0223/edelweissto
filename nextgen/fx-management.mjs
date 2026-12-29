@@ -287,14 +287,14 @@ function fundingTimeline({h,tr,ledger,months,holdings,reserveAccount,hasAggregat
     }
     onSelect(key);
   }
-  const panel=h('section',{class:'ng-fx-timeline'},
-    h('div',{class:'ng-fx-timeline-tools'},h('div',{class:'ng-fx-month-navigation'},previous,periodTitle,next),
+  const controls=h('div',{class:'ng-fx-timeline-tools'},h('div',{class:'ng-fx-month-navigation'},previous,periodTitle,next));
+  const panel=h('section',{class:'ng-fx-timeline'},h('div',{class:'ng-fx-timeline-tools ng-fx-chart-legend'},
       h('span',{},h('i',{class:'ng-fx-key-actual'}),tr('Actual snapshot'),' · ',h('i',{class:'ng-fx-key-forecast'}),tr('Forecast'))),
     chart('EUR account balances','EUR',euro));
-  return {panel,select,active};
+  return {panel,controls,select,active};
 }
 
-function paymentBudgetView({budget,h,tr,money,periodLabel,onSelect}){
+function paymentBudgetView({budget,h,tr,money,periodLabel,onSelect,auditAllocation,button}){
   const colors=['#b9c9b1','#b2c6d3','#ead9a9','#d6b6bc','#c6b9d7','#b7ceca','#d9c8b0'];
   const palette=new Map(budget.methods.map((method,i)=>[method.key,colors[i%colors.length]]));
   const gap=budget.gap;
@@ -316,31 +316,31 @@ function paymentBudgetView({budget,h,tr,money,periodLabel,onSelect}){
     const point=budget.points.find(item=>item.period===period);
     for(const row of rows)row.setAttribute('aria-pressed',String(row.dataset.budgetPeriod===period));
     if(!point){details.replaceChildren();return;}
-    details.replaceChildren(h('h5',{},periodLabel(period)),
+    details.replaceChildren(h('h5',{},tr('Remaining budget by payment method')),
       h('div',{class:'ng-fx-envelope-detail-grid'},
         h('span',{},tr('Payment method')),h('span',{},tr('Full allocation')),h('span',{},tr('Cumulative spending')),h('span',{},tr('Remaining allocation')),
-        ...point.rows.flatMap(method=>[label(method),money(method.total,'HKD'),money(method.used,'HKD'),money(method.remaining,'HKD')])),
-      h('p',{class:'ng-caption'},tr('HKD reserve (separate from spending allocation)'),' · ',money(point.reserve,'HKD')));
+        ...point.rows.flatMap(method=>[label(method),money(method.total,'HKD'),money(method.used,'HKD'),money(method.remaining,'HKD')])));
   }
   const panel=h('section',{class:'ng-fx-envelope','aria-label':tr('Full exchange budget')},
     h('header',{},h('h4',{},tr('Full exchange budget')),h('strong',{},money(budget.gross,'HKD'))),
     h('p',{class:'ng-caption'},tr('Includes Budget and Trips, including earlier payments. Remaining allocation is not a bank balance.')),
     h('div',{class:'ng-fx-envelope-metrics'},
       h('span',{},h('small',{},tr('Recorded payments')),h('b',{},money(budget.paid,'HKD'))),
-      h('span',{},h('small',{},tr('Recorded allocations')),h('b',{},money(budget.allocated,'HKD'))),
+      h('span',{},h('small',{},tr('Allocated unpaid costs')),h('b',{},money(budget.allocated-budget.paid,'HKD'))),
       h('span',{},h('small',{},tr(gap!==null&&gap<0?'Allocation exceeds budget':'Not yet allocated')),h('b',{},money(gap===null?null:Math.abs(gap),'HKD')))),
+    h('div',{class:'ng-fx-allocation-explanation'},h('p',{class:'ng-caption'},tr(gap===null?'Allocation totals are incomplete.':gap<0?'Recorded payments and planned allocations exceed the budget.':gap===0?'Recorded payments and planned allocations cover the total budget.':'Unallocated is the part of the budget not covered by recorded payments or planned allocations, not a funding shortfall.')),auditAllocation?button(tr('Check allocations with AI'),auditAllocation,'secondary'):null),
+    h('details',{class:'ng-fx-budget-chart'},h('summary',{},tr('Remaining budget by payment method')),
     h('div',{class:'ng-fx-envelope-legend'},...budget.methods.map(label),gap>0?h('span',{class:'ng-fx-method-key'},h('i',{class:'ng-fx-envelope-unassigned'}),tr('Not yet allocated')):null),
     h('div',{class:'ng-fx-envelope-head'},h('span',{},tr('As at')),h('span',{},tr('Remaining budget by payment method')),h('span',{},tr('Remaining budget'))),
-    totalLine,...rows,
+    totalLine,...rows),
     (budget.unknown.length||budget.conflicts.length||gap===null||gap<0)?h('p',{class:'ng-fx-flow-warning'},tr('Allocation needs review. Some amounts are missing or overlap recorded payments; figures are not a verified full budget.')):null,
-    details,
     (gap!==0||budget.unknown.length||budget.conflicts.length)?h('details',{class:'ng-fx-envelope-audit'},
       h('summary',{},tr('Check allocation differences')),
       h('p',{class:'ng-caption'},tr('Unlinked planned spending'),' · ',money(budget.unlinkedForecast,'HKD')),
       h('p',{class:'ng-caption'},tr('Unlinked spending cannot be matched to specific Budget or Trip items. The list below compares linked allocations only, not actual missing payments.')),
-      h('div',{class:'ng-fx-envelope-audit-grid'},h('small',{},tr('Budget item')),h('small',{},tr('Still to pay')),h('small',{},tr('Linked allocation')),
-        ...budget.differences.flatMap(item=>[h('span',{},item.name),money(item.outstanding,'HKD'),money(item.assigned,'HKD')]))):null);
-  return {panel,select};
+      h('div',{class:'ng-fx-envelope-audit-grid'},h('small',{},tr('Budget item')),h('small',{},tr('Still to pay')),h('small',{},tr('Linked allocation')),h('small',{},tr('Difference')),
+        ...budget.differences.flatMap(item=>[h('span',{},item.name),money(item.outstanding,'HKD'),money(item.assigned,'HKD'),money(item.difference,'HKD')]))):null);
+  return {panel,select,details};
 }
 
 function fundingOverviewView({summary,h,tr,money,periodLabel,compactDate,onSelect}){
@@ -412,7 +412,7 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
     h('span',{class:'ng-prep-fx-metrics',id:'ng-prep-fx-summary'},
       metric('remaining','To exchange before departure',remaining),
       h('span',{class:'ng-prep-fx-support'},
-        metric('month','To exchange this month',position.thisMonth),
+        metric('month','Planned exchange this month',position.thisMonth),
         metric('holdings','Recorded EUR holdings',totalHoldings,aggregate?.data.as_of))),
     h('span',{class:'ng-prep-fx-secondary'},
       h('span',{class:'ng-prep-fx-goal','data-fx-summary':'target'},
@@ -423,7 +423,7 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
         position.reference?h('small',{class:'ng-prep-fx-reference'},tr('Reference only')+' · '+position.reference.data.as_of):null)));
 }
 
-export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton}){
+export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton,auditAllocation}){
   const position=fxPosition(ledger,openingRate),info=position.plan?.data??{};
   const accountName=id=>ledger.records.find(row=>row.id===id)?.data.description;
   const money=(value,currency)=>value===null?unrecordedValue(h,tr):moneyText(value,currency,{native:true});
@@ -437,17 +437,26 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
   const labelSnapshot=snapshot=>snapshot?tr('Snapshot')+' · '+compactDate(snapshot.asOf):null;
   const details=h('div',{class:'ng-fx-detail'});
   const build=host=>{
-    host.append(h('section',{class:'ng-fx-group',id:'ng-fx-allocation'},
-      h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Funding targets')),
+    const gap=position.target!=null&&position.totalHoldings!=null?Math.max(0,position.target-position.totalHoldings):null;
+    const percent=position.target>0&&position.totalHoldings!=null?Math.min(100,Math.max(0,position.totalHoldings/position.target*100)):null;
+    host.append(h('section',{class:'ng-fx-group ng-fx-goal-dashboard',id:'ng-fx-allocation'},
+      h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Departure EUR target')),
         position.plan?recordButton('Edit allocation',position.plan):
           editAction('Set allocation','Plus','fx_plan',{description:tr('FX allocation settings')},{kind:'secondary'})),
-      position.plan?group([
-        ['Departure EUR target',money(position.target,'EUR')],
-        ...position.allocations.map(item=>[accountLabel(item,tr),money(item.target,'EUR')]),
-        ...(info.reserved_hkd!=null?[['HKD Reserved Funds',money(cents(info.reserved_hkd),'HKD')]]:[]),
-      ],'ng-fx-summary'):null,
-      h('div',{class:'ng-actions'},position.aggregate?recordButton('Edit total holdings',position.aggregate):
-        editAction('Record total holdings','Plus','balance',{description:tr('Actual EUR holdings'),scope:'FX_HOLDINGS',currency:'EUR',as_of:today()})),
+      h('div',{class:'ng-fx-goal-total'},money(position.target,'EUR')),
+      h('div',{class:'ng-fx-goal-split'},...position.allocations.map(item=>h('span',{},accountLabel(item,tr),' ',money(item.target,'EUR')))),
+      percent!==null?h('div',{class:'ng-fx-goal-track',role:'progressbar','aria-label':tr('Recorded EUR holdings'),'aria-valuenow':Math.round(percent),'aria-valuemin':0,'aria-valuemax':100},h('i',{style:'width:'+percent+'%'})):null,
+      h('div',{class:'ng-fx-goal-pair'},
+        h('div',{},h('small',{},tr('Recorded EUR holdings')),h('strong',{},money(position.totalHoldings,'EUR')),
+          h('div',{class:'ng-fx-goal-meta'},position.aggregate?compactDate(position.aggregate.data.as_of):null,
+          position.aggregate?recordButton('Edit total holdings',position.aggregate):
+            editAction('Record total holdings','Plus','balance',{description:tr('Actual EUR holdings'),scope:'FX_HOLDINGS',currency:'EUR',as_of:today()}))),
+        h('div',{},h('small',{},tr('To exchange before departure')),h('strong',{},money(position.remaining,'EUR')))),
+      gap!==null&&position.remaining!==null&&gap!==position.remaining?h('p',{class:'ng-fx-flow-warning'},tr('The saved exchange plan does not match the target minus recorded holdings. Check the plan.')):null,
+      h('dl',{class:'ng-fx-goal-secondary'},
+        h('div',{},h('dt',{},tr('Planned exchange this month')),h('dd',{},money(position.thisMonth,'EUR'))),
+        h('div',{},h('dt',{},tr('Planned HKD reserve')),h('dd',{},money(cents(info.reserved_hkd),'HKD'))),
+        h('div',{},h('dt',{},tr('Cumulative EUR exchanged')),h('dd',{},money(position.converted,'EUR')),h('small',{},tr('Historical exchange volume, not current holdings')))),
       info.start_date||info.allocations?.some(item=>item.opening_eur!=null)||info.cash_opening!=null||info.bank_opening!=null?
         h('details',{},h('summary',{},tr('Historical plan details')),group([
           ...(info.start_date?[['Plan start',compactDate(info.start_date)]]:[]),
@@ -481,7 +490,7 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
       for(const control of monthlyTable?.querySelectorAll('.ng-fx-month-open')??[])
         control.setAttribute('aria-expanded',String(control.closest('tr')?.dataset.period===key));
       const headings=h('div',{class:'ng-fx-funding-heading'},
-        h('h4',{},periodLabel(key)+' · '+tr('Monthly funding actions')),
+        h('h4',{},tr('Monthly funding actions')),
         h('span',{class:check.status==='balanced'?'ng-fx-funding-ok':'ng-fx-funding-pending'},tr(statusLabel(check))),recordButton('Edit month',row));
       const split=exchangeSplit(data);
       const breakdown=split.rows.filter(item=>item.hkd!==null||item.eur!==null).map(item=>h('div',{},
@@ -491,9 +500,6 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
       if(split.unassignedHKD>0||split.unassignedEUR>0)breakdown.push(h('div',{},
         h('span',{},tr('Unassigned FX destination')),h('span',{},split.unassignedEUR!==null?money(split.unassignedEUR,'EUR'):unrecordedValue(h,tr),
           ' · ',split.unassignedHKD!==null?money(split.unassignedHKD,'HKD'):unrecordedValue(h,tr))));
-      const purchases=(data.spending??[]).map(item=>h('button',{type:'button',class:'ng-fx-spending-link',
-        onclick:event=>openSpending({label:item.label,currency:item.currency,display:item.label},key,event.currentTarget)},
-        h('span',{},item.label),money(cents(item.amount),item.currency)));
       const flowGroup=(currency,opening,fx,closing)=>group([
         ['Opening balance',money(cents(opening),currency)],
         ...(currency==='HKD'?[['Estimated HKD exchange cost',money(cents(fx),currency)]]:[['Planned new FX',money(cents(fx),currency)]]),
@@ -510,8 +516,16 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
       actionPanel.replaceChildren(...[headings,hasBridge?inner:
         h('p',{class:'ng-caption'},tr('This forecast has balances only. Add a funding bridge before using it as an action plan.')),
         breakdown.length?h('section',{class:'ng-fx-destination-list'},h('h5',{},tr('Exchange destinations')),...breakdown):null,
-        purchases.length?h('section',{class:'ng-fx-purchase-list'},h('h5',{},tr('Planned purchases by method')),
-          h('small',{},tr('Purchases are not added again to HKD settlements.')),h('div',{},...purchases)):null,
+        h('section',{class:'ng-fx-purchase-list'},h('h5',{},tr('Monthly spending and balances')),
+          h('small',{},tr('Purchases are not added again to HKD settlements.')),
+          h('div',{class:'ng-fx-month-method-grid'},h('small',{},tr('Payment method')),h('small',{},tr('Closing balance')),h('small',{},tr('Planned spending')),
+            ...[...new Map([...month.projected.map(item=>item.name??item.label),...(data.spending??[]).map(item=>item.label)].map(label=>[paymentIdentity(label),label])).values()].map(label=>{
+              const holding=month.projected.find(item=>paymentIdentity(item.name??item.label)===paymentIdentity(label));
+              const entries=(data.spending??[]).filter(item=>paymentIdentity(item.label)===paymentIdentity(label));
+              return [h('span',{},label),holding?money(holding.balance,'EUR'):'—',
+                h('span',{},...entries.map(item=>h('button',{type:'button',class:'ng-fx-spending-link',onclick:event=>openSpending({label:item.label,currency:item.currency,display:item.label},key,event.currentTarget)},money(cents(item.amount),item.currency))),!entries.length?'—':null)];
+            }).flat())),
+        budgetView?.details?h('details',{class:'ng-fx-month-method-details'},h('summary',{},tr('Full-period allocation remaining')),budgetView.details):null,
         data.opening_as_of?h('p',{class:'ng-caption'},tr('Opening balance date')+' · '+compactDate(data.opening_as_of)):null,
         data.reference_cost_hkd!=null?h('p',{class:'ng-caption'},tr('Historical reference'),' · ',money(cents(data.reference_cost_hkd),'HKD')):null,
         data.note?h('p',{class:'ng-caption'},data.note):null].filter(Boolean));
@@ -524,7 +538,7 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
       }});
     overviewView=fundingOverviewView({summary:overview,h,tr,money,periodLabel,compactDate,
       onSelect:key=>timeline?timeline.select(key):renderFunding(key)});
-    budgetView=paymentBudgetView({budget,h,tr,money,periodLabel,onSelect:key=>timeline?timeline.select(key):renderFunding(key)});
+    budgetView=paymentBudgetView({budget,h,tr,money,periodLabel,onSelect:key=>timeline?timeline.select(key):renderFunding(key),auditAllocation,button});
     const methods=paymentColumns(months,item=>item.name??item.label);
     const columns=[...methods.filter(method=>method.holding),{reserve:true},...methods.filter(method=>!method.holding)];
     const displayLabel=method=>method.key==='cash'?(method.currencies.some(code=>code!=='EUR')?tr('Cash'):method.holding?tr('EUR Cash'):tr('Cash')):tr(method.label);
@@ -621,13 +635,14 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-monthly'},
       h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Monthly Funding Projection')),
         editAction('Add month','Plus','fx_projection',{description:tr('Monthly exchange plan'),period:today().slice(0,7)})),
-      budgetView.panel,overviewView.panel,monthlyTable?actionPanel:null,timeline?.panel,
+      overviewView.panel,budgetView.panel,monthlyTable?h('section',{class:'ng-fx-month-workspace'},timeline?.controls,actionPanel,timeline?.panel):null,
       openingRate?h('p',{class:'ng-caption'},tr('Planning reference')+' · '+openingRate.rate+' HKD / EUR · '+compactDate(openingRate.date)):
         position.projections.some(item=>item.total>0)?h('div',{'data-fx-reference-slot':'missing'},skeleton?.(),
           h('div',{class:'ng-fx-reference-fallback'},h('p',{class:'ng-caption'},tr('Reference unavailable')),
             retryRate(),button(tr('Add EUR/HKD rate'),rateRecovery,'secondary'))):null,
-      monthlyTable?h('p',{class:'ng-caption ng-fx-table-legend'},tr('Month-end balances · Planned spending · HKD reserve includes exchanges and card repayment')):null,
-      monthlyTable??h('p',{class:'ng-empty'},tr('No monthly exchanges planned.'))));
+      monthlyTable?h('details',{class:'ng-fx-all-months'},h('summary',{},tr('All month-end balances')),
+        h('p',{class:'ng-caption ng-fx-table-legend'},tr('Month-end balances · Planned spending · HKD reserve includes exchanges and card repayment')),monthlyTable):
+        h('p',{class:'ng-empty'},tr('No monthly exchanges planned.'))));
     const rateLabel=value=>value==null?unrecordedValue(h,tr):
       new Intl.NumberFormat(ledger.settings.language,{maximumFractionDigits:5}).format(value)+' HKD / EUR';
     host.append(h('details',{class:'ng-fx-group',id:'ng-fx-history'},h('summary',{},tr('FX transaction history')),
@@ -657,9 +672,5 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
   build(details);
   return h('section',{class:'ng-finance-panel ng-fx-panel','aria-labelledby':'ng-fx-heading'},
     h('header',{class:'ng-finance-panel-heading'},h('h2',{id:'ng-fx-heading'},tr('FX Management'))),
-    group([['EUR exchanged',money(position.converted,'EUR'),position.reference?tr('Reference only')+' · '+compactDate(position.reference.data.as_of):null],
-      ['To exchange this month',money(position.thisMonth,'EUR')],
-      ['To exchange before departure',money(position.remaining,'EUR')],
-      ],
-    'ng-fx-summary ng-fx-overview'),group([['Recorded EUR holdings',money(position.totalHoldings,'EUR'),position.aggregate?compactDate(position.aggregate.data.as_of):null]],'ng-fx-holdings-summary ng-fx-summary'),details);
+    details);
 }

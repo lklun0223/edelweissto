@@ -159,7 +159,7 @@ export function paymentBudgetOverview(model,projections,ledger,rate){
   const activeIds=new Set(obligations.map(item=>item.id));
   const unlinkedForecast=sum(entries.filter(entry=>entry.kind==='planned'&&!activeIds.has(entry.id)).map(entry=>entry.amount));
   const differences=obligations.filter(cost=>cost.cents!=null&&cost.cents!==(linkedForecast.get(cost.id)??0))
-    .map(cost=>({name:byId.get(cost.id)?.data.description??cost.id,outstanding:cost.cents,assigned:linkedForecast.get(cost.id)??0,
+    .map(cost=>({record_id:cost.id,name:byId.get(cost.id)?.data.description??cost.id,outstanding:cost.cents,assigned:linkedForecast.get(cost.id)??0,
       difference:cost.cents-(linkedForecast.get(cost.id)??0)})).sort((a,b)=>Math.abs(b.difference)-Math.abs(a.difference));
   return {gross,paid,allocated,gap,methods,points,unknown,conflicts,entries,differences,unlinkedForecast};
 }

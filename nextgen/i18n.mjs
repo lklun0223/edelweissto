@@ -1,4 +1,16 @@
 export const translations={
+  'Planned exchange this month':'本月計劃兌換','Planned HKD reserve':'計劃預留港幣','Cumulative EUR exchanged':'累計已兌換',
+  'Historical exchange volume, not current holdings':'歷來兌換金額，並非目前持有額',
+  'The saved exchange plan does not match the target minus recorded holdings. Check the plan.':'計劃尚需兌換金額與目標及持有額不符，請核對。',
+  'Allocated unpaid costs':'未付款已分配','Allocation totals are incomplete.':'分配金額尚未齊全。',
+  'Recorded payments and planned allocations exceed the budget.':'已付款及計劃分配超出總預算。',
+  'Recorded payments and planned allocations cover the total budget.':'已付款及計劃分配已涵蓋總預算。',
+  'Unallocated is the part of the budget not covered by recorded payments or planned allocations, not a funding shortfall.':'尚未分配指總預算中未有付款或計劃分配覆蓋的金額，並非資金不足。',
+  'Check allocations with AI':'用 AI 核對分配','Difference':'差額',
+  'Budget and Trips financial records will be shared as read-only references. Only FX changes can be applied.':'預算及旅程的財務記錄將一併分享以供核對。只可匯入匯率兌換的修改。',
+  'Monthly spending and balances':'本月各支付方式結餘及支出','Full-period allocation remaining':'各支付方式全期分配及剩餘額',
+  'All month-end balances':'查看所有月底結餘',
+
   'Recorded payments':'已記錄付款','Payment method':'支付方式','Recorded allocations':'已記錄分配',
   'Remaining budget':'剩餘預算','Check allocation differences':'核對各項分配',
   'Unlinked planned spending':'尚未連結預算項目的計劃支出','Linked allocation':'已連結的分配',
