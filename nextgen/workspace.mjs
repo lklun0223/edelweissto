@@ -629,7 +629,7 @@ const fieldLabel=(key,entity)=>key==='rate'&&entity==='student'?'Hourly rate':({
   included_in_general_id:'Included in General total',
   payment_method:'Payment type',payment_instrument:'Payment instrument',obligation_status:'Outstanding obligation',
   account_id:'Funding Account',cash_account_id:'EUR Cash account',bank_account_id:'EUR bank account',
-  actions:'Monthly actions',opening_holdings:'Opening EUR by method',allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',used_eur:'Confirmed EUR used',used_eur_as_of:'EUR usage as at',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected EUR balances',spending:'Planned spending',opening_eur:'Opening EUR balance',opening_hkd:'Opening HKD reserve',opening_as_of:'Opening balance date',fx_cost_hkd:'Estimated HKD exchange cost',exchange_allocations:'Exchange destinations',funding_in:'Other money in',funding_out:'Other money out',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
+  actions:'Monthly actions',opening_holdings:'Opening balances by currency',opening_card_debts:'Opening card debt (HKD)',card_debts:'Closing card debt (HKD)',payment_methods:'Planned payment methods',allocations:entity==='fx_projection'?'Projected EUR balances':'Account allocations',remaining_eur:'To exchange before departure',used_eur:'Confirmed EUR used',used_eur_as_of:'EUR usage as at',target_eur:'Departure EUR target',target_breakdown:'Departure target breakdown',holdings:'Projected balances by currency',spending:'Planned spending',opening_eur:'Opening EUR balance',opening_hkd:'Opening HKD reserve',opening_as_of:'Opening balance date',fx_cost_hkd:'Estimated HKD exchange cost',exchange_allocations:'Exchange destinations',funding_in:'Other money in',funding_out:'Other money out',superseded:'Reconciled to transactions',observed_on:'Observed on',period:entity==='fx_exchange'?'Confirmed month':'Month',cash_target:'EUR Cash target',bank_target:'Bank account target',reserved_hkd:'HKD Reserved Funds',cash_eur:'Projected cash balance',
   bank_eur:'Projected bank balance',cash_opening:'Opening EUR Cash',bank_opening:'Opening bank balance',
   planned_eur:'Planned new FX',reserve_hkd:'Projected HKD reserve',reference_cost_hkd:'Historical reference amount',
   hkd_paid:'Actual total cost (HKD)',eur_received:'EUR received',fee_hkd:'Transaction fees (HKD)',
@@ -652,9 +652,9 @@ function fieldValue(entity,record,key,records=ledger.records,options={}) {
   if(rule?.enum)return tr(optionLabels[value]??value);
   if(rule?.type==='date')return compactDate(value,{day:'numeric',month:'short',year:'numeric'});
   const lookup=id=>(records instanceof Map?records.get(id):records.find(row=>row.id===id))?.data.description??id;
-  if(key===recommendationField)return recommendationLabels(value).join(' · ')||tr('None');
-  if(['target_breakdown','opening_holdings','holdings','spending','funding_in','funding_out','exchange_allocations'].includes(key))return value.map(item=>
-    item.label+' · '+amount(cents(item.amount),item.currency??'EUR',{native:true})+
+  if(key===recommendationField||key==='payment_methods')return recommendationLabels(value).join(' · ')||tr('None');
+  if(['target_breakdown','opening_holdings','holdings','opening_card_debts','card_debts','spending','funding_in','funding_out','exchange_allocations'].includes(key))return value.map(item=>
+    item.label+' · '+amount(cents(item.amount),item.currency??(['opening_card_debts','card_debts'].includes(key)?'HKD':'EUR'),{native:true})+
     (item.items?.length?' — '+item.items.map(entry=>entry.description+' '+amount(cents(entry.amount),item.currency,{native:true})).join('; '):'')).join(' / ')||'—';
   if(key==='actions')return value.map(a=>[a.kind,a.method,a.description,amount(cents(a.amount),a.currency,{native:true})].join(' · ')).join(' / ')||'—';
   if(key==='allocations'){
@@ -3025,10 +3025,11 @@ function walletHistory(host=content) {
 }
 function inputFor(key,rule,value) {
   let control;
+  if(key==='payment_methods')return h('label',{class:'ng-field'},h('span',{},tr('Planned payment methods')),h('input',{name:key,value:(value??[]).join(', '),placeholder:'Cash, Citi GW, WeWa'}));
   if(rule.type==='fx-actions')return h('label',{class:'ng-field'},h('span',{},tr('Monthly actions')),h('textarea',{name:key,value:value?JSON.stringify(value,null,2):'',rows:5}));
   if(['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)){
     const hidden=h('input',{type:'hidden',name:key,value:value?JSON.stringify(value):''});
-    const {element,read}=fxLabelEditor({h,button,tr,value,spending:rule.type!=='fx-label-amounts',itemised:rule.type==='fx-method-spending',records:ledger.records,title:fieldLabel(key,editing.entity)});
+    const {element,read}=fxLabelEditor({h,button,tr,value,spending:rule.type!=='fx-label-amounts'||['opening_holdings','holdings'].includes(key),itemised:rule.type==='fx-method-spending',records:ledger.records,title:fieldLabel(key,editing.entity)});
     element.addEventListener('input',()=>{
       hidden.value=JSON.stringify(read());
       form.dataset.dirty='true';
@@ -3380,7 +3381,8 @@ async function submitEditor(event) {
         if(rule.nullable) data[key]=null;
         else if(rule.allowEmpty) data[key]='';
         else if(!rule.optional) data[key]='';
-      } else data[key]=['shares','references','fx-label-amounts','fx-spending','fx-method-spending','fx-actions'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
+      } else if(key==='payment_methods')data[key]=control.value.split(',').map(x=>x.trim()).filter(Boolean);
+      else data[key]=['shares','references','fx-label-amounts','fx-spending','fx-method-spending','fx-actions'].includes(rule.type)?JSON.parse(control.value):['money','number'].includes(rule.type)?Number(control.value):
         rule.type==='currency'?control.value.toUpperCase():control.value;
     }
     if(Object.hasOwn(schema[entity],recommendationField)){

@@ -81,7 +81,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
   const pendingKey='workie-ai-pending-response-v2';
   const readSession=(id=key)=>{try{return JSON.parse(localStorage.getItem(scopeKey+id))??{};}catch{return {};}};
   const saved=readSession(),seed=readDraft();
-  const options=initialScope==='fx'?['fx']:Object.keys(planningModules);
+  const options=initialScope==='fx'?['fx','budget','trips']:Object.keys(planningModules);
   const ids=value=>Array.isArray(value)?value.filter(id=>typeof id==='string'):[];
   const scopes=new Set(Array.isArray(saved.modules)?ids(saved.modules).filter(value=>options.includes(value)):
     (initialScope==='all'?options:[initialScope==='subsidy'?'finance':initialScope]));
@@ -315,7 +315,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
     exportPreview.addEventListener('toggle',()=>{if(exportPreview.isConnected)previewOpen=exportPreview.open;});
     const body=h('section',{class:'ng-ai-selection-workspace'},
       h('div',{class:'ng-ai-section-head'},h('h3',{tabindex:'-1'},tr('Prepare for AI'))),
-      fxAudit?h('p',{class:'ng-caption ng-ai-allocation-audit'},tr('Budget and Trips financial records will be shared as read-only references. Only FX changes can be applied.')):null,
+      fxAudit?h('p',{class:'ng-caption ng-ai-allocation-audit'},tr('Budget and Trips are read-only unless selected below. Select them only to correct confirmed source records.')):null,
       h('div',{class:'ng-ai-scope-line'},planning),
       h('div',{class:'ng-ai-prepare-grid'},
         h('aside',{class:'ng-ai-export-summary','aria-labelledby':'ng-ai-export-heading'},
@@ -730,7 +730,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
       }
       const rule=schema[op.entity][key];
       if(['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)){
-        const editor=fxLabelEditor({h,button,tr,value,spending:rule.type!=='fx-label-amounts',itemised:rule.type==='fx-method-spending',records:[...records.values()],title:fieldLabel(key,op.entity)});
+        const editor=fxLabelEditor({h,button,tr,value,spending:rule.type!=='fx-label-amounts'||['opening_holdings','holdings'].includes(key),itemised:rule.type==='fx-method-spending',records:[...records.values()],title:fieldLabel(key,op.entity)});
         fields.set(key,editor);
         return editor.element;
       }
@@ -754,7 +754,7 @@ export function mountAIImport(host,close,{h,button,icon,tr,names,fieldLabel,fiel
           if(['fx-label-amounts','fx-spending','fx-method-spending'].includes(rule.type)){target[key]=input.read({validate:true});continue;}
           const value=input.value;
           target[key]=rule.type==='boolean'?input.checked:value===''&&rule.nullable?null:
-            ['shares','references','coordinates','fx-actions'].includes(rule.type)?JSON.parse(value):
+            ['shares','references','coordinates','fx-actions','payment-recommendations'].includes(rule.type)?JSON.parse(value):
             ['money','number'].includes(rule.type)&&value.trim()?Number(value):value;
         }
         saveDraft(JSON.stringify(revised,null,2));

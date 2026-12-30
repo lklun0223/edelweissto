@@ -104,3 +104,14 @@ test('cumulative exchange target does not fall when held EUR decreases; usage is
   assert.equal(confirmed.used,8500);
   assert.equal(confirmed.exchangeTotal,408500);
 });
+
+test('emergency allocation remains reserved; a balanced cash flow cannot certify a short reserve or overlapping source allocations',()=>{
+  const model={gross:100000,obligations:[{id:'reserve',planned:20000,cents:20000,paymentIds:[]},{id:'cost',planned:80000,cents:80000,paymentIds:[]}]};
+  const ledger=emptyLedger();
+  const row={id:'jan',entity:'fx_projection',data:{period:'2027-01',reserve_hkd:100,spending:[{label:'WeWa',currency:'HKD',amount:800,items:[{description:'Cost',amount:800,budget_record_id:'cost'}]}],reservations:[{description:'Emergency',amount:200,budget_record_id:'reserve'}]}};
+  const audit=paymentBudgetOverview(model,[{row}],ledger,8.4);
+  assert.equal(audit.gap,0);assert.equal(audit.reserveAllocated,20000);assert.equal(audit.reserveShortfall,10000);
+  assert.equal(audit.reconciled,false);
+  row.data.reserve_hkd=200;
+  assert.equal(paymentBudgetOverview(model,[{row}],ledger,8.4).reconciled,true);
+});

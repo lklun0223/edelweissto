@@ -4,7 +4,7 @@ import {calendarDay,weekOf} from './lesson-time.mjs';
 import {CATEGORIES} from './coverage.mjs';
 import {recommendationError,recommendationRules} from './payment-recommendations.mjs';
 import {paymentCurrencyKey,reservedPoolLabel} from './fx-method-labels.mjs';
-import {actionError,fxDerivedKeys} from './fx-plan-engine.mjs';
+import {actionError,fxDerivedKeys,foreignCurrency} from './fx-plan-engine.mjs';
 const protocol = 'workie-transfer';
 const version = 1;
 const maxBytes = 128 * 1024;
@@ -135,10 +135,10 @@ export const schema = {
   account:{description:text,kind:enumerated(['CASH','BANK','EWALLET','CREDIT_CARD']),currency,note},
   account_transfer:{description:text,amount,currency,date,
     from_account_id:{type:'string',maxLength:180},to_account_id:{type:'string',maxLength:180},note},
-  fx_plan:{description:text,start_date:optionalDate,target_eur:optionalAmount,target_breakdown:{type:'fx-label-amounts',optional:true},cash_account_id:reference,bank_account_id:reference,from_account_id:reference,
+  fx_plan:{description:text,start_date:optionalDate,target_eur:optionalAmount,payment_methods:{type:'payment-recommendations',optional:true},target_breakdown:{type:'fx-label-amounts',optional:true},cash_account_id:reference,bank_account_id:reference,from_account_id:reference,
     allocations:{type:'fx-allocations',optional:true},cash_target:optionalAmount,bank_target:optionalAmount,reserved_hkd:optionalAmount,
     cash_opening:optionalAmount,bank_opening:optionalAmount,remaining_eur:optionalAmount,used_eur:optionalAmount,used_eur_as_of:optionalDate},
-  fx_projection:{description:text,period:{type:'month'},opening_holdings:{type:'fx-label-amounts',optional:true},actions:{type:'fx-actions',optional:true},planned_eur:optionalAmount,holdings:{type:'fx-label-amounts',optional:true},spending:{type:'fx-method-spending',optional:true},allocations:{type:'fx-projection-allocations',optional:true},cash_eur:optionalAmount,
+  fx_projection:{description:text,period:{type:'month'},opening_holdings:{type:'fx-label-amounts',optional:true},opening_card_debts:{type:'fx-label-amounts',optional:true},card_debts:{type:'fx-label-amounts',optional:true},actions:{type:'fx-actions',optional:true},planned_eur:optionalAmount,holdings:{type:'fx-label-amounts',optional:true},spending:{type:'fx-method-spending',optional:true},allocations:{type:'fx-projection-allocations',optional:true},cash_eur:optionalAmount,
     bank_eur:optionalAmount,reserve_hkd:optionalAmount,reference_cost_hkd:optionalAmount,opening_as_of:optionalDate,
     opening_eur:optionalAmount,opening_hkd:optionalAmount,fx_cost_hkd:optionalAmount,exchange_allocations:{type:'fx-spending',optional:true},
     funding_in:{type:'fx-spending',optional:true},funding_out:{type:'fx-spending',optional:true},note},
@@ -213,20 +213,22 @@ export const aiPaymentRules=[
   'Paid status comes from linked actual payments. Use obligation_status WAIVED or CANCELLED only when the outstanding obligation is explicitly waived or cancelled. Do not use a completion date to clear a balance.',
 ].join(' ');
 export const aiFxRules=[
-  'FX is a plan, not a bank-account ledger. Budget and active Trips define the full cost including earlier actual payments. Do not change them in an FX-only batch. Never calculate the total budget from available cash.',
-  'Record each actual exchange separately: fx_exchange with eur_received, actual rate and/or actual hkd_paid if known, date or period only if confirmed. Never merge two exchanges. fx_total is a legacy aggregate only; supersede it when verified individual records replace it. Workie calculates the weighted average. A confirmed balance uses balance scope FX_HOLDINGS, EUR, as_of. Do not infer spending from exchanged minus held.',
-  'For a funding plan, use one fx_projection per month. The FIRST month needs opening_as_of, opening_holdings [{label,amount}] in EUR and opening_hkd (planned HKD pool, not an assumed bank balance). Subsequent months carry forward calculated balances; do not repeat an opening snapshot unless explicitly rebasing. Workie computes all closing balances and totals. Use short exact labels for each payment method, not invented accounts.',
-  'For every month provide actions: a single ordered list of real planned movements. Each has kind, method, description, currency, amount. EXCHANGE: currency EUR, amount EUR received, hkd_cost HKD including planned fees, method destination. PAY: direct EUR or HKD purchase, method and exact budget_record_id; CREDIT: planned HKD card purchase, method and exact budget_record_id; REPAY: HKD settlement on its actual planned repayment month; REFUND or FUNDING: confirmed/planned receipt to indicated EUR method or HKD pool; TRANSFER: EUR movement between from_method and method (e.g. withdrawal). PAY/CREDIT use settlement amount, optionally eur_equivalent or hkd_equivalent, preserve original cost in source record. [] means no movements. Never add FX or repayment as purchases. Credit purchase consumes budget at purchase, HKD only on REPAY.',
-  'Reconcile every active unpaid cost by its exact budget_record_id across months (including split instalments) against Budget/Trips sources. Historical paid costs remain counted in the full budget but are not future actions. Excluded trips keep actual payments; remove their future purchases and revise affected settlements only when confirmed. Do not invent allocations, missing details, refund dates, opening balances or repayments; ask for essential missing information. Explain any remaining budget gap or shortage. Monthly plan dates are month-end. An action plan is not proof of payment.',
-  'For an agreed departure goal use fx_plan target_eur and target_breakdown; record confirmed used_eur only with used_eur_as_of. Use remaining_eur for agreed future exchange before departure, not a guessed difference. Full exchange plan = cumulative actual exchanges + planned future exchange. Current holdings + confirmed use + future exchange equals that total only when reconciled.',
-  'When revising a month replace actions with the full confirmed list for that month. Do not send derived fields (planned_eur, holdings, spending, reserve_hkd, opening_eur, fx_cost_hkd, exchange_allocations, funding_in/out) in new plan operations. Old saved forecasts are reference only until replaced with actions. Keep IDs and exact revisions. Never overwrite historical actuals.'
+  'PURPOSE: explain the complete exchange budget and implement the confirmed funding plan. Budget and active Trips are the authoritative cost totals, including earlier actual payments and refundable funding obligations already included there. FX is a flexible plan, not a bank-account ledger or a second budget.',
+  'FIRST reconcile the source: full project budget = recorded payments + outstanding costs (plus/minus explicit source adjustments). Emergency reserves remain allocated funding, not a payment or a deduction. A missing actual payment, waived fee or incorrect trip inclusion must be corrected in Budget/Trips; do not hide the error in FX. With FX-only scope, stop and identify the exact source corrections; ask the user to enable Budget/Trips and recopy current instructions. With writable scope, propose the confirmed corrections for review before claiming a reconciled plan. Treat refundable deposits/refunds separately; never count the same deposit twice.',
+  'Use short exact labels, not invented accounts. Use only user-agreed instrument names (fx_plan.payment_methods). Unless supplied, preserve known agreed labels, e.g. Cash, Citi GW, WeWa. Add a short label to payment_methods only when explicitly approved; no new category for a vendor, cost, trip, currency, refund or repayment. Use method Citi GW with currency EUR or GBP, not Citi GW GBP as a new method. Retain historical actual payment methods; never replace them with future recommendations.',
+  'Record each actual exchange separately when confirmed: fx_exchange with eur_received, actual rate and/or actual hkd_paid if known, date or period only if confirmed. Never merge two exchanges. fx_total is legacy cumulative EUR only; Workie calculates the weighted average. Confirmed EUR holdings use balance scope FX_HOLDINGS, currency EUR, as_of. Never infer past spending from exchanged minus held. Non-EUR planned holdings are entered in monthly opening_holdings/actions, not disguised as EUR or HKD balances.',
+  'For the FIRST planned month enter opening_as_of, opening_holdings [{label,currency,amount}] (currency omitted only for legacy EUR), opening_hkd (shared planned HKD pool, not assumed bank balance), and opening_card_debts [{label,amount}] in HKD; [] means explicitly no outstanding debt. If unknown, request confirmation rather than assert zero. Later months carry forward by instrument AND currency; do not repeat opening values unless explicitly rebasing to a dated snapshot.',
+  'Enter ordered actions per month. Each has kind, method, description, currency, amount. EXCHANGE: foreign currency received (e.g. EUR, GBP), hkd_cost including cost/fees, method destination. PAY: direct purchase in settlement currency. CREDIT: HKD card liability including planned fees; REPAY: HKD repayment in the planned settlement month; CARD_REFUND: confirmed/planned credit toward that card liability, not new cash. REFUND or FUNDING: receipt in indicated foreign currency or HKD reserve. TRANSFER: foreign currency movement from_method to method in the same currency. Credit purchases use budget once; reduce HKD only on REPAY, which also reduces card debt. Exchanges and transfers are not expenses. RESERVE: method HKD Reserve, currency HKD, amount and budget_record_id; earmark emergency funds once, no payment or HKD deduction. The allocated reserve must remain in the plan at the end. Do not spend forecast cashback unless explicitly confirmed; record any allocation as a distinct confirmed adjustment.',
+  'Reconcile every active unpaid cost including split instalments. For PAY/CREDIT specify exact budget_record_id where known, original description, settlement amount, and explicit hkd_equivalent for a non-HKD cost using agreed rates. Split costs across months/methods where needed. A planned allocation without source link may be retained, but explain the unresolved amount and never call it reconciled. Distinguish paid history from future allocations. Avoid introducing a balancing plug, guessing rates or replacing existing confirmed values. Do not invent budget expenses to close a difference. Check remaining allocated amounts, monthly source/use and repayment totals. An excluded trip retains paid history and loses future costs; revise its saved future allocation only with confirmation.',
+  'For departure EUR goal use fx_plan target_eur and EUR target_breakdown; used_eur only with confirmed used_eur_as_of. remaining_eur is the agreed future EUR exchange, not the difference guessed from current holdings. Historic exchange total = confirmed cumulative exchanges + planned future exchanges (EUR only); current holdings + confirmed use + future exchange are a separate check. Maintain future monthly plans in their original currencies, dates at month-end.',
+  'Replace actions with the full confirmed list for each affected month; omit all derived balances, spending, card_debts and exchange totals. Workie computes all closing balances and totals. Old saved forecasts are reference only until replaced with actions. Never overwrite historical actuals or silently remove plan records. If any unresolved source, currency, repayment or allocation remains, state it before exporting; no claim of complete reconciliation.'
 ].join('\n');
 const legacyFxFields=new Set(['cash_account_id','bank_account_id','from_account_id','to_account_id','fee_expense_id',
   'account_id','allocations','cash_target','bank_target','cash_opening','bank_opening','cash_eur','bank_eur']);
 export function fxAIFields(entity){
   if(entity==='balance')return {...Object.fromEntries(Object.entries(schema.balance).filter(([key])=>key!=='account_id')),
     scope:enumerated(['FX_HOLDINGS']),currency:enumerated(['EUR'])};
-  if(entity==='fx_projection')return Object.fromEntries(Object.entries(aiImportRegistry[entity].fields).filter(([key])=>['description','period','opening_as_of','opening_holdings','opening_hkd','actions','note'].includes(key)));
+  if(entity==='fx_projection')return Object.fromEntries(Object.entries(aiImportRegistry[entity].fields).filter(([key])=>['description','period','opening_as_of','opening_holdings','opening_hkd','opening_card_debts','actions','note'].includes(key)));
   return aiImportRegistry[entity].fields;
 }
 const tutoringFields={
@@ -367,11 +369,13 @@ function validateFields(fields, entity, path, patch, asOf) {
       for(const [i,entry] of value.entries()){
         const path=where+'['+i+']';
         const required=spending?['label','amount','currency']:['label','amount'];
-        keys(entry,path,method?[...required,'items']:required,required);
+        keys(entry,path,method?[...required,'items']:['holdings','opening_holdings'].includes(key)?[...required,'currency']:required,required);
+        if(!spending&&Object.hasOwn(entry,'currency')&&!foreignCurrency(entry.currency))problem(path+'.currency','use a supported foreign currency; HKD uses the reserve.');
         const label=entry.label;
         if(recommendationError([label]))problem(path+'.label','use a short label');
         if(spending&&!validCurrency.has(entry.currency))problem(path+'.currency','expected the confirmed spending currency');
-        if(['funding_in','funding_out','exchange_allocations'].includes(key)&&!['EUR','HKD'].includes(entry.currency))problem(path+'.currency','use the forecast funding currency (EUR or HKD) rather than the purchase currency');
+        if(['funding_in','funding_out','exchange_allocations'].includes(key)&&!['EUR','HKD'].includes(entry.currency))problem(path+'.currency','Use the legacy forecast funding currency (EUR or HKD); use actions for other currencies.');
+        
         const labelKey=label.normalize('NFKC').toLowerCase()+'/'+(entry.currency??'EUR');
         if(seen.has(labelKey))problem(path+'.label','duplicate label and currency');
         seen.add(labelKey);
@@ -595,7 +599,7 @@ export function parseWtp(source, {asOf=null,ai=false}={}) {
 // their original values and can still be edited without rewriting old lists.
 function validateFxMethodProposal(entity,fields,path){
   if(entity==='fx_projection'&&Object.hasOwn(fields,'actions')&&fxDerivedKeys.some(key=>Object.hasOwn(fields,key)))problem(path,'Do not submit derived balances or spending alongside actions. Workie calculates those fields.');
-  const keys=entity==='fx_plan'?['target_breakdown']:entity==='fx_projection'?['opening_holdings','holdings','spending','exchange_allocations']:[];
+  const keys=entity==='fx_plan'?['target_breakdown']:entity==='fx_projection'?['opening_holdings','holdings','opening_card_debts','card_debts','spending','exchange_allocations']:[];
   for(const key of keys){
     const seen=new Set();
     for(const [index,entry] of (fields[key]??[]).entries()){

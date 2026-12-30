@@ -1,3 +1,4 @@
+import {paymentIdentity,reservedPoolLabel} from './fx-method-labels.mjs';
 import {parseWtp,previewWtp,aiAddIds,resolveProposalLinks,aiRecordModule,TransferValidationError,costPaymentLink,linkablePayment,fxAIFields} from './wtp.mjs';
 import {clone,prepareAIImport,today} from './ledger.mjs';
 import {rateRequirements} from './rates.mjs';
@@ -25,6 +26,11 @@ export async function prepareAIWithRates(ledger,text,{service,scope,modules=scop
   });
   const proposedById=new Map(proposed.records.map(row=>[row.id,row]));
   const added=new Set(ids.filter(Boolean));
+  const savedPlan=ledger.records.find(row=>row.entity==='fx_plan')?.data;
+  const proposedPlan=proposed.records.find(row=>row.entity==='fx_plan')?.data;
+  const allowedMethods=new Set((proposedPlan?.payment_methods??savedPlan?.payment_methods??[
+    'Cash','Citi GW','WeWa','Wise',...(savedPlan?.target_breakdown??[]).map(row=>row.label)
+  ]).map(paymentIdentity));
   const moduleOf=(change,index)=>aiRecordModule(proposedById.get(ids[index]??change.record_id),proposedById,modules);
   for(const [index,change] of diff.entries()){
     const before=identity.get(change.record_id);
@@ -38,6 +44,14 @@ export async function prepareAIWithRates(ledger,text,{service,scope,modules=scop
     if(change.op==='UPDATE'&&selection&&!selection.has(change.record_id))reject('Select this record before updating it.');
     const operation=batch.operations[index],fields=operation.data??operation.changes;
     if(change.entity==='fx_projection'){
+      // New action plans must use a reviewed instrument list. Old balance-only
+      // forecasts still import for backward compatibility.
+      if(Object.hasOwn(fields,'actions')){
+        const labels=[...fields.actions.filter(a=>a.kind!=='RESERVE').flatMap(a=>[a.method,a.from_method].filter(Boolean)),
+          ...(change.after.opening_holdings??[]).map(x=>x.label),...(change.after.opening_card_debts??[]).map(x=>x.label)];
+        if(labels.some(label=>reservedPoolLabel(label)||!allowedMethods.has(paymentIdentity(label))))
+          reject('Use only agreed FX payment methods. To add a method, explicitly update fx_plan.payment_methods for review; cost names and currency suffixes are not payment methods.');
+      }
       const parts=Object.hasOwn(fields,'actions')?fields.actions:Object.hasOwn(fields,'spending')?
         fields.spending.flatMap(method=>method.items??[]):[];
       for(const entry of parts){

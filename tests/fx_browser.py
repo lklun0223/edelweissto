@@ -166,7 +166,7 @@ def verify(page, url, dark):
     button(page,'Check allocations with AI').click()
     audit=page.locator('.ng-ai-import')
     expect(audit).to_have_attribute('data-ai-stage','prepare')
-    expect(audit).to_contain_text('Budget and Trips financial records will be shared as read-only references.')
+    expect(audit).to_contain_text('Budget and Trips are read-only unless selected below.')
     button(audit,'Copy Instructions').click()
     expect(audit).to_have_attribute('data-ai-stage','paste')
     audit_prompt=page.evaluate('navigator.clipboard.readText()')
@@ -179,16 +179,18 @@ def verify(page, url, dark):
     period='2030-02'
     cost=next(row for row in records(page) if row['entity']=='budget_item')
     executable=new('fx_projection',description='Executable month',period=period,opening_as_of='2030-02-01',opening_hkd=2000,
-        opening_holdings=[{'label':'Travel cash','amount':60},{'label':'Other card','amount':140}],actions=[
+        opening_holdings=[{'label':'Travel cash','amount':60},{'label':'Other card','amount':140},{'label':'Other card','currency':'GBP','amount':30}],opening_card_debts=[],actions=[
         {'kind':'EXCHANGE','method':'Travel cash','description':'Cash exchange','currency':'EUR','amount':20,'hkd_cost':168},
         {'kind':'EXCHANGE','method':'Other card','description':'Card exchange','currency':'EUR','amount':30,'hkd_cost':252},
         {'kind':'PAY','method':'Travel cash','description':'Cash meal','currency':'EUR','amount':30},
         {'kind':'CREDIT','method':'New method','description':cost['data']['description'],'currency':'HKD','amount':100,'budget_record_id':cost['id'],'eur_equivalent':12},
         {'kind':'CREDIT','method':'New method','description':'Synthetic transport','currency':'HKD','amount':150,'eur_equivalent':18},
         {'kind':'REPAY','method':'New method','description':'Card statement','currency':'HKD','amount':250}])
-    import_batch(page,'Existing chat',[executable],lambda dialog:
+    plan=next(row for row in records(page) if row['entity']=='fx_plan')
+    import_batch(page,'Existing chat',[update(plan,payment_methods=['Travel cash','Other card','New method']),executable],lambda dialog:
         expect(dialog.get_by_text('Monthly funding reconciled',exact=True)).to_be_visible())
     forecast_row=page.locator(f'#ng-fx-monthly tr[data-period="{period}"]')
+    expect(forecast_row).to_contain_text('GBP 30.00')
     forecast_row.locator('.ng-fx-month-open').click()
     panel=page.locator('.ng-fx-month-funding[open]')
     expect(panel).to_contain_text('Monthly funding reconciled')

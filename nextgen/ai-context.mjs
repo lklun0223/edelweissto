@@ -28,7 +28,7 @@ export function importContext(rows,inventory=rows) {
         if(amounts.length)data[key]=amounts;
       }
     }
-    if(row.entity==='fx_projection'&&Array.isArray(data.actions)){for(const key of ['planned_eur','holdings','spending','reserve_hkd','opening_eur','fx_cost_hkd','exchange_allocations','funding_in','funding_out','cash_eur','bank_eur','allocations'])delete data[key];}
+    if(row.entity==='fx_projection'&&Array.isArray(data.actions)){for(const key of ['card_debts','planned_eur','holdings','spending','reserve_hkd','opening_eur','fx_cost_hkd','exchange_allocations','funding_in','funding_out','cash_eur','bank_eur','allocations'])delete data[key];}
     if(row.entity==='balance'&&data.scope==='FX_HOLDINGS')delete data.account_id;
     if(linkedToTutoring)data.description='Record with private Work context';
     return {entity:row.entity,record_id:row.id,expected_revision:row.revision,data};
@@ -115,7 +115,8 @@ export function fxAuditContext(records,context,model,budget,complete){
   const refs=importContext(records.filter(row=>ids.has(row.id)),records).map(row=>({...row,data:Object.fromEntries(Object.entries(row.data).filter(([key])=>allowed.has(key)))}));
   const seen=new Set([...context.selected,...context.references,...context.identities].map(row=>row.record_id));
   const audit=complete?{
-    unit:'HKD cents',gross:budget.gross,recorded_paid:budget.paid,allocated_unpaid:budget.allocated-budget.paid,
+    unit:'HKD cents (divide by 100)',gross:budget.gross,recorded_paid:budget.paid,allocated_unpaid:budget.allocated-budget.paid,
+    allocation_reconciled:budget.reconciled??false,card_debt_at_end:budget.cardDebt??null,card_debt_unverified:budget.cardDebtUnverified??false,earmarked_reserve:budget.reserveAllocated??0,reserve_shortfall:budget.reserveShortfall??null,
     unallocated:budget.gap,unlinked_planned:budget.unlinkedForecast,unknown_amounts:budget.unknown,
     items:obligations.map(row=>({record_id:row.id,planned:row.planned,paid:row.paid,outstanding:row.cents,deposit:row.deposit,
       linked_payment_ids:row.paymentIds,linked_refund_ids:row.refundIds})),
@@ -147,7 +148,7 @@ const typeRules={
   shares:'shares: up to 50 {name,share,self} entries with distinct nonempty names. Nonempty lists total 1 and identify exactly one self:true.',
   references:'references: up to 100 distinct existing IDs or batch aliases as allowed for that field.',
   'fx-actions':'Ordered monthly movements; see the FX instructions below. Each purchase names the cost, not the repayment.',
-  'fx-label-amounts':'Labelled EUR balances: [{label,amount}], using the same distinct payment-method short labels as spending and target_breakdown. No currency suffixes.',
+  'fx-label-amounts':'[{label,amount,currency?}]. opening_holdings uses distinct instrument/currency; omitted currency is legacy EUR. target_breakdown is EUR; opening_card_debts is HKD (omit currency for both). Never mix currency units.',
   'fx-method-spending':'Monthly method entries: [{label,amount,currency,items?:[{description,amount,budget_record_id?,eur_equivalent?,hkd_equivalent?}]}]. Use one entry per method and currency; reuse the exact same label as holdings when applicable. Sum items in method currency to amount; use exact existing cost IDs when known; omit unknown items/equivalents. Missing is not zero.',
   'fx-spending':'Labelled flows or spending: [{label,amount,currency}], using short labels and the appropriate currency; funding_in/out use EUR or HKD.',
   'fx-allocations':'fx-allocations: up to 100 {account_id,target_eur,opening_eur} entries with distinct EUR account IDs or batch aliases. Amounts use EUR.',
@@ -177,7 +178,8 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     'Workie batch headers (add confirmed operations before exporting)\n'+json({protocol:'workie-transfer',version:1,batch_id:batchId}),
     'Planning scope: '+[...modules].map(module=>planningModules[module]).join(', ')+'.',
     context.scenarioExcludedTrips?.length?'The user excluded these trip IDs from active funding; retain their original plans and actual payments: '+json(context.scenarioExcludedTrips):null,
-    context.fxAudit?'FUNDING PLAN (ALLOCATION AUDIT): Budget and Trips financial sources are read-only; only FX is writable. The summary below uses HKD cents; divide by 100 for HKD. Start with gross cost including paid items. Explain unallocated or overlapping costs, then plan monthly actions against exact IDs. Do not use a balancing plug or treat budget as bank cash. Use agreed funding dates and repayments. Existing monthly forecasts are reference only if no actions. '+json(context.fxAudit):null,
+    context.fxAudit?'FUNDING PLAN (ALLOCATION AUDIT): '+(fxOnly?'Budget and Trips financial sources are read-only; only FX is writable.':'Only explicitly selected Budget/Trips records are writable; FX remains a separate plan.')+
+      ' Financial summary uses HKD cents. This is the current saved-source snapshot, not permission to replace totals. Correct known upstream errors before finalising FX. '+json(context.fxAudit):null,
     'Only propose changes within this scope. Ignore earlier exports and selections. The Workie state below is current for this export. Ask only for specific missing records, revisions, links or field definitions. Never invent them.',
     'After confirmation and the command “Export Workie Changes”, return exactly one JSON object without Markdown or commentary. Use this batch ID once.',
     'Allowed operations: '+(intent==='both'?'ADD and UPDATE':intent.toUpperCase())+'.',
@@ -208,10 +210,12 @@ export function conversationInstructions({modules,intent,mode,context,batchId=cr
     modules.has('fx')&&entities.some(entity=>aiImportModules.fx.includes(entity))?aiFxRules:'',
     fxOnly&&intent!=='update'?'Illustration only (do not import sample numbers): '+json([
       {op:'ADD',entity:'fx_projection',data:{description:'January plan',period:'2027-01',opening_as_of:'2027-01-01',
-        opening_holdings:[{label:'Cash',amount:100},{label:'Citi GW',amount:200}],opening_hkd:2000,
+        opening_holdings:[{label:'Cash',currency:'EUR',amount:100},{label:'Citi GW',currency:'EUR',amount:200},{label:'Citi GW',currency:'GBP',amount:0}],opening_hkd:2000,opening_card_debts:[],
         actions:[{kind:'EXCHANGE',method:'Cash',description:'Cash exchange',currency:'EUR',amount:50,hkd_cost:420},
+          {kind:'EXCHANGE',method:'Citi GW',description:'GBP exchange',currency:'GBP',amount:30,hkd_cost:300},
           {kind:'PAY',method:'Cash',description:'Meal',currency:'EUR',amount:10,budget_record_id:'<existing cost ID>'},
-          {kind:'CREDIT',method:'WeWa',description:'Travel',currency:'HKD',amount:100,budget_record_id:'<existing cost ID>'}]}},
+          {kind:'CREDIT',method:'WeWa',description:'Travel',currency:'HKD',amount:100,budget_record_id:'<existing cost ID>'},
+          {kind:'REPAY',method:'WeWa',description:'Card settlement',currency:'HKD',amount:100}]}},
     ]):'', 
 
     entities.includes('fx_quote')?'Use positive HKD per unit, actual observation date and reliable source. Check existing quotes before adding; conflicting quotes require review.':'',

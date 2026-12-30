@@ -1,4 +1,13 @@
 export const translations={
+  'Emergency reserve':'突發開支預備金','Emergency reserve earmarked':'已預留突發開支資金','Reserve shortfall':'預備金不足',
+  'Opening balances by currency':'各幣種期初結餘','Projected balances by currency':'各幣種預計結餘',
+  'Opening card debt (HKD)':'信用卡期初欠款','Closing card debt (HKD)':'月底信用卡待還',
+  'Planned payment methods':'計劃支付方式','Card refund':'信用卡退款',
+  'Budget and Trips are read-only unless selected below. Select them only to correct confirmed source records.':'預算及旅程只供核對。如需修正已確認的資料，請一併選取相關模組。',
+  'Card debt is not reconciled — confirm the opening balance.':'信用卡欠款尚未核對，請確認期初欠款。',
+  'Card debt outstanding at the end of the plan':'計劃期末尚待還款',
+  'Opening foreign currency valued in HKD':'期初外幣折算港幣',
+
   'Total exchange plan':'全期兌換總額','Unreconciled EUR difference':'未核對歐元差額','Monthly actions':'本月資金安排',
   'Opening EUR by method':'期初歐元分配','Legacy forecast — review with AI':'舊計劃，待 AI 核對',
   'Plan with AI':'用 AI 制定計劃','Card purchase':'信用卡簽賬','Card repayment':'信用卡還款',

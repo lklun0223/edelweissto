@@ -35,3 +35,38 @@ test('invalid negative balances are rejected instead of hiding a deficit',async(
   const batch={protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations:[{op:'ADD',entity:'fx_projection',data:projection.data}]};
   await assert.rejects(()=>prepareBatch(emptyLedger(),JSON.stringify(batch)),/ends below zero/);
 });
+
+test('one instrument can hold EUR and GBP without merging currency units, card repayments are separate and reserve stays in HKD',()=>{
+  const jan=row('2027-01',{opening_holdings:[{label:'Cash',currency:'EUR',amount:100},{label:'Citi GW',currency:'EUR',amount:200},{label:'Citi GW',currency:'GBP',amount:0}],opening_card_debts:[],opening_hkd:5000,
+    actions:[action('EXCHANGE','Citi GW','GBP',100,{hkd_cost:1000}),action('PAY','Citi GW','GBP',20,{hkd_equivalent:200}),
+      action('EXCHANGE','Citi GW','EUR',50,{hkd_cost:420}),action('CREDIT','WeWa','HKD',800),action('RESERVE','HKD Reserve','HKD',1000,{budget_record_id:'reserve'})]});
+  const feb=row('2027-02',{actions:[action('PAY','Citi GW','EUR',30),action('PAY','Citi GW','GBP',10),action('REPAY','WeWa','HKD',800)]});
+  const [a,b]=projectFX([jan,feb]);
+  assert.equal(a.data.planned_eur,50);
+  assert.equal(a.data.fx_cost_hkd,1420);
+  assert.equal(a.data.reserve_hkd,3580);
+  assert.equal(a.data.card_debts[0].amount,800);
+  assert.equal(a.data.reservations[0].amount,1000);
+  assert.equal(b.data.reserve_hkd,2780);
+  assert.equal(b.data.card_debts[0].amount,0);
+  assert.equal(b.data.holdings.find(x=>x.currency==='GBP').amount,70);
+  assert.equal(b.data.holdings.find(x=>x.currency==='EUR'&&x.label==='Citi GW').amount,220);
+  assert.equal(fundingChecks([jan,feb]).get(feb.id).status,'balanced');
+});
+test('known card debt cannot be overpaid or refunded as if it were additional cash',async()=>{
+  const projection=row('2027-01',{opening_holdings:[],opening_card_debts:[{label:'WeWa',amount:50}],opening_hkd:1000,
+    actions:[action('CREDIT','WeWa','HKD',10),action('CARD_REFUND','WeWa','HKD',20),action('REPAY','WeWa','HKD',50)]});
+  assert.equal(projectFX([projection])[0].fxPlanStatus,'invalid');
+  const packet=JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations:[{op:'ADD',entity:'fx_projection',data:projection.data}]});
+  await assert.rejects(()=>prepareBatch(emptyLedger(),packet),/repayments or refunds exceed/);
+});
+test('AI import rejects invented payment labels; explicit reviewed registry permits flexible instruments',async()=>{
+  const {prepareAIWithRates}=await import('../nextgen/ai-preparation.mjs');
+  const projection=row('2027-01',{opening_holdings:[],opening_card_debts:[],opening_hkd:1000,actions:[action('PAY','Citi GW hotel','HKD',50)]});
+  const packet=ops=>JSON.stringify({protocol:'workie-transfer',version:1,batch_id:crypto.randomUUID(),operations:ops});
+  const scope={modules:new Set(['fx'])};
+  await assert.rejects(()=>prepareAIWithRates(emptyLedger(),packet([{op:'ADD',entity:'fx_projection',data:projection.data}]),scope),/agreed FX payment methods/);
+  projection.data.actions[0].method='Custom card';
+  const result=await prepareAIWithRates(emptyLedger(),packet([{op:'ADD',entity:'fx_plan',data:{description:'Confirmed methods',payment_methods:['Custom card']}},{op:'ADD',entity:'fx_projection',data:projection.data}]),scope);
+  assert.equal(projectFX(result.next.records)[0].data.reserve_hkd,950);
+});
