@@ -28,7 +28,7 @@ const directions={
 };
 
 export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loadFirebase,storage=localStorageAdapter,repository=localRepository}) {
-  let sdk,loading,user,transport,engine,checkpoint,unsubscribe,unobserve,busy,review,initializing;
+  let sdk,loading,user,transport,engine,checkpoint,unsubscribe,unobserve,busy,review,initializing,preparing;
   const hosts=new Set();
   let generation=0,timer,status='local',message='',dirty=false,auto=false,remoteDirty=false,reconnectedAt=0;
   let comparisonAt=null,comparedState=null,remoteChanged=false,localPending=null,localRead=0;
@@ -98,21 +98,32 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
   }
   function initialize() {
     if(sdk)return Promise.resolve(sdk);
-    return initializing??=load().then(value=>{
+    if(initializing)return initializing;
+    let timer;
+    const deadline=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Sign-in timed out')),12000);});
+    return initializing=Promise.race([Promise.resolve().then(load),deadline]).then(value=>{
       sdk=value;
       unobserve??=sdk.observe(current=>void account(current));
       return sdk;
-    }).finally(()=>{initializing=null;});
+    }).finally(()=>{clearTimeout(timer);initializing=null;});
+  }
+  function prepareSignIn() {
+    if(sdk||preparing||blocked()||!navigator.onLine)return;
+    preparing=true;draw();
+    void initialize().then(()=>{if(status==='error')set('local');})
+      .catch(error=>set('error',friendly(error))).finally(()=>{preparing=false;draw();});
   }
   async function connect() {
-    if(loading)return;
+    if(loading||preparing)return;
     if(blocked())return set('error',t('Review local migration before connecting.','請先檢視本機遷移。'));
     if(!navigator.onLine)return set('offline');
-    loading=true;draw();
+    if(!sdk){prepareSignIn();return;}
+    loading=true;compareAfterSignIn=true;
     try {
-      const client=await initialize();
-      compareAfterSignIn=true;
-      await client.signIn();
+      // Invoke the ready provider directly in the tap event, before any await.
+      // Asynchronous SDK download before signIn loses mobile popup activation.
+      const completion=sdk.signIn();
+      draw();await completion;
     } catch(error) {compareAfterSignIn=false;set('error',friendly(error));}
     finally {loading=false;draw();}
   }
@@ -295,9 +306,12 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
     const syncNow=button(checkpoint?.rows?t('Sync now','立即同步'):t('Set up sync','設定同步'),()=>void sync(true));
     syncNow.disabled=busy||!user||!navigator.onLine||blocked();
     syncNow.dataset.syncControl='now';
-    const signIn=button(surface==='landing'?t('Continue with Google','使用 Google 繼續'):
+    const signIn=button(preparing?t('Loading Google sign-in…','正在載入 Google 登入…'):
+      loading?t('Signing in…','正在登入…'):
+      !sdk&&status==='error'?t('Retry Google sign-in','重試 Google 登入'):
+      surface==='landing'?t('Continue with Google','使用 Google 繼續'):
       t('Sign in with Google','使用 Google 登入'),()=>void connect(),surface==='landing'?'primary':undefined);
-    signIn.disabled=loading||!navigator.onLine||blocked();
+    signIn.disabled=loading||preparing||!navigator.onLine||blocked();
     signIn.dataset.syncControl='sign-in';
     const disconnectButton=button(t('Disconnect','中斷連線'),()=>void disconnect());
     disconnectButton.dataset.syncControl='disconnect';
@@ -312,7 +326,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
     if(surface==='landing'||surface==='account'){
       showContent(host,user?h('p',{class:'ng-caption'},user.email??t('Google account','Google 帳戶')):signIn,
         user?h('div',{class:'ng-actions'},syncAction,disconnectButton):null,
-        user||current==='error'||current==='offline'||loading?statusNode:null,pending);
+        user||current==='error'||current==='offline'||loading||preparing?statusNode:null,pending);
       if(previousFocus)(host.querySelector('[data-sync-control="'+previousFocus+'"]:not(:disabled)')??statusNode)
         .focus({preventScroll:true});
       return;
@@ -347,11 +361,11 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
   addEventListener('online',()=>{
     if(status==='offline')status='local';
     const reconnected=reconnectedAt=Date.now();
-    draw();resume();schedule();
+    draw();resume();if([...hosts].some(host=>host.isConnected))prepareSignIn();schedule();
     setTimeout(()=>{if(reconnectedAt===reconnected){reconnectedAt=0;draw();}},700);
   });
   addEventListener('offline',draw);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){resume();schedule();}});
   resume();
-  return {attach(node){hosts.add(node);draw();}};
+  return {attach(node){hosts.add(node);draw();prepareSignIn();}};
 }

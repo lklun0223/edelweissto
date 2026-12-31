@@ -1,7 +1,8 @@
-const CACHE = 'workie-p6-workspace-v54';
+const CACHE = 'workie-p6-workspace-v55';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",
+  "update.html",
   "manifest.json",
   "icon-192.png",
   "icon-512.png",
@@ -94,32 +95,58 @@ const shell = new Set(SHELL_PATHS.map(url));
 const cachePrefix = 'workie-nextgen-shell:' + encodeURIComponent(new URL(self.registration.scope).pathname) + ':';
 const cacheName = cachePrefix + CACHE;
 
+// Install a complete, revision-consistent shell before making it active. A
+// failed download leaves the preceding shell intact, including offline access.
 self.addEventListener('install', event => {
-  event.waitUntil(caches.open(cacheName).then(cache =>
-    cache.addAll(SHELL_PATHS.map(path => new Request(url(path), {cache: 'reload'})))).then(()=>{if(loopback)return self.skipWaiting();}));
-  // Production waits for open clients or the single-tab update confirmation.
+  event.waitUntil((async()=>{
+    const cache=await caches.open(cacheName);
+    try {
+      await Promise.all(SHELL_PATHS.map(async path=>{
+        const address=new URL(url(path));
+        address.searchParams.set('workie-release',CACHE);
+        const response=await fetch(address,{cache:'no-store'});
+        if(!response.ok)throw Error('Unable to load '+path);
+        if(path==='index.html'&&!(await response.clone().text()).includes('name="workie-release" content="'+CACHE+'"'))
+          throw Error('Release entry point not ready');
+        await cache.put(url(path),response);
+      }));
+      await self.skipWaiting();
+    }catch(error){
+      await caches.delete(cacheName);
+      throw error;
+    }
+  })());
 });
 self.addEventListener('message', event => {
-  if(event.data!=='workie-install-update'||!event.ports[0]||event.source?.type!=='window')return;
-  event.waitUntil((async()=>{
-    const tabs=(await self.clients.matchAll({type:'window',includeUncontrolled:true}))
-      .filter(client=>client.url.startsWith(self.registration.scope));
-    if(tabs.length!==1||tabs[0].id!==event.source.id) {
-      event.ports[0].postMessage('other-tabs');
-      return;
-    }
+  if(event.data==='workie-build-info'&&event.ports[0]){
+    event.ports[0].postMessage({release:CACHE});
+    return;
+  }
+  // Compatibility with the previous Settings installer.
+  if(event.data==='workie-install-update'&&event.ports[0]){
     event.ports[0].postMessage('installing');
-    await self.skipWaiting();
-  })());
+    event.waitUntil(self.skipWaiting());
+  }
 });
 self.addEventListener('activate', event => {
   event.waitUntil((async () => {
+    // Only Workie's versioned *shell caches* are removed, never user records.
     const keys = await caches.keys();
     await Promise.all(keys.filter(key => key !== cacheName && key.startsWith(cachePrefix))
       .map(key => caches.delete(key)));
     await self.clients.claim();
   })());
 });
+async function availableRelease(){
+  const abort=new AbortController();
+  const timer=setTimeout(()=>abort.abort(),2500);
+  try{
+    const response=await fetch(url('release.json'),{cache:'no-store',signal:abort.signal});
+    if(!response.ok)return null;
+    const {release}=await response.json();
+    return typeof release==='string'&&/^workie-[a-z0-9-]+$/.test(release)?release:null;
+  }catch{return null;}finally{clearTimeout(timer);}
+}
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET') return;
   const href = event.request.url;
@@ -127,16 +154,23 @@ self.addEventListener('fetch', event => {
   const root = new URL(self.registration.scope);
   const appEntry = event.request.mode === 'navigate' && address.origin === root.origin &&
     [root.pathname, new URL('index.html', root).pathname].includes(address.pathname);
-  if (!appEntry && !shell.has(href)) return;
+  const recovery=event.request.mode==='navigate'&&address.origin===root.origin&&address.pathname===new URL('update.html',root).pathname;
+  if (!appEntry && !recovery && !shell.has(href)) return;
   event.respondWith((async () => {
     const cache = await caches.open(cacheName);
-    const key=appEntry?url('index.html'):href;
-    if(['127.0.0.1','localhost','[::1]'].includes(root.hostname)) {
-      try {
-        const response=await fetch(event.request,{cache:'no-store'});
-        if(response.ok){try{await cache.put(key,response.clone());}catch{}return response;}
-      }catch{}
+    if(recovery){
+      // This independent entry remains usable even when the app cannot boot.
+      try{const result=await fetch(event.request,{cache:'no-store'});if(result.ok)return result;}catch{}
+      return await cache.match(url('update.html'))??Response.error();
     }
+    if(appEntry&&!address.searchParams.has('workie-offline')){
+      // A new navigation checks a tiny online release marker *before* serving
+      // the UI. During offline/slow connection the known-good shell still opens.
+      const next=await availableRelease();
+      if(next&&next!==CACHE)return Response.redirect(url('update.html')+'?release='+encodeURIComponent(next),302);
+    }
+    const key=appEntry?url('index.html'):href;
+    // The app and its modules must come from the same cached release.
     return await cache.match(key) ?? fetch(event.request);
   })());
 });

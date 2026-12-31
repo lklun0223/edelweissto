@@ -1,4 +1,10 @@
 export const translations={
+  'Update Workie':'更新 Workie',
+  'Workie checks for updates when opened. Your saved records are kept.':'開啟 Workie 時會檢查更新，已儲存的紀錄會保留。',
+  'Google sign-in could not load. Try again.':'未能載入 Google 登入，請重試。',
+  'Retry sign-in':'重試登入',
+  'Earlier records were found on this device. Review or restore them before connecting.':'此裝置有舊版紀錄。請先檢視或匯入備份，再連線。',
+
   'Departure plan needs review':'出發前資金安排待核對',
   'Departure holdings check':'出發前持有額核對',
   'Reconcile planned net EUR outflow before departure. This is not a confirmed expense.':'這是出發前需核對的歐元淨流出，並非已確認支出。',

@@ -1285,12 +1285,18 @@ function landing(){
   }));
   const google=syncSettings('landing');
   const backup=button(tr('Import a backup'),()=>chooseLegacyBackup());
+  const review=migrationRequired?button(tr('Review earlier records'),()=>run(async()=>{
+    renderMigrationPreview(await migrationPreview(localStorage));
+  }),'primary'):null;
+  const recovery=!previewMode?h('a',{class:'ng-landing-update',href:'./update.html'},tr('Update Workie')):null;
   const surface=h('section',{class:'ng-terminal-landing','aria-labelledby':'ng-landing-title'},
     actionButton('Switch light and dark appearance','Sun',()=>{
       applyTheme(document.documentElement.classList.contains('dark')?'light':'dark');
     },{only:true}),
     h('div',{class:'ng-landing-brand'},h('h1',{id:'ng-landing-title'},'Workie.'),h('p',{},tr('Plan your exchange and keep track of your money.'))),
-    h('div',{class:'ng-landing-actions'},google,backup,start));
+    h('div',{class:'ng-landing-actions'},
+      migrationRequired?h('p',{class:'ng-caption',role:'status'},tr('Earlier records were found on this device. Review or restore them before connecting.')):null,
+      review,migrationRequired?null:google,backup,migrationRequired?null:start,recovery));
   content.append(surface);if(!landingArrived){landingArrived=true;landingArrival(surface);}
 }
 function workspaceStatus() {
@@ -3968,64 +3974,14 @@ function syncSettings(surface='sync') {
   if(!syncController)host.append(workspaceSkeleton(h,'recovery',tr('Loading sync settings…')));
   void syncControllerReady().then(controller=>{
     if(host.isConnected)controller.attach(host);
-  }).catch(error=>host.replaceChildren(h('p',{role:'alert'},tr(error.message))));
+  }).catch(()=>host.replaceChildren(h('p',{role:'alert'},tr('Google sign-in could not load. Try again.')),
+    button(tr('Retry sign-in'),()=>host.replaceWith(syncSettings(surface)))));
   return host;
 }
 function appUpdatePanel(host) {
-  const service=navigator.serviceWorker;
-  const status=h('p',{class:'ng-caption',role:'status'});
-  let registration;
-  const check=actionButton('Check for update','sync',async()=>{
-    check.disabled=true;install.hidden=true;
-    status.textContent=tr('Checking for an update…');
-    try {
-      registration=await service?.getRegistration();
-      if(!registration)throw Error('The offline app is unavailable in this browser.');
-      await registration.update();
-      const worker=registration.installing;
-      if(worker&&['installing','parsed'].includes(worker.state))await new Promise(resolve=>{
-        const settled=()=>{
-          if(['installed','activated','redundant'].includes(worker.state)) {
-            worker.removeEventListener('statechange',settled);resolve();
-          }
-        };
-        worker.addEventListener('statechange',settled);settled();
-      });
-      if(worker?.state==='redundant')throw Error('The update could not download. Try again while online.');
-      install.hidden=!registration.waiting;
-      status.textContent=tr(install.hidden?'This build is current.':'An update is ready. Save any open work before installing.');
-    } catch(error) {
-      status.textContent=tr(navigator.onLine?error.message:'Connect to the internet to check for an update.');
-    } finally {check.disabled=false;}
-  });
-  const install=actionButton('Install update','Check',async()=>{
-    const waiting=registration?.waiting;
-    if(!waiting) {
-      status.textContent=tr('The update is ready after reopening Workie.');
-      return;
-    }
-    check.disabled=install.disabled=true;
-    const channel=new MessageChannel();
-    const reload=()=>location.reload();
-    service.addEventListener('controllerchange',reload,{once:true});
-    const response=await new Promise(resolve=>{
-      const timer=setTimeout(()=>resolve(null),6000);
-      channel.port1.onmessage=event=>{clearTimeout(timer);resolve(event.data);};
-      try {waiting.postMessage('workie-install-update',[channel.port2]);}
-      catch {clearTimeout(timer);resolve(null);}
-    });
-    channel.port1.close();
-    if(response==='installing') {
-      status.textContent=tr('Installing update…');
-      return;
-    }
-    service.removeEventListener('controllerchange',reload);
-    check.disabled=install.disabled=false;
-    status.textContent=tr(response==='other-tabs'?'Close other Workie tabs, then install again.':
-      'Close all Workie tabs and reopen to install safely.');
-  },{kind:'primary'});
-  install.hidden=true;
-  host.append(h('div',{class:'ng-actions ng-context-actions'},check,install),status);
+  if(previewMode)return;
+  host.append(h('a',{class:'ng-button ng-update-link',href:'./update.html'},tr('Update Workie')),
+    h('p',{class:'ng-caption'},tr('Workie checks for updates when opened. Your saved records are kept.')));
 }
 function migrationTotals(old,next) {
   const historical=entity=>next.records.filter(row=>row.entity===entity);
@@ -6230,6 +6186,7 @@ if(typeof document!=='undefined') start().catch(error=>{
     content.replaceChildren(h('section',{class:'ng-surface ng-empty-state','data-state':'error'},h('h2',{},tr('Could not open your records')),
       h('p',{class:'ng-caption'},tr('Try again, or open the earlier workspace to make a recovery copy.')),
       button(tr('Retry opening Workie'),()=>location.reload(),'primary'),
+      !previewMode?h('a',{class:'ng-landing-update',href:'./update.html'},tr('Update Workie')):null,
       button(tr('Open legacy workspace'),()=>openLegacy(()=>window.switchTab('settings')))));
   }
   else console.error(error);
