@@ -272,6 +272,48 @@ def check(page, url, width):
     expect(button(dialog,'Paste from clipboard')).to_be_in_viewport()
     assert page.evaluate('navigator.clipboard.readText()').find('Record each actual exchange separately')>=0
     no_overflow(page,'AI Import')
+    if width in (390,1440):
+        button(dialog,'Close').click()
+        expect(dialog).to_be_hidden()
+        page.locator('#ng-fx-history > summary').click()
+        button(page,'Record exchange').click()
+        exchange=page.locator('.ng-fx-exchange-sheet')
+        expect(exchange).to_be_visible()
+        before={r['id']:r['data'] for r in records(page)}
+        exchange.get_by_label('Actual HKD paid',exact=True).fill('84.25')
+        exchange.get_by_label('Actual EUR received',exact=True).fill('10')
+        actual=exchange.locator('input[aria-label="Actual date"]')
+        today=date.fromisoformat(actual.get_attribute('max'))
+        button(exchange,'Previous day').click()
+        expect(actual).to_have_value(str(today-timedelta(days=1)))
+        button(exchange,'Next day').click()
+        expect(actual).to_have_value(str(today))
+        button(exchange,'Save exchange').click()
+        expect(exchange).to_be_hidden()
+        added=[r for r in records(page) if r['id'] not in before]
+        assert len(added)==1 and added[0]['entity']=='fx_exchange',added
+        assert added[0]['data']['eur_received']==10 and added[0]['data']['hkd_paid']==84.25
+        route(page,'Settings')
+        page.locator('[data-setting=data]').click()
+        history=page.locator('details:has(> #ng-section-undo-history)')
+        if history.get_attribute('open') is None:
+            history.locator(':scope > summary').click()
+        changes=page.locator('.ng-readable-history > details').filter(has=page.get_by_text('Save exchange',exact=True)).first
+        expect(changes).to_be_visible()
+        changes.locator(':scope > summary').click()
+        expect(changes.locator('.ng-record-diff')).to_have_count(1)
+        changes.locator('.ng-record-diff > summary').click()
+        expect(changes.locator('.ng-record-diff dl')).to_be_visible()
+        point=page.locator('.ng-restore-point').filter(has=page.get_by_text('Save exchange',exact=True)).first
+        button(point,'Review').click()
+        recovery=page.locator('.ng-recovery-surface')
+        expect(recovery).to_contain_text('1 Removed records')
+        assert any(r['id']==added[0]['id'] for r in records(page))
+        button(recovery,'Restore this point').click()
+        expect(recovery).to_be_hidden()
+        assert {r['id']:r['data'] for r in records(page)}==before
+        expect(page.locator('.ng-undo-tools button')).to_be_disabled()
+        print(f'{width}px: FX quick entry, audit diff and confirmed restore passed')
     print(f'{width}px: Home, aligned Budget and Trip costs, date shortcuts, FX and clipboard flow passed')
 
 
