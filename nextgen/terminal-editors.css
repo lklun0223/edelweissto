@@ -475,3 +475,19 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
   #nextgen-workspace[data-stage-landing] .ng-landing-actions .ng-button{inline-size:100%;white-space:normal;}
   #nextgen-workspace[data-stage-landing] .ng-sync-status [data-sync-status]{font-size:.82rem;line-height:1.45;}
 }
+/* The theme button is chrome, not a grid cell; keep the wordmark intact. */
+#nextgen-workspace[data-stage-landing] .ng-terminal-landing>.ng-action-control{
+  position:absolute;inset:1rem 1rem auto auto;inline-size:44px;block-size:44px;min-block-size:44px;
+}
+#nextgen-workspace[data-stage-landing] .ng-landing-brand{min-inline-size:0;}
+#nextgen-workspace[data-stage-landing] .ng-landing-brand h1{white-space:nowrap;overflow-wrap:normal;word-break:normal;}
+@media(min-width:691px){
+  #nextgen-workspace[data-stage-landing] .ng-terminal-landing{
+    grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);
+    gap:clamp(1.5rem,4.5vw,4rem);
+    min-block-size:min(36rem,calc(100svh - 3rem));
+    padding:clamp(2.5rem,5vw,4rem);
+  }
+  #nextgen-workspace[data-stage-landing] .ng-landing-brand h1{font-size:clamp(3rem,7.1vw,7rem);}
+  #nextgen-workspace[data-stage-landing] .ng-landing-actions{min-inline-size:0;}
+}
