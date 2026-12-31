@@ -50,7 +50,7 @@ class Handler(SimpleHTTPRequestHandler):
         return super().do_GET()
 
 def open_release(page,release):
-    page.wait_for_function("(r)=>document.querySelector('meta[name=workie-release]')?.content===r",arg=release,timeout=65000)
+    expect(page.locator('meta[name="workie-release"]')).to_have_attribute('content',release,timeout=65000)
     page.wait_for_function("()=>navigator.serviceWorker.controller!==null")
     assert page.evaluate('document.documentElement.scrollWidth<=innerWidth+1')
 
