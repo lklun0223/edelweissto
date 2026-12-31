@@ -20,8 +20,10 @@ if(e.request.mode==='navigate'&&['/','/index.html'].includes(p))e.respondWith(ca
 MOCK_FIREBASE = """export const writesEnabled=true;
 export async function loadFirebase(){
  await new Promise(resolve=>setTimeout(resolve,300));
- return {observe(fn){fn(null);return ()=>{};},
+ return {observe(fn){fn(window.__restoreSession?{uid:'mock-user',email:'test@example.invalid'}:null);return ()=>{};},
+ transport(){return {owner:'mock-user',read:async()=>{window.__readCloud=true;return null;}};},
  signIn(){window.__popupGesture=navigator.userActivation.isActive;
+ if(window.__hangGoogle)return new Promise(()=>{});
  return Promise.reject(Object.assign(new Error('Popup blocked'),{code:'auth/popup-blocked'}));}};
 }"""
 
@@ -101,6 +103,30 @@ def run(browser,server,url):
     expect(page.get_by_role('button',name='Import a backup')).to_be_visible()
     expect(page.get_by_role('link',name='Update Workie')).to_be_visible()
     print('Legacy records: migration, backup and update available without overwriting local data',flush=True)
+    ctx.close()
+
+    ctx=browser.new_context(viewport={'width':320,'height':568},is_mobile=True,has_touch=True,locale='en-HK')
+    ctx.add_init_script("window.__hangGoogle=true;const timer=window.setTimeout;window.setTimeout=(f,t,...args)=>timer(f,t===25000?300:t,...args)")
+    page=ctx.new_page()
+    page.goto(url+'update.html')
+    open_release(page,RELEASE)
+    expect(page.get_by_role('link',name='Update Workie')).to_be_in_viewport()
+    google=page.get_by_role('button',name='Continue with Google')
+    expect(google).to_be_enabled(timeout=20000)
+    google.tap()
+    expect(page.get_by_text('Google sign-in has not completed.',exact=False)).to_be_visible(timeout=10000)
+    expect(google).to_be_enabled()
+    expect(page.get_by_role('button',name='Import a backup')).to_be_visible()
+    ctx.close()
+    ctx=browser.new_context(viewport={'width':390,'height':740},is_mobile=True,has_touch=True,locale='en-HK')
+    ctx.add_init_script("window.__restoreSession=true")
+    page=ctx.new_page()
+    page.goto(url+'update.html')
+    open_release(page,RELEASE)
+    page.wait_for_function('window.__readCloud===true')
+    expect(page.get_by_text('No records to sync',exact=False)).to_be_visible()
+    expect(page.get_by_role('button',name='Import a backup')).to_be_visible()
+    print('Unresponsive popup can retry, persistent Google session automatically compares read-only cloud.',flush=True)
     ctx.close()
 
 if __name__=='__main__':

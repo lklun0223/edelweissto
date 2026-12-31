@@ -49,6 +49,18 @@ def check(page, url, width):
     else:
         assert page.locator('#ng-mobile-navigation button').evaluate_all("els=>els.every(el=>el.getBoundingClientRect().height>=44)")
     no_overflow(page,'Home')
+    if width<=690:
+        assert projected.evaluate("""el=>el.getBoundingClientRect().top <
+          document.querySelector('[data-finance-metric=expected]').getBoundingClientRect().top""")
+        dock=page.locator('#ng-mobile-navigation')
+        assert dock.evaluate("""el=>{const r=el.getBoundingClientRect();
+          return Math.abs(r.left)<2 && Math.abs(r.right-innerWidth)<2 &&
+          getComputedStyle(el).backgroundColor.startsWith('rgb(')}""")
+        page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
+        page.wait_for_timeout(250)
+        assert dock.evaluate("""el=>{const r=el.getBoundingClientRect();return Math.abs(r.left)<2 && Math.abs(r.right-innerWidth)<2}""")
+        page.evaluate('window.scrollTo(0,0)')
+
     # Exercise both themes in the actual application, then restore the fixture.
     if width in (390,1440):
         dark=page.locator('html').evaluate("el=>el.classList.contains('dark')")
@@ -102,6 +114,27 @@ def check(page, url, width):
     route(page,'Budget')
     expect(page.locator('.p4-list [data-record=pass]')).to_have_attribute('aria-pressed','true')
     route(page,'Trips')
+    if width<=690:
+        planned=page.locator('.p4-trip-option:visible')
+        assert planned.count()>0
+        assert planned.evaluate_all("""rows=>rows.every(row=>{
+          const a=row.getBoundingClientRect(),b=row.querySelector('.p4-row').getBoundingClientRect(),
+            c=row.querySelector('.p4-scenario-option').getBoundingClientRect();
+          return c.height>=44 && c.top>=b.bottom-1 && c.bottom<=a.bottom+1 &&
+            (!row.nextElementSibling||a.bottom<=row.nextElementSibling.getBoundingClientRect().top+1);
+        })"""),'Trip status must not overlay an item or another row'
+        scenario=planned.first.locator('.p4-scenario-option')
+        before=scenario.get_attribute('aria-pressed')
+        scenario.tap()
+        expect(scenario).to_have_attribute('aria-pressed',str(before!='true').lower())
+        assert not page.locator('.p4-workspace').evaluate("el=>el.hasAttribute('data-open')")
+        scenario.tap()
+        expect(scenario).to_have_attribute('aria-pressed',before)
+        # Last row's action must be reachable ABOVE the dock, not behind it.
+        page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
+        last=planned.last.locator('.p4-scenario-option')
+        assert last.evaluate("""el=>el.getBoundingClientRect().bottom <= document.querySelector('#ng-mobile-navigation').getBoundingClientRect().top+1""")
+        page.evaluate('window.scrollTo(0,0)')
     page.locator('[data-record=poland]:visible').first.click()
     expect(page.locator('.p4-itinerary')).to_be_visible()
     rows_aligned(page,'.p4-cost-open')
@@ -320,7 +353,7 @@ def check(page, url, width):
 if __name__=='__main__':
     with serve(Path(__file__).resolve().parents[1]/'.workie-staging') as url, sync_playwright() as pw:
         browser=pw.chromium.launch()
-        for width,height in [(320,568),(390,844),(768,1024),(1440,900)]:
+        for width,height in [(320,568),(390,844),(430,932),(768,1024),(1440,900)]:
             page=browser.new_page(viewport={'width':width,'height':height},
                 is_mobile=width<500,has_touch=width<500,reduced_motion='reduce',
                 permissions=['clipboard-read','clipboard-write'])

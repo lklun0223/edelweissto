@@ -17,6 +17,11 @@ const statusNames={
   synced:['Up to date','已同步'],offline:['Offline · changes stay on this device','離線 · 變更保留在本機'],
   conflict:['Choices needed before syncing','同步前需要選擇版本'],error:['Sync needs attention','同步需要處理'],
 };
+const readWithin=(promise,ms=20000)=>{
+  let timer;
+  return Promise.race([promise,new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error('Connection timed out')),ms);})])
+    .finally(()=>clearTimeout(timer));
+};
 const showContent=(node,...parts)=>node.replaceChildren(...parts.filter(value=>value!=null&&value!==false));
 const directions={
   upload:['Upload local changes','上載本機變更','→','Upload changes','上載變更'],
@@ -32,7 +37,9 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
   const hosts=new Set();
   let generation=0,timer,status='local',message='',dirty=false,auto=false,remoteDirty=false,reconnectedAt=0;
   let comparisonAt=null,comparedState=null,remoteChanged=false,localPending=null,localRead=0;
-  let compareAfterSignIn=false;
+  let compareAfterSignIn=false,signInAttempt=0,signInDeadline;
+  const onLanding=()=>[...hosts].some(host=>host.isConnected&&host.dataset.syncSurface==='landing');
+  const landingRecovery=()=>{if(onLanding()&&user&&engine&&!busy&&!review&&!draftOpen())void sync(true,{recover:true});};
   const t=(en,zh)=>lang()==='zh-Hant'?zh:en;
   const comparisonKey=()=>preference+'-compared:'+transport.owner;
   const rememberComparison=(plan,time=new Date().toISOString())=>{
@@ -53,6 +60,8 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
   const friendly=error=>{
     const detail=error?.code??error?.message??'';
     if(/popup-closed|cancelled-popup/.test(detail))return t('Sign-in was cancelled.','登入已取消。');
+    if(/unauthorized-domain/.test(detail))return t('Google sign-in is not enabled for this website address. Open the official Workie address or use a backup.','此網址未獲 Google 登入授權。請開啟正式 Workie 網址，或使用備份。');
+    if(/network-request-failed|timeout|timed out|web-storage-unsupported|operation-not-supported-in-this-environment/i.test(detail))return t('Google sign-in could not finish. Try again in Chrome or Safari with a working connection. Your records are unchanged.','Google 登入未能完成。請在 Chrome 或 Safari 確認連線後重試。紀錄不受影響。');
     if(/popup-blocked/.test(detail))return t('Allow pop-ups for Workie and try signing in again.','請允許 Workie 開啟彈出式視窗，再試登入。');
     if(/another Workie account|account changed/.test(detail))return t('Use the Google account linked to this browser, or open a separate browser profile.',
       '請使用已連結此瀏覽器的 Google 帳戶，或開啟另一個瀏覽器設定檔。');
@@ -77,20 +86,23 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
   };
   async function account(current) {
     stop();user=current;
-    if(!current){localStorage.removeItem(sessionPreference);auto=false;set('local');return;}
-    localStorage.setItem(sessionPreference,'true');
-    transport=sdk.transport(current.uid);
-    engine=createSnapshotSync(transport,storage,repository);
+    if(!current){try{localStorage.removeItem(sessionPreference);}catch{}auto=false;set('local');return;}
+    clearTimeout(signInDeadline);loading=false;
     const token=generation;
     try {
-      const saved=await engine.state();
+      localStorage.setItem(sessionPreference,'true');
+      transport=sdk.transport(current.uid);
+      engine=createSnapshotSync(transport,storage,repository);
+      const saved=await readWithin(engine.state());
       if(token!==generation)return;
       checkpoint=saved;
       try{comparisonAt=localStorage.getItem(comparisonKey());}catch{}
-      auto=localStorage.getItem(preference)===transport.owner&&Boolean(saved?.rows);
+      auto=!onLanding()&&localStorage.getItem(preference)===transport.owner&&Boolean(saved?.rows);
       set(navigator.onLine?'local':'offline');
       void checkLocal();listen();
-      if(compareAfterSignIn){
+      if(onLanding()){
+        compareAfterSignIn=false;landingRecovery();
+      }else if(compareAfterSignIn){
         compareAfterSignIn=false;
         if(!draftOpen())void sync(true);
       }else schedule();
@@ -119,13 +131,21 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
     if(!navigator.onLine)return set('offline');
     if(!sdk){prepareSignIn();return;}
     loading=true;compareAfterSignIn=true;
+    const attempt=++signInAttempt;
+    clearTimeout(signInDeadline);
+    // A cancelled/invisible mobile popup must not leave the app permanently disabled.
+    signInDeadline=setTimeout(()=>{
+      if(attempt!==signInAttempt||!loading)return;
+      loading=false;
+      set('error',t('Google sign-in has not completed. Close the sign-in window and retry. Your records are unchanged.','Google 登入尚未完成。請關閉登入視窗再重試。紀錄不受影響。'));
+    },25000);
     try {
       // Invoke the ready provider directly in the tap event, before any await.
       // Asynchronous SDK download before signIn loses mobile popup activation.
       const completion=sdk.signIn();
       draw();await completion;
-    } catch(error) {compareAfterSignIn=false;set('error',friendly(error));}
-    finally {loading=false;draw();}
+    } catch(error) {if(attempt===signInAttempt&&!user){compareAfterSignIn=false;set('error',friendly(error));}}
+    finally {if(attempt===signInAttempt){clearTimeout(signInDeadline);loading=false;draw();}}
   }
   async function disconnect() {
     localStorage.removeItem(preference);
@@ -183,17 +203,17 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
     const count=plan.automaticallyMerged;
     set('synced',count?t(count+' records merged automatically',count+' 筆紀錄已自動合併'):t('Both copies are up to date','兩份資料已更新'));
   }
-  async function sync(manual) {
+  async function sync(manual,{recover=false}={}) {
     if(!engine||blocked()||draftOpen())return;
     if(!navigator.onLine)return set('offline');
     await locked(async active=>{
       set('checking');
-      const plan=await engine.preview();
+      const plan=await readWithin(engine.preview());
       if(!active()||draftOpen()||blocked())return;
       rememberComparison(plan);
       review=plan;
       if(plan.empty){set('local',t('No records to sync','沒有可同步的紀錄'));return;}
-      if(plan.needsVersionChoice||plan.first) {
+      if(recover||plan.needsVersionChoice||plan.first) {
         set(plan.needsVersionChoice?'conflict':'local');
         if(manual)show(plan);
       } else if(!plan.hasChanges&&!plan.uploads&&checkpoint?.revision===plan.cloudRevision&&!checkpoint?.pending) {
@@ -303,8 +323,8 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
     }});
     toggle.checked=auto;
     toggle.dataset.syncControl='auto';
-    const syncNow=button(checkpoint?.rows?t('Sync now','立即同步'):t('Set up sync','設定同步'),()=>void sync(true));
-    syncNow.disabled=busy||!user||!navigator.onLine||blocked();
+    const syncNow=button(checkpoint?.rows?t('Sync now','立即同步'):t('Set up sync','設定同步'),()=>void sync(true,{recover:surface==='landing'}));
+    syncNow.disabled=busy||!user||!engine||!navigator.onLine||blocked();
     syncNow.dataset.syncControl='now';
     const signIn=button(preparing?t('Loading Google sign-in…','正在載入 Google 登入…'):
       loading?t('Signing in…','正在登入…'):
@@ -315,7 +335,7 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
     signIn.dataset.syncControl='sign-in';
     const disconnectButton=button(t('Disconnect','中斷連線'),()=>void disconnect());
     disconnectButton.dataset.syncControl='disconnect';
-    const conflicts=button(t('Compare versions','比較版本'),()=>void sync(true));
+    const conflicts=button(t('Compare versions','比較版本'),()=>void sync(true,{recover:surface==='landing'}));
     conflicts.dataset.syncControl='conflicts';
     const syncAction=review?.needsVersionChoice?conflicts:syncNow;
     const statusNode=host.querySelector('[data-sync-status]')??h('p',{class:'ng-caption',role:'status','data-sync-status':'',tabindex:'-1'});
@@ -367,5 +387,5 @@ export function mountSync({h,button,dialog,adopt,blocked,draftOpen,lang,load=loa
   addEventListener('offline',draw);
   document.addEventListener('visibilitychange',()=>{if(!document.hidden){resume();schedule();}});
   resume();
-  return {attach(node){hosts.add(node);draw();prepareSignIn();}};
+  return {attach(node){hosts.add(node);draw();prepareSignIn();if(node.dataset.syncSurface==='landing'&&user){auto=false;clearTimeout(timer);unsubscribe?.();unsubscribe=null;landingRecovery();}}};
 }
