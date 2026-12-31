@@ -18,7 +18,7 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
     [{type:'literal',value:tr(chart.obligationsTotal===0?'No outstanding obligations':'Coverage unavailable')}]:percentage;
   const metrics=row=>[
     ['Estimated total cost',row.cost],['Already paid',row.paid],['Still to pay',row.target],
-    ['Approved grants',row.grant],['Cash funded',row.covered],['Unfunded',row.gap],
+    ['Allocated funding',row.expected],['Unfunded',row.gap],
   ];
   const value=([label,cents])=>h('div',{},h('dt',{},tr(label)),h('dd',{'data-cents':cents??''},cents===null?h('span',{class:'workie-missing-value','aria-label':tr('Calculation needs input')},'—'):amount(cents)));
   if(empty){
@@ -52,7 +52,7 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
   }
   for(const [index,row] of chart.rows.entries()) {
     const fill=(field,style)=>h('span',{class:'v3-chart-fill v3-chart-'+style,'data-allocation':row.id+'-'+field,
-      'data-allocation-axis':'y',style:'transform:scaleY('+allocationFraction(row,field)+')'});
+      style:'height:'+allocationFraction(row,field)*100+'%'});
     const control=h('button',{class:'v3-chart-category',type:'button','data-category':row.id,'aria-pressed':'false',
       'aria-label':tr(row.name)+'. '+tr('Estimated total cost')+' '+amount(row.cost)+'. '+tr('Still to pay')+' '+amount(row.target),
       onclick:()=>inspect(row,{animate:true}),
@@ -65,8 +65,9 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
         inspect(chart.rows[choice],{animate:true});
       }},
       h('span',{class:'v3-chart-slot','aria-hidden':'true',style:'--floor:'+row.start+'%;--height:'+row.width+'%;--rim:'+(row.start+row.width)+'%'},
-        row.cost===0?h('span',{class:'v3-chart-zero'},amount(0)):known&&row.cost!==null&&row.width>0?h('span',{class:'v3-chart-block','data-known':String(row.gap!==null)},
-          fill('expected','covered'),fill('grant','expected'),fill('paid','paid')):
+        row.cost===0?h('span',{class:'v3-chart-zero'},amount(0)):known&&row.cost!==null&&row.width>0?h('span',{class:'v3-chart-block',
+          'data-known':String(row.gap!==null),'data-unfunded':String(row.gap>0)},
+          fill('expected','allocated'),fill('paid','paid')):
           row.cost===null?h('span',{class:'v3-structure-block','aria-hidden':'true'}):null,
         known&&index<chart.rows.length-1?h('span',{class:'v3-chart-link'}):null),
       h('span',{class:'v3-chart-caption','aria-hidden':'true'},h('b',{},row.label),h('span',{},tr(row.name))));
@@ -91,9 +92,9 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
     known?h('details',{class:'v3-coverage-explanation'},h('summary',{},tr('How coverage is calculated')),
       h('p',{},tr('Expected funding divided by the total still to pay across Budget and eligible Trips. Funding can exceed 100%.'))):null,
     chart.available<0?h('p',{class:'ng-caption'},tr('Coverage includes the cash deficit. The chart allocates approved funding and only positive cash.')):null,
-    h('p',{class:'ng-caption'},tr('Grants are allocated before cash, only to costs still to pay.')),
-    h('div',{class:'v3-chart-legend'},...['Already paid','Approved grants','Cash funded','Unfunded'].map((label,index)=>
-      h('span',{},h('i',{'aria-hidden':'true','data-swatch':String([3,1,0,2][index])}),tr(label)))),
+    h('p',{class:'ng-caption'},tr('Allocated funding shows how approved grants and available cash cover unpaid costs.')),
+    h('div',{class:'v3-chart-legend'},...['Already paid','Allocated funding','Unfunded'].map((label,index)=>
+      h('span',{},h('i',{'aria-hidden':'true','data-swatch':String([3,0,2][index])}),tr(label)))),
     h('div',{class:'v3-chart-plot','data-chart-known':String(known)},columns,
       !known&&chart.total!==0&&!prerequisite?h('p',{class:'v3-chart-empty'},tr(chart.complete?'Add planned costs to see the waterfall.':'Complete the planned costs to calculate coverage.')):null),
     chart.partial&&!prerequisite?h('p',{class:'ng-caption'},tr('Some costs cannot be plotted. Review missing amounts, exchange rates, categories or net refunds.'),

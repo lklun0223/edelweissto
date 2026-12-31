@@ -38,3 +38,15 @@ export function indexedDBCheckpoints() {
   });
   return {load:owner=>access(owner,'get'),save:(owner,value)=>access(owner,'put',value)};
 }
+
+export const weekSettings=new Set(['sunday_savings','weekly_formula_incomes','weekly_formula_expenses',
+  'weekly_openings','weekly_observations','weekly_settlements','weekly_observation_history','legacy_expense_classes']);
+export const sharedSettings=new Set(['scenario','scenarios','departure_date','return_date','expense_currency',
+  'planning_basis','auto_fx','manual_eur_rate',...weekSettings]);
+export const latestModification=ledger=>ledger.audit.reduce((latest,entry)=>{
+  const changed=entry.changes?.some(row=>row.entity!=='document'&&!equal(row.before,row.after))||
+    [...sharedSettings].some(key=>!equal(entry.settings_before?.[key],entry.settings_after?.[key]));
+  if(Object.hasOwn(entry,'data_at'))return entry.data_at&&Number.isFinite(Date.parse(entry.data_at))?entry.data_at:null;
+  const date=changed?entry.at:null;
+  return date&&Number.isFinite(Date.parse(date))&&(!latest||Date.parse(date)>Date.parse(latest))?date:latest;
+},null);

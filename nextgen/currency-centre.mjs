@@ -1,3 +1,4 @@
+import {workspaceSkeleton} from './workspace-skeleton.mjs';
 import {storeReferences} from './reference-cache.mjs';
 import {convertReference,fetchRateHistory,rateIsStale} from './rates.mjs';
 
@@ -155,7 +156,7 @@ export function currencyInstrument({h,tr,button,segments,currencies,reference,ef
     feedback.textContent=tr('Loading published exchange rates…');
     if(!history){
       observations.dataset.state='loading';
-      observations.append(h('div',{class:'workie-chart-skeleton','aria-hidden':'true'}));
+      observations.append(workspaceSkeleton(h,'rate-history',tr('Loading published exchange rates…')));
     }
     const timer=setTimeout(()=>controller.abort(),9500);
     try{

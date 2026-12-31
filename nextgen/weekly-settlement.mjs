@@ -11,6 +11,21 @@ export function latestSunday(asOf=today()) {
   return end<=asOf?end:calendarDay(end,-7);
 }
 
+// A finite range is always exactly N calendar weeks, even when selecting old history.
+// All history covers the earliest observed/input week through the current week.
+export function weeklyRangeDates(range,selectedEnd,currentEnd,historyDates=[]){
+  const selected=selectedEnd>currentEnd?currentEnd:selectedEnd;
+  const count=[4,8,12].includes(Number(range))?Number(range):8;
+  const all=range==='all';
+  const dates=historyDates.filter(date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&date<=currentEnd).map(date=>calendarDay(weekOf(date),6));
+  const recentStart=calendarDay(currentEnd,-7*(count-1));
+  const until=all||selected>=recentStart?currentEnd:selected;
+  const from=all?[selected,...dates,currentEnd].sort()[0]:calendarDay(until,-7*(count-1));
+  const result=[];
+  for(let date=from;date<=until;date=calendarDay(date,7))result.push(date);
+  return result;
+}
+
 function isSunday(date) {
   return typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&
     calendarDay(date)===date&&new Date(date+'T00:00:00Z').getUTCDay()===0;
@@ -86,6 +101,15 @@ export function isoWeek(week) {
   return 1+Math.round((Date.parse(week)-Date.parse(start))/604800000);
 }
 
+// Keep the weekly formula and the display's item grouping on the same rule.
+export function isWeeklyDeposit(record,ids) {
+  return record.data.kind==='SECURITY_PAYMENT'||ids.get(record.data.budget_item_id)?.data.kind==='SECURITY_DEPOSIT';
+}
+export function isWeeklySpecialExpense(ledger,record,ids=new Map(ledger.records.map(row=>[row.id,row]))) {
+  return isWeeklyDeposit(record,ids)||record.entity==='expense'&&
+    (isBudgetPayment(record,ids)||expenseClassification(ledger,record)==='SPECIAL');
+}
+
 // A formula total is a balance explanation. The recorded movements remain the
 // sole source of actual cash transactions.
 export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
@@ -106,9 +130,8 @@ export function weeklyFormula(ledger,end,asOf=today(),draft={}) {
   const observed=Object.hasOwn(draft,'observed')?draft.observed:end<=asOf?sundayVersions(ledger.settings,end).at(-1)?.amount??null:null;
   const ids=new Map(ledger.records.map(record=>[record.id,record]));
   const rows={income:[],expenses:[]};
-  const deposit=record=>record.data.kind==='SECURITY_PAYMENT'||ids.get(record.data.budget_item_id)?.data.kind==='SECURITY_DEPOSIT';
-  const specialOutflow=record=>deposit(record)||record.entity==='expense'&&
-    (isBudgetPayment(record,ids)||expenseClassification(ledger,record)==='SPECIAL');
+  const deposit=record=>isWeeklyDeposit(record,ids);
+  const specialOutflow=record=>isWeeklySpecialExpense(ledger,record,ids);
   for(const movement of recordedMovements(ledger,cutoff,{includeLegacyWeeklyEstimate:false})) {
     if(movement.date<week||movement.kind==='savings')continue;
     const record=ids.get(movement.id);

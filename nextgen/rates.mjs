@@ -88,11 +88,16 @@ export function rateRequirements(ledger,asOf=today()) {
     if(d.voided||row.entity==='fx_quote')continue;
     if(['budget_item','trip_budget_item'].includes(row.entity)){
       if(!activeBudget(ledger,row))continue;
-      const item=obligations.get(row.id),complete=item?.complete;
+      const item=obligations.get(row.id),complete=item?.closed&&item.complete;
       const date=complete?d.completed_on:asOf;
       if(d.amount!=null&&Number(d.amount)!==0)add(d.currency,date,row,!complete);
       if(row.budgetBaseline?.amount!=null&&Number(row.budgetBaseline.amount)!==0)
         add(row.budgetBaseline.currency??d.currency,date,row,!complete);
+      continue;
+    }
+    if(row.entity==='balance'&&d.scope==='FX_HOLDINGS')continue;
+    if(row.entity==='fx_projection'&&d.planned_eur>0){
+      add('EUR',asOf,row,true);
       continue;
     }
     const amounts=row.entity==='lesson'?[d.income]:row.entity==='housing_option'?[d.amount,d.security_deposit]:[d.amount];

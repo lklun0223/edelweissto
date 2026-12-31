@@ -112,17 +112,17 @@
   inset: 0 auto 0 50%;
   width: 50%;
   border-radius: 999px;
-  background: linear-gradient(90deg,var(--product-action),color-mix(in srgb,var(--product-action),var(--product-surface) 25%));
+  background: linear-gradient(90deg,var(--finance-credit),color-mix(in oklch,var(--finance-credit),var(--product-surface) 16%));
   transform-origin: left;
   transform: scaleX(var(--week-positive,0));
 }
 .ng-week-track i[data-side="negative"] {
   inset: 0 50% 0 auto;
-  background: var(--product-danger);
+  background: linear-gradient(270deg,var(--finance-debit),color-mix(in oklch,var(--finance-debit),var(--product-surface) 16%));
   transform-origin: right;
   transform: scaleX(var(--week-negative,0));
 }
-.ng-weekly [data-negative="true"] { color: var(--product-danger); }
+.ng-weekly [data-negative="true"] { color: var(--product-financial-negative); }
 .ng-week-equation {
   display: grid;
   grid-template-columns: minmax(0,1fr) auto minmax(0,1fr) auto minmax(0,1fr);
@@ -511,16 +511,30 @@ button.ng-week-term:hover,button.ng-week-term[aria-expanded="true"] {
 .ng-week-chart-head h2 { margin:0 auto 0 0; }
 #nextgen-workspace:lang(zh-Hant) .ng-week-chart-head h2 { font:680 clamp(1.2rem,5vw,1.65rem)/1.2 var(--ui-font); }
 .ng-week-chart-body { position:relative; }
-.ng-week-chart-scroll { overflow-x:auto; margin-inline-start:1.25rem; scrollbar-width:thin; }
-.ng-week-chart-track { position:relative; display:flex; align-items:stretch; min-width:max-content; margin-block:.25rem .4rem; }
-.ng-week-chart-column { display:grid; grid-template-rows:1.45rem 4.75rem 1.35rem; flex:1 0 4.25rem; min-width:4rem;
-  color:inherit; border:0; padding:0 .3rem; border-radius:12px; background:none; text-align:center; align-items:center; }
+.ng-week-chart-scroll { overflow-x:auto; margin-inline-start:1.25rem; scrollbar-width:thin; scrollbar-color:var(--product-control-edge) var(--product-well); overscroll-behavior-inline:contain; }
+.ng-week-chart-track { position:relative; display:grid; grid-template-columns:repeat(var(--week-count,8),minmax(0,1fr)); align-items:stretch; min-width:0; margin-block:.25rem .4rem; }
+.ng-week-chart-scroll[data-density=long] .ng-week-chart-track { min-width:calc(var(--week-count) * 1.8rem); }
+.ng-week-chart-scroll { container-type:inline-size; }
+.ng-week-range-summary { font-size:.72rem;color:var(--product-muted);margin:.15rem 0 .3rem; font-variant-numeric:tabular-nums; }
+.ng-week-value-short,.ng-week-date-short {display:none}
+.ng-week-chart-scroll:is([data-density=dense],[data-density=long]) :is(.ng-week-value-full,.ng-week-date-full) {display:none}
+.ng-week-chart-scroll:is([data-density=dense],[data-density=long]) :is(.ng-week-value-short,.ng-week-date-short) {display:inline}
+@container (max-width:32rem) {
+  .ng-week-chart-scroll:not([data-density=short]) .ng-week-value-full,.ng-week-chart-scroll:not([data-density=short]) .ng-week-date-full {display:none}
+  .ng-week-chart-scroll:not([data-density=short]) .ng-week-value-short,.ng-week-chart-scroll:not([data-density=short]) .ng-week-date-short {display:inline}
+}
+@container (max-width:22rem) {
+  .ng-week-chart-scroll[data-density=dense] .ng-week-chart-column:nth-child(even):not([aria-pressed=true]) :is(.ng-week-chart-amount,time) {visibility:hidden}
+  .ng-week-chart-scroll[data-density=dense] .ng-week-chart-column[aria-pressed=true] + .ng-week-chart-column :is(.ng-week-chart-amount,time) {visibility:hidden}
+}
+.ng-week-chart-column { display:grid; grid-template-rows:1.45rem 4.75rem 1.35rem; min-width:0;
+  color:inherit; border:0; padding:0 .08rem; border-radius:7px; background:none; text-align:center; align-items:center; }
 .ng-week-chart-column[aria-pressed=true] { background:var(--product-surface); }
 .ng-week-chart-column time,.ng-week-chart-amount,.ng-week-zero { font-size:.73rem; }
 .ng-week-chart-amount { font-variant-numeric:tabular-nums; white-space:nowrap; }
 .ng-week-chart-amount .ng-money { font-size:inherit; }
 .ng-week-chart-plot { height:100%; position:relative; display:flex; justify-content:center; }
-.ng-week-chart-plot::after { content:""; position:absolute; top:50%; inset-inline:-.32rem; border-top:1px solid var(--ng-rule); }
+.ng-week-chart-plot::after { content:""; position:absolute; top:50%; inset-inline:-.08rem; border-top:1px solid var(--ng-rule); }
 .ng-week-chart-plot[data-sign=unknown]::after { border-top-style:dashed; }
 .ng-week-chart-plot:is([data-sign=baseline],[data-sign=zero])::before {
   content:""; position:absolute; top:50%; translate:0 -50%; z-index:1;
@@ -543,3 +557,6 @@ button.ng-week-term:hover,button.ng-week-term[aria-expanded="true"] {
 .ng-week-chart-selected .ng-button { margin-inline-start:auto; }
 .ng-week-chart-selected small,.ng-week-chart-selected strong { font-size:.8rem; }
 .ng-week-dependent li { margin-block:.3rem; }
+
+.ng-week-chart-column time,.ng-week-chart-amount {min-width:0;overflow:hidden;text-overflow:ellipsis;}
+.ng-week-chart-scroll:is([data-density=dense],[data-density=long]) :is(.ng-week-chart-amount,time){font-size:.66rem;}

@@ -1,0 +1,41 @@
+name: Publish Workie staging
+on:
+  push:
+    branches: [workie/cloud-handoff-20261219]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: workie-staging-pages
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/workie/cloud-handoff-20261219'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+      - name: Build synthetic staging files
+        run: node staging/build.mjs
+      - name: Publish to the isolated Pages repository
+        env:
+          STAGING_REPOSITORY: edelweisso/edelweissto-preview
+          GH_TOKEN: ${{ secrets.WORKIE_STAGING_TOKEN }}
+        run: bash staging/publish-pages.sh
+      - name: Verify the live Pages build
+        env:
+          STAGING_URL: https://edelweisso.github.io/edelweissto-preview/
+        run: |
+          for attempt in {1..36}; do
+            published=$(curl -fsS --max-time 10 "${STAGING_URL}workie-source.txt?build=${GITHUB_SHA}" || true)
+            if [[ "$published" == "$GITHUB_SHA" ]] &&
+              curl -fsS --max-time 10 "$STAGING_URL" | grep -F '<title>Workie Staging</title>' >/dev/null; then
+              printf 'Verified %s at %s\n' "$GITHUB_SHA" "$STAGING_URL"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo 'Pages did not serve this staging revision in time.' >&2
+          exit 1

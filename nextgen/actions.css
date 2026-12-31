@@ -3,8 +3,8 @@
  --workie-action-compact:28px;--workie-action-toolbar:32px;--workie-action-standard:36px;
  --workie-action-touch:44px;--workie-action-radius:6px;--workie-action-gap:.39rem;--workie-action-icon:16px;
  --workie-command-ink:var(--product-ink,var(--ui-text));
- --workie-command-face:var(--product-ink,var(--ui-text));
- --workie-command-on-face:var(--product-surface,var(--ui-surface));
+ --workie-command-face:var(--workie-primary-face);
+ --workie-command-on-face:var(--workie-primary-ink);
  --workie-command-hover:color-mix(in srgb,var(--workie-command-ink) 8%,transparent);
  --workie-command-pressed:color-mix(in srgb,var(--workie-command-ink) 14%,transparent);
 }
@@ -27,7 +27,7 @@
   --action-ink:var(--workie-command-on-face);
   --action-hover:color-mix(in srgb,var(--action-face) 87%,var(--product-surface));
   --action-pressed:color-mix(in srgb,var(--action-face) 80%,var(--product-surface));
-  padding-inline:.9rem;font-weight:710;
+  padding-inline:.9rem;font-weight:710;box-shadow:inset 0 0 0 1px var(--workie-primary-edge);
 }
 :is(#nextgen-workspace,#ng-editor,.ng-search-dialog,.ng-workie-surface,.workie-inline-editor,.ng-budget-transfer-dialog,.ng-financial-menu)
  :is(button.ng-button,button.p4-btn,button[data-control-role]):is(.danger,.p4-danger,[data-control-role=danger]) {
@@ -47,7 +47,7 @@
   &:is(:hover,[aria-expanded=true]):not(:disabled){background:var(--action-hover);}
   &:is([aria-pressed=true],:active,[data-key-press]):not(:disabled){background:var(--action-pressed);}
   &:is(:active,[data-key-press]):not(:disabled){scale:.965;}
-  &:focus-visible{outline:2px solid var(--product-action);outline-offset:2px;}
+  &:focus-visible{outline:2px solid var(--product-focus);outline-offset:2px;}
   &:disabled{opacity:.48;cursor:default;scale:1;}
   &[aria-busy=true]{cursor:progress;opacity:.74;}
   &[aria-busy=true]::before{content:"";position:absolute;inset:auto .2rem .15rem auto;inline-size:.55rem;block-size:.55rem;border:1.5px solid currentColor;border-inline-end-color:transparent;border-radius:50%;animation:workie-action-spin .65s linear infinite;}
@@ -66,7 +66,22 @@ details[data-action-menu][open]::details-content{opacity:1;translate:0 0}
 .p4-record-options>div>.p4-danger:first-of-type{margin-block-start:.15rem;}
 .p4-overflow>summary svg path{stroke-linecap:round;stroke-width:2.85;}
 #nextgen-workspace .p4-commands{border:0;border-radius:9px;padding:.22rem;gap:.16rem;}
-#nextgen-workspace .p4-route-controls button{--action-ink:#e7e2fa;--action-face:#20283ae8;--action-hover:#38435e;--action-pressed:#495674;}
+#nextgen-workspace .p4-route-controls button{
+ --action-face:var(--product-elevated);--action-hover:var(--product-selected);
+ --action-pressed:color-mix(in srgb,var(--product-selected) 85%,var(--product-ink));
+ box-shadow:inset 0 0 0 1px var(--product-line);
+}
+#nextgen-workspace .p4-detail-actions .p4-payment-action{
+  --action-face:var(--product-selected);--action-hover:var(--workie-command-hover);
+  --action-pressed:var(--workie-command-pressed);font-weight:650;
+}
+#nextgen-workspace .ng-header-tools{padding:.16rem;gap:.12rem;flex-wrap:nowrap;align-items:center;}
+#nextgen-workspace .ng-header-tools button{
+  inline-size:var(--action-min-inline,2.25rem);min-inline-size:2.25rem;block-size:2.25rem;min-block-size:2.25rem;
+  justify-content:center;padding:0;border:0;border-radius:50%;
+}
+#nextgen-workspace .ng-header-tools button:is(:hover,[aria-pressed=true]){background:var(--workie-command-hover);}
+#nextgen-workspace .ng-header-tools button:active{background:var(--workie-command-pressed);}
 @media(max-width:720px),(pointer:coarse){
  :is(#nextgen-workspace,#ng-editor,.ng-search-dialog,.ng-workie-surface,.workie-inline-editor)
  :is(button.ng-button,button.p4-btn,details[data-action-menu]>summary):not(:where([data-ng-view])){min-block-size:var(--workie-action-touch);}
@@ -110,3 +125,6 @@ details[data-action-menu][open]::details-content{opacity:1;translate:0 0}
 .ng-delete-review .ng-warning:empty,.workie-action-popup [role=alert]:empty{display:none;}
 .ng-delete-review .ng-sheet-body{min-block-size:0;overflow:auto;overflow-wrap:anywhere;}
 .ng-delete-review .ng-scoped-apply{display:flex;flex-wrap:wrap;gap:.3rem;}
+
+#nextgen-workspace .ng-header-tools button.ng-icon-button{inline-size:2.25rem;block-size:2.25rem;aspect-ratio:1;border-radius:50%;flex:0 0 2.25rem;}
+@media(max-width:720px),(pointer:coarse){#nextgen-workspace .ng-header-tools button.ng-icon-button{inline-size:44px;block-size:44px;flex-basis:44px;}}
