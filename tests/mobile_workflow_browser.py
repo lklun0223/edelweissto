@@ -213,7 +213,7 @@ def check(page, url, width):
     chart.locator('[data-chart-range=all]').click()
     chart.locator(f'.ng-week-chart-column[data-sunday="{selected}"]').click()
     expect(page.locator('.ng-weekly-formula')).to_have_attribute('data-sunday',selected)
-    chart.locator('[data-chart-range=12]').click()
+    chart.locator('[data-chart-range="12"]').click()
     expect(columns).to_have_count(12)
     no_overflow(page,'All/old week selection')
     before_history=records(page)
