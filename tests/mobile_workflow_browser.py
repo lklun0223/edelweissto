@@ -2,6 +2,7 @@
 from pathlib import Path
 from datetime import date, timedelta
 import re
+import os
 
 from playwright.sync_api import expect, sync_playwright
 from p6_browser import button, route, records
@@ -23,11 +24,21 @@ def rows_aligned(page, selector):
     })"""), selector
 
 
+def capture_phone(page, width, name):
+    folder=os.environ.get('WORKIE_SCREENSHOTS')
+    if folder and width==390:
+        path=Path(folder)
+        path.mkdir(parents=True,exist_ok=True)
+        page.evaluate('()=>window.scrollTo(0,0)')
+        page.screenshot(path=str(path/(name+'.png')),animations='disabled')
+
+
 def check(page, url, width):
     page.goto(url)
     expect(page.locator('.p4-list')).to_be_visible()
     assert page.evaluate('innerWidth') == width
     route(page, 'Home')
+    capture_phone(page,width,'01-home')
     expect(page.locator('.v3-chart-legend')).to_be_visible()
     assert page.locator('.v3-chart-allocated').first.evaluate(
         "el=>getComputedStyle(el).backgroundImage.includes('repeating-linear-gradient')")
@@ -71,9 +82,11 @@ def check(page, url, width):
             expect(page.locator('html')).to_have_class(re.compile(r'\bdark\b'))
         expect(projected.locator('.ng-flip-number')).to_be_visible()
         no_overflow(page,'Alternate theme')
+        capture_phone(page,width,'02-home-alternate')
         page.locator('#ng-theme').click()
         expect(page.locator('#ng-theme')).to_have_attribute('aria-pressed',str(dark).lower())
     route(page, 'Budget')
+    capture_phone(page,width,'03-budget')
     rows_aligned(page,'.p4-list .p4-row')
     assert page.locator('.p4-expense-group[open]').evaluate_all("""groups=>groups.every(g=>{
       const category=g.querySelector('.p4-category-name'),row=g.querySelector('.p4-row-name');
@@ -114,6 +127,7 @@ def check(page, url, width):
     route(page,'Budget')
     expect(page.locator('.p4-list [data-record=pass]')).to_have_attribute('aria-pressed','true')
     route(page,'Trips')
+    capture_phone(page,width,'04-trips')
     if width<=690:
         planned=page.locator('.p4-trip-option:visible')
         assert planned.count()>0
@@ -140,6 +154,7 @@ def check(page, url, width):
     rows_aligned(page,'.p4-cost-open')
     no_overflow(page,'Trip costs')
     route(page,'Pre-departure')
+    capture_phone(page,width,'05-prep')
     # Real special-expense form: purpose is visible, footer independent of scroll.
     button(page,'Add Special Expense').click()
     expense=page.locator('.ng-expense-sheet')
@@ -290,6 +305,7 @@ def check(page, url, width):
     no_overflow(page,'Prep')
     card.click()
     expect(page.locator('#ng-fx-monthly')).to_be_visible()
+    capture_phone(page,width,'06-fx')
     assert not page.get_by_text('Manage FX accounts',exact=True).count()
     no_overflow(page,'FX')
     button(page,'AI Import').click()
@@ -327,6 +343,7 @@ def check(page, url, width):
         assert len(added)==1 and added[0]['entity']=='fx_exchange',added
         assert added[0]['data']['eur_received']==10 and added[0]['data']['hkd_paid']==84.25
         route(page,'Settings')
+        capture_phone(page,width,'07-settings')
         page.locator('[data-setting=data]').click()
         history=page.locator('details:has(> #ng-section-undo-history)')
         if history.get_attribute('open') is None:

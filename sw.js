@@ -1,4 +1,4 @@
-const CACHE = 'workie-p6-workspace-v58';
+const CACHE = 'workie-p6-workspace-v60';
 const loopback = ['127.0.0.1','localhost','[::1]'].includes(new URL(self.registration.scope).hostname);
 const SHELL_PATHS = [
   "index.html",

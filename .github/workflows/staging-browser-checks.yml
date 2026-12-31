@@ -27,6 +27,8 @@ jobs:
           node --test tests/*.mjs
           node staging/build.mjs
       - name: Mobile and desktop workflow checks
+        env:
+          WORKIE_SCREENSHOTS: /tmp/workie-phone-checks
         run: python tests/mobile_workflow_browser.py
       - name: Production mobile startup and offline update checks
         if: always() && steps.build.outcome == 'success'
@@ -34,3 +36,11 @@ jobs:
       - name: FX import and transaction round trip
         if: always() && steps.build.outcome == 'success'
         run: python tests/fx_browser.py
+
+      - name: Archive synthetic mobile screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: workie-phone-checks
+          path: /tmp/workie-phone-checks
+          if-no-files-found: ignore
