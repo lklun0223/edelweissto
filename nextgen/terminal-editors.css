@@ -462,3 +462,16 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
 @media (max-height:560px) and (max-width:690px){
   #nextgen-workspace .ng-terminal-landing {min-block-size:0;justify-content:flex-start;}
 }
+
+/* Recovery is a short task, not a full-screen promotional panel. */
+@media(max-width:690px){
+  #nextgen-workspace[data-stage-landing] .ng-terminal-landing{
+    min-block-size:0;justify-content:flex-start;gap:1.1rem;
+    padding:3.25rem 1rem 1rem;margin-block:1rem;border-radius:14px;
+  }
+  #nextgen-workspace[data-stage-landing] .ng-landing-brand h1{font-size:clamp(3.25rem,12vw,4.5rem);}
+  #nextgen-workspace[data-stage-landing] .ng-landing-actions{gap:.35rem;}
+  #nextgen-workspace[data-stage-landing] .ng-landing-update{order:-1;justify-content:flex-start;min-block-size:44px;}
+  #nextgen-workspace[data-stage-landing] .ng-landing-actions .ng-button{inline-size:100%;white-space:normal;}
+  #nextgen-workspace[data-stage-landing] .ng-sync-status [data-sync-status]{font-size:.82rem;line-height:1.45;}
+}
