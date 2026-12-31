@@ -131,7 +131,7 @@ dialog.ng-task-surface > .ng-scoped-apply { flex-wrap:wrap; }
 .p4-empty-payment { display:flex; align-items:center; flex-wrap:wrap; gap:.6rem; justify-content:space-between; }
 
 body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
-#nextgen-workspace[data-stage-landing] :is(.ng-masthead,.ng-page-header,#ng-migration-choice,#ng-status) { display:none; }
+#nextgen-workspace[data-stage-landing] :is(.ng-masthead,.ng-page-header,#ng-migration-choice) { display:none; }
 #nextgen-workspace .ng-terminal-landing {
   min-block-size:calc(100svh - 3rem); display:grid; grid-template-columns:minmax(0,1fr) minmax(16rem,22rem);
   align-content:center; align-items:center; gap:clamp(2rem,10vw,9rem); padding:clamp(1.15rem,7vw,6rem);
@@ -444,3 +444,21 @@ body[data-stage-landing] :is(#ng-mobile-navigation,#ng-sidebar),
  clip-path:polygon(0 67%,22% 53%,39% 59%,60% 35%,78% 41%,100% 21%,100% 23%,78% 43%,60% 37%,39% 61%,22% 55%,0 69%);}
 .ng-skeleton-trend .ng-skeleton-figures{margin-top:.4rem;}
 .ng-skeleton-trend .ng-skeleton-figures .ng-skeleton-line:nth-child(2){display:none;}
+
+/* First launch is a compact mobile workflow, not a full-height empty card. */
+#nextgen-workspace[data-stage-landing] #ng-status:empty {display:none;}
+#nextgen-workspace[data-stage-landing] #ng-status[data-error] {padding:.55rem .75rem;margin:0 auto;max-width:44rem;}
+.ng-landing-actions > :is(.ng-button,.ng-sync-status),.ng-landing-actions .ng-sync-status > .ng-button {inline-size:100%;min-inline-size:0;}
+.ng-landing-actions .ng-sync-status {display:grid;gap:.5rem;}
+.ng-landing-actions .ng-sync-status .ng-button {white-space:normal;min-block-size:48px;}
+.ng-landing-update,.ng-update-link {display:flex;align-items:center;justify-content:center;min-height:44px;color:var(--product-action);font-size:.86rem;text-decoration:underline;text-underline-offset:.2em;}
+.ng-landing-update:focus-visible,.ng-update-link:focus-visible {outline:2px solid var(--product-action);outline-offset:3px;border-radius:.35rem;}
+@media (max-width:690px){
+  #nextgen-workspace .ng-terminal-landing {min-block-size:min(36rem,calc(100svh - 1.7rem));gap:1.35rem;padding:3.45rem clamp(1rem,5vw,1.6rem) max(1rem,env(safe-area-inset-bottom));border-radius:18px;}
+  #nextgen-workspace .ng-landing-brand h1 {font-size:clamp(3.5rem,13vw,5.5rem);}
+  .ng-landing-brand p {font-size:1rem;margin-top:.65rem;}
+  .ng-landing-actions {gap:.45rem;}
+}
+@media (max-height:560px) and (max-width:690px){
+  #nextgen-workspace .ng-terminal-landing {min-block-size:0;justify-content:flex-start;}
+}

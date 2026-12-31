@@ -5,7 +5,8 @@
 <meta charset="utf-8"/>
 <meta name="theme-color" content="#F1EFEB">
 <style>html.ng-boot :is(.view-section,#desktop-sidebar,#mobile-nav,#dynamic-island){display:none!important}html.ng-boot body{background:#F1EFEB}html.ng-boot.dark body{background:#1B1B1B}</style>
-<meta name="workie-build" content="2026.12.19-terminal.p6.3">
+<meta name="workie-build" content="2026.12.31-terminal.p6.4">
+<meta name="workie-release" content="workie-p6-workspace-v55">
 <meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://api.frankfurter.dev https://photon.komoot.io https://www.gstatic.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://firestore.googleapis.com https://workie-gen-2-8e549.firebaseapp.com; script-src 'self' 'unsafe-inline' https://www.gstatic.com https://apis.google.com https://workie-gen-2-8e549.firebaseapp.com;">
 <script>
 (function(){
@@ -20,7 +21,7 @@
   if(root.dataset.workieReady)return;
   root.dataset.workieReady=failed?'limited':'true';root.classList.remove('workie-loading');
   const status=document.getElementById('boot-status');
-  if(status){status.hidden=!failed;if(failed)status.textContent='記錄未能完整顯示，請重新整理。原有資料沒有清除。';}
+  if(status){status.hidden=!failed;if(failed){status.replaceChildren(document.createTextNode('記錄未能完整顯示，原有資料沒有清除。 '));const recovery=document.createElement('a');recovery.href='./update.html';recovery.textContent='更新並重新開啟 Workie';status.append(recovery);}}
   requestAnimationFrame(()=>requestAnimationFrame(()=>root.classList.add('workie-interactive')));
  };
  window.addEventListener('error',event=>{if(event.filename&&event.filename.split('?')[0]===location.href.split('?')[0])window.finishWorkieBoot(true);});
