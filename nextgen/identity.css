@@ -730,3 +730,42 @@ html.work-theme-transition::view-transition-new(root) {animation:workie-theme-in
   .ng-expense-equation-row .ng-week-expense-details {padding-left:.95rem;}
   .ng-week-expense-details .ng-week-transactions {padding-left:.35rem;}
 }
+
+/* P6.5 — numeric drill-down, compact touch entries and readable recovery. */
+.ng-number-explain {display:inline-flex;justify-content:flex-end;align-items:center;max-width:100%;color:inherit;font:inherit;border:0;background:none;padding:0;cursor:pointer;text-align:end;}
+.ng-number-explain:hover {text-decoration:underline;text-decoration-color:var(--product-muted);text-underline-offset:5px;}
+.ng-number-explain:focus-visible {outline:2px solid var(--product-muted);outline-offset:4px;border-radius:4px;}
+.ng-calculation-lines {margin:0;display:grid;gap:0;}
+.ng-calculation-lines>div {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:baseline;gap:1rem;padding:.85rem 0;border-bottom:1px solid var(--product-line);}
+.ng-calculation-lines>div:last-child {font-weight:700;border-bottom:0;}
+.ng-calculation-lines dd {margin:0;font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap;}
+.ng-calculation-links {display:flex;flex-wrap:wrap;gap:.35rem;margin-top:1rem;}
+.ng-week-explain {border:0;background:none;color:var(--product-muted);font:inherit;font-size:.76rem;display:flex;align-items:center;justify-content:flex-end;gap:.25rem;min-height:32px;width:100%;cursor:pointer;padding:.2rem 0;}
+.ng-week-explain svg {width:14px;height:14px;}
+.ng-quick-date {display:grid;grid-template-columns:44px minmax(0,1fr) 44px;align-items:end;gap:.35rem;}
+.ng-quick-date[hidden] {display:none!important;}
+.ng-quick-date label {min-width:0;margin:0;}
+.ng-quick-date input {width:100%;min-width:0;}
+.ng-quick-date>button {min-width:44px;min-height:44px;padding:.35rem;}
+.ng-budget-transfer-dialog.ng-quick-entry[open] {width:min(26rem,calc(100vw - 2rem));}
+.ng-quick-entry .ng-sheet-body {scroll-padding-block:14px;}
+.ng-quick-entry .ng-entry-form input[name=amount] {font-size:1.65rem;font-weight:650;font-variant-numeric:tabular-nums;}
+.ng-quick-entry .ng-entry-form>button[type=submit] {position:sticky;bottom:0;z-index:1;min-height:44px;}
+.ng-history-recovery>h3 {margin:1rem 0 .35rem;font-size:.9rem;}
+.ng-readable-history>details,.ng-record-diff {border-bottom:1px solid var(--product-line);padding:.5rem 0;}
+.ng-readable-history summary,.ng-record-diff summary {cursor:pointer;overflow-wrap:anywhere;}
+.ng-readable-history summary>small,.ng-record-diff summary>small {display:block;color:var(--product-muted);font-size:.75rem;margin-top:.2rem;}
+.ng-record-diffs {padding-inline-start:.65rem;}
+.ng-record-diff dl {margin:.35rem 0;display:grid;gap:.45rem;}
+.ng-record-diff dl>div {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:.6rem;}
+.ng-record-diff dt {color:var(--product-muted);font-size:.78rem;overflow-wrap:anywhere;}
+.ng-record-diff dd {margin:0;overflow-wrap:anywhere;font-size:.78rem;}
+.ng-record-diff dd>span {display:block;}
+.ng-history-before {color:var(--product-muted);text-decoration:line-through;}
+@media(max-width:880px){
+  .ng-budget-transfer-dialog.ng-quick-entry[open] {position:fixed;inset:auto 0 var(--ng-viewport-bottom,0px);margin:0;width:100%;max-width:none;max-height:min(92dvh,var(--ng-viewport-height,92dvh));border-radius:1.1rem 1.1rem 0 0;}
+  .ng-quick-entry .ng-sheet-body {min-height:0;overflow:auto;overscroll-behavior:contain;}
+  .ng-quick-entry .ng-scoped-apply {padding-bottom:max(.65rem,env(safe-area-inset-bottom));}
+  .ng-number-explain {min-height:44px;}
+  .ng-week-explain {min-height:44px;}
+}

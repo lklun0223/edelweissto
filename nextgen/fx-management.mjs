@@ -240,6 +240,7 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
       tr('Departure plan needs review'),position.departureDifference?h('b',{},money(Math.abs(position.departureDifference))):null):null);
 }
 
+let lastSelectedFXMonth=null;
 export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton,auditAllocation}){
   const position=fxPosition(ledger,openingRate),info=position.plan?.data??{};
   const accountName=id=>ledger.records.find(row=>row.id===id)?.data.description;
@@ -291,6 +292,7 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
     const budget=paymentBudgetOverview(model,months,ledger,openingRate?.rate);
     const checks=fundingChecks(ledger.records);
     const selectMonth=key=>{
+      lastSelectedFXMonth=key;
       overviewView?.select(key);
       for(const row of monthlyTable?.querySelectorAll('tr[data-period]')??[])row.toggleAttribute('data-selected',row.dataset.period===key);
     };
@@ -450,6 +452,7 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
       monthlyTable=table('Monthly Funding Projection',['As at','Planned new FX',...columns.map(method=>method.reserve?'HKD Reserved Funds':methodHeader(method))],monthlyRows,true);
       [...monthlyTable.querySelectorAll('tbody tr')].forEach((row,index)=>row.dataset.period=months[index].row.data.period);
     }
+    if(months.some(({row})=>row.data.period===lastSelectedFXMonth))selectMonth(lastSelectedFXMonth);
     host.append(h('section',{class:'ng-fx-group',id:'ng-fx-monthly'},
       h('header',{class:'ng-finance-panel-heading'},h('h3',{},tr('Monthly funding')),
         auditAllocation?button(tr('Plan with AI'),auditAllocation,'secondary'):null),

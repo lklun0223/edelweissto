@@ -1,4 +1,15 @@
 export const translations={
+  'View calculation':'查看計算方式',
+  'History & recovery':'操作記錄及復原',
+  'Recent changes':'近期變更',
+  'Technical audit':'技術審計記錄',
+  'Added records':'項新增',
+  'Updated records':'項更新',
+  'Removed records':'項移除',
+  'No record changes':'沒有紀錄變更',
+  'Settings changed':'已更改設定',
+  'Added':'已新增','Updated':'已更新','Removed':'已移除',
+
   'Update Workie':'更新 Workie',
   'Workie checks for updates when opened. Your saved records are kept.':'開啟 Workie 時會檢查更新，已儲存的紀錄會保留。',
   'Google sign-in could not load. Try again.':'未能載入 Google 登入，請重試。',

@@ -41,6 +41,20 @@ const state={
   Budget:{selection:'flight',filter:'all',opened:false,payments:false,notes:false},
   Trips:{selection:'poland',filter:'all',opened:false,payments:false,notes:false},
 };
+export function captureStageZero(view){
+  const current=state[view];if(!current)return null;
+  return {selection:current.selection,filter:current.filter,opened:Boolean(current.opened),listScroll:current.listScroll??0,
+    stage:stageSelection[current.selection]??null};
+}
+export function restoreStageZero(view,snapshot){
+  const current=state[view];if(!current||!snapshot)return;
+  if(typeof snapshot.selection==='string'||snapshot.selection===null)current.selection=snapshot.selection;
+  const filters=view==='Trips'?filtersTrips:filtersBudget;
+  if(Object.hasOwn(filters,snapshot.filter))current.filter=snapshot.filter;
+  current.opened=Boolean(snapshot.opened);
+  if(Number.isFinite(snapshot.listScroll)&&snapshot.listScroll>=0)current.listScroll=snapshot.listScroll;
+  if(view==='Trips'&&typeof snapshot.stage==='string'&&current.selection)stageSelection[current.selection]=snapshot.stage;
+}
 const pendingLists=new Map();
 export function retainStageZeroDetail(view){if(state[view])state[view].opened=true;}
 export function selectStageZeroStage(trip,id){selectStageZeroTrip(trip);stageSelection[trip]=id.startsWith('sample-itinerary:')?id.split(':').at(-1):id;}
