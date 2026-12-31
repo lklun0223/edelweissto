@@ -1,4 +1,9 @@
 export const translations={
+  'Departure plan needs review':'出發前資金安排待核對',
+  'Departure holdings check':'出發前持有額核對',
+  'Reconcile planned net EUR outflow before departure. This is not a confirmed expense.':'這是出發前需核對的歐元淨流出，並非已確認支出。',
+  'Reconcile additional EUR funding before departure. This is not an automatic exchange instruction.':'請核對出發前額外歐元資金來源，並非自動換匯指示。',
+  'Departure allocations do not add up to the target.':'各支付方式的歐元分配總額與目標不符。',
   'Emergency reserve':'突發開支預備金','Emergency reserve earmarked':'已預留突發開支資金','Reserve shortfall':'預備金不足',
   'Opening balances by currency':'各幣種期初結餘','Projected balances by currency':'各幣種預計結餘',
   'Opening card debt (HKD)':'信用卡期初欠款','Closing card debt (HKD)':'月底信用卡待還',
@@ -699,7 +704,7 @@ export const translations={
   'First saved Sunday · baseline':'首次儲存 · 儲蓄基準','Baseline':'儲蓄基準','Saved':'已儲存',
   'Previous Sunday missing':'缺少上個週日的紀錄','Available after two consecutive Sundays are saved':'儲存連續兩個週日後即可比較',
   'Historical Sunday observation':'歷史週日結餘','Saved balance':'已儲存結餘','Corrections':'修正紀錄',
-  'Savings chart':'儲蓄走勢','Range':'範圍','Save a Sunday balance to start your history.':'儲存週日結餘以開始記錄。',
+  'Weeks shown':'週','Savings chart':'儲蓄走勢','Range':'範圍','Save a Sunday balance to start your history.':'儲存週日結餘以開始記錄。',
   'Not recorded':'未記錄','Accounting and cash activity':'帳務與現金活動',
   'More details':'更多資料',
   'More than one JSON proposal. Copy one complete object, from its opening { to its closing }.':'偵測到多於一個 JSON 提案。請只複製一個完整物件，由「{」至「}」。',

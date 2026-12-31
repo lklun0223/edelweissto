@@ -11,6 +11,21 @@ export function latestSunday(asOf=today()) {
   return end<=asOf?end:calendarDay(end,-7);
 }
 
+// A finite range is always exactly N calendar weeks, even when selecting old history.
+// All history covers the earliest observed/input week through the current week.
+export function weeklyRangeDates(range,selectedEnd,currentEnd,historyDates=[]){
+  const selected=selectedEnd>currentEnd?currentEnd:selectedEnd;
+  const count=[4,8,12].includes(Number(range))?Number(range):8;
+  const all=range==='all';
+  const dates=historyDates.filter(date=>typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&date<=currentEnd).map(date=>calendarDay(weekOf(date),6));
+  const recentStart=calendarDay(currentEnd,-7*(count-1));
+  const until=all||selected>=recentStart?currentEnd:selected;
+  const from=all?[selected,...dates,currentEnd].sort()[0]:calendarDay(until,-7*(count-1));
+  const result=[];
+  for(let date=from;date<=until;date=calendarDay(date,7))result.push(date);
+  return result;
+}
+
 function isSunday(date) {
   return typeof date==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&Number.isFinite(Date.parse(date))&&
     calendarDay(date)===date&&new Date(date+'T00:00:00Z').getUTCDay()===0;

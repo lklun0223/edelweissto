@@ -119,7 +119,9 @@ def verify(page, url, dark):
     expect(card.locator('[data-fx-summary=remaining]')).to_contain_text('750.00')
     expect(card.locator('[data-fx-summary=holdings]')).to_contain_text('900.00')
     expect(card.locator('[data-fx-summary=target]')).to_contain_text('Citi GW')
+    expect(card.locator('[data-fx-summary=departure-check]')).to_contain_text('850.00')
     card.click()
+    expect(page.locator('[data-departure-difference]')).to_have_attribute('data-departure-difference','-85000')
     for value in ['420.00','1,500.00','2,200.00','600.00','HK$']:
         expect(month_row).to_contain_text(value)
     for value in ['Cash','Citi GW','WeWa']:

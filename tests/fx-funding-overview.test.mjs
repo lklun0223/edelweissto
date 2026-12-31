@@ -115,3 +115,20 @@ test('emergency allocation remains reserved; a balanced cash flow cannot certify
   row.data.reserve_hkd=200;
   assert.equal(paymentBudgetOverview(model,[{row}],ledger,8.4).reconciled,true);
 });
+
+test('departure goal and remaining exchange retain confirmed values and expose reconciliation difference',()=>{
+  const ledger={...emptyLedger(),records:[
+    {id:'plan',entity:'fx_plan',data:{description:'Synthetic',target_eur:3056.8,remaining_eur:2335,target_breakdown:[{label:'Cash',amount:400},{label:'Citi GW',amount:2656.8}]}},
+    {id:'held',entity:'balance',data:{scope:'FX_HOLDINGS',amount:1665,as_of:'2026-12-29'}},
+    {id:'fx',entity:'fx_total',data:{amount:1750,as_of:'2026-12-29'}}]};
+  const p=fxPosition(ledger,null,'2026-12-29');
+  assert.equal(p.departureDifference,94320);
+  assert.equal(p.targetDifference,0);
+  assert.equal(p.used,null);
+  assert.equal(p.remaining,233500);
+  assert.equal(p.exchangeTotal,408500);
+  ledger.records[0].data.target_eur=4000;
+  const q=fxPosition(ledger,null,'2026-12-29');
+  assert.equal(q.departureDifference,0);
+  assert.equal(q.targetDifference,94320);
+});

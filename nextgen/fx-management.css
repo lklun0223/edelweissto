@@ -460,3 +460,10 @@ button.ng-fx-envelope-row:hover,button.ng-fx-envelope-row[aria-pressed=true]{bac
 .ng-fx-breakdown.ng-fx-month-funding{margin:auto;padding:0;border:1px solid var(--product-line)}
 .ng-fx-remaining-method{display:grid;text-align:inherit;gap:.1rem}
 .ng-fx-remaining-method small{font-weight:400;color:var(--product-muted)}
+
+.ng-prep-fx-reconcile{display:flex;align-items:baseline;justify-content:space-between;gap:.5rem;flex-wrap:wrap;color:var(--product-muted);font-size:.75rem;border-top:1px solid var(--product-line);padding-top:.5rem}
+.ng-prep-fx-reconcile b{font-size:.82rem;color:var(--product-ink)}
+.ng-fx-departure-check{display:grid;gap:.35rem;border-top:1px solid var(--product-line);padding-top:.6rem;min-width:0}
+.ng-fx-departure-check>span{display:flex;gap:.3rem;flex-wrap:wrap;align-items:baseline;font-variant-numeric:tabular-nums}
+.ng-fx-departure-check>small{color:var(--product-muted)}
+.ng-fx-departure-check p{margin:0}

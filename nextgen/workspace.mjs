@@ -13,7 +13,7 @@ import {mountAIImport} from './ai-import-ui.mjs';
 import {exportRecordsCsv} from './csv.mjs';
 import {CATEGORIES} from './coverage.mjs';
 import {calendarDay,HONG_KONG,lessonInterval,manualTimerStart,possibleLessonTimes,wallTime,weekOf} from './lesson-time.mjs';
-import {dependentSettlements,latestSunday,reconcileWeeklyInputs,retainWeeklyObservation,saveSundaySavings,saveWeeklyIncomeTotal,settlementVersion,settlementView,isoWeek,isWeeklySpecialExpense,setupSundays,sundayHistory,sundayVersions,weeklyFormula,weeklyHistory,weeklySettlement,weeklyTimeline} from './weekly-settlement.mjs';
+import {dependentSettlements,latestSunday,reconcileWeeklyInputs,retainWeeklyObservation,saveSundaySavings,saveWeeklyIncomeTotal,settlementVersion,settlementView,isoWeek,isWeeklySpecialExpense,setupSundays,sundayHistory,sundayVersions,weeklyFormula,weeklyHistory,weeklyRangeDates,weeklySettlement,weeklyTimeline} from './weekly-settlement.mjs';
 import {incomeTrend,weeklyIncome,studentAttendance,lessonOperations,linkConfirmedIncome} from './work-analytics.mjs';
 import {addSpecialIncome,confirmLegacyReceipts,generalReceipt,includeReceiptInWeeklyTotal,prepareOperations,setIncludedWork,unconfirmedLegacyReceipts,workReceipt} from './work-receipts.mjs';
 import {translate} from './i18n.mjs';
@@ -31,7 +31,7 @@ import {fxEntryCard,fxManagement,fxLabelEditor,fxLegacyFields} from './fx-manage
 import {budgetAllocations} from './fx-spending.mjs';
 import {currencyInstrument} from './currency-centre.mjs';
 import {exportWorkData,inspectWorkData,requireWorkScope} from './work-data.mjs';
-import {clone,today,cents,expenseClassification,prepareBatch,reconcileBalance,quote,convert,paymentValue,isBudgetPayment,weeklyBalanceEffect,billOccurrences,workIncome,generateSeries,activeBudget,accountBalances,isSnapshotSettlement,includedExpenseDetails,emptyLedger} from './ledger.mjs';
+import {clone,today,cents,expenseClassification,prepareBatch,reconcileBalance,quote,convert,paymentValue,isBudgetPayment,weeklyBalanceEffect,billOccurrences,workIncome,generateSeries,activeBudget,accountBalances,isSnapshotSettlement,includedExpenseDetails,recordedMovements,emptyLedger} from './ledger.mjs';
 import {readLedger,migrationPreview,activateMigration,legacyImportGroups,selectiveMigration,commitLedger,restorePoints,restoreLedger,exportLedger,inspectBackup,digest,workspacePreview} from './repository.mjs';
 
 const names={
@@ -5448,6 +5448,7 @@ function incompleteWeekStatus(report){
 function weeklyChart(end,history) {
   const chart=h('section',{class:'ng-week-savings-chart','aria-labelledby':'ng-week-chart-title','data-sunday':end});
   const plot=h('div',{class:'ng-week-chart-body'});
+  const rangeSummary=h('p',{class:'ng-week-range-summary','data-week-range-summary':'','aria-live':'polite'});
   const redraw=animate=>{
     plot.replaceChildren();
     const provisional=Object.entries(ledger.settings.weekly_observations??{}).map(([week,observation])=>({
@@ -5457,14 +5458,16 @@ function weeklyChart(end,history) {
     const byDate=new Map(chartHistory.map(row=>[row.end,row]));
     const asOf=today();
     const currentEnd=calendarDay(weekOf(asOf),6);
-    const historyStart=[...byDate.keys(),...Object.keys(ledger.settings.weekly_formula_incomes??{}),
-      ...Object.keys(ledger.settings.weekly_formula_expenses??{})].sort()[0]??calendarDay(currentEnd,-49);
-    const limit=weeklyChartRange==='all'?historyStart:calendarDay(currentEnd,-7*(Number(weeklyChartRange)-1));
-    // Keep the selected week in the axis even when navigating past the chosen range.
-    const from=end<limit?end:limit;
+    const rangeDates=weeklyRangeDates(weeklyChartRange,end,currentEnd,[...byDate.keys(),
+      ...Object.keys(ledger.settings.weekly_formula_incomes??{}),...Object.keys(ledger.settings.weekly_formula_expenses??{}),
+      ...recordedMovements(ledger,asOf,{includeLegacyWeeklyEstimate:false}).filter(row=>row.kind!=='savings').map(row=>row.date)]);
+    chart.dataset.range=weeklyChartRange;
+    chart.dataset.weekCount=String(rangeDates.length);
+    rangeSummary.textContent=compactDate(rangeDates[0],{day:'numeric',month:'short',year:'numeric'})+' – '+
+      compactDate(rangeDates.at(-1),{day:'numeric',month:'short',year:'numeric'})+' · '+rangeDates.length+' '+tr('Weeks shown');
     const shown=[];
     let prior;
-    for(let date=from;date<=currentEnd;date=calendarDay(date,7)) {
+    for(const date of rangeDates) {
       const report=weeklyFormula(ledger,date,asOf,prior?{opening:prior.closing}:{});
       prior=report;
       const saved=byDate.get(date);
@@ -5474,7 +5477,8 @@ function weeklyChart(end,history) {
     }
     const max=shown.reduce((highest,row)=>Math.max(highest,Math.abs(row.change??0)),1);
     const track=h('div',{class:'ng-week-chart-track',role:'group','aria-label':tr('Examine weekly savings')});
-    const scroll=h('div',{class:'ng-week-chart-scroll'},track);
+    const scroll=h('div',{class:'ng-week-chart-scroll','data-density':shown.length>12?'long':shown.length>8?'dense':shown.length>4?'standard':'short'},track);
+    track.style.setProperty('--week-count',String(shown.length));
     const readout=h('output',{id:'ng-week-chart-readout',class:'ng-screen-reader','aria-live':'polite'});
     const detail=h('div',{class:'ng-week-chart-detail'});
     let selected;
@@ -5488,6 +5492,7 @@ function weeklyChart(end,history) {
       const label=[caption,current?tr('Current week'):null,status,value===null?null:weeklyMoney(value,{signed:true}).textContent]
         .filter(Boolean).join(' · ');
       const bar=value===null||value===0?null:h('span',{class:'ng-week-chart-bar'});
+      const shortValue=value===null?'—':new Intl.NumberFormat('en-HK',{notation:'compact',maximumFractionDigits:1,signDisplay:'exceptZero'}).format(value/100);
       const marker=h('span',{class:'ng-week-chart-plot','aria-hidden':'true','data-sign':sign,
         style:'--measure:'+Math.abs(value??0)/max*100+'%'},bar);
       const selector='.ng-week-chart-column[data-sunday="'+row.end+'"]';
@@ -5495,8 +5500,8 @@ function weeklyChart(end,history) {
         'aria-pressed':String(row.end===end),'aria-controls':readout.id,
         'data-sunday':row.end,'data-status':row.status,'data-sign':sign,'data-estimated':row.estimatedChange?'true':null,
         onclick:()=>chooseSettlementWeek(weekOf(row.end),selector)},
-        h('span',{class:'ng-week-chart-amount'},value===null?'—':weeklyMoney(value,{unit:false,signed:true})),
-        marker,h('time',{datetime:row.end},compactDate(row.end)));
+        h('span',{class:'ng-week-chart-amount'},h('span',{class:'ng-week-value-full'},value===null?'—':weeklyMoney(value,{unit:false,signed:true})),h('span',{class:'ng-week-value-short','aria-hidden':'true'},shortValue)),
+        marker,h('time',{datetime:row.end},h('span',{class:'ng-week-date-full'},compactDate(row.end)),h('span',{class:'ng-week-date-short','aria-hidden':'true'},row.end.slice(5).split('-').map(Number).join('/'))));
       track.append(control);
       control.addEventListener('keydown',event=>{
         const target={ArrowLeft:index-1,ArrowRight:index+1,Home:0,End:shown.length-1}[event.key];
@@ -5536,7 +5541,7 @@ function weeklyChart(end,history) {
     }},key==='all'?tr('All'):tr(label)));
   chart.append(h('header',{class:'ng-week-chart-head'},h('h2',{id:'ng-week-chart-title'},tr('Savings chart')),
     actionButton('Review weekly figures','History',()=>openSundayHistory(end,history),{kind:'tertiary',display:'Weekly history'})),
-    range,plot);
+    range,rangeSummary,plot);
   redraw(true);
   return chart;
 }

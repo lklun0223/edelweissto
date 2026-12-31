@@ -115,8 +115,13 @@ export function fxPosition(ledger,rate,asOf=today()){
   const thisMonth=projections.find(item=>item.row.data.period===asOf.slice(0,7))?.total??null;
   const used=aggregate&&info.used_eur_as_of===aggregate.data.as_of?cents(info.used_eur):null;
   const exchangeTotal=sum([converted,remaining]);
+  // Departure holdings are not lifetime converted EUR. Unexplained differences
+  // must be visible (pre-departure net spending may explain the difference).
+  const departureDifference=target===null||totalHoldings===null||remaining===null?null:totalHoldings+remaining-target;
+  const breakdownTotal=allocations.length?sum(allocations.map(item=>item.target)):null;
+  const targetDifference=target===null||breakdownTotal===null?null:target-breakdownTotal;
   const usageDifference=converted===null||totalHoldings===null?null:converted-totalHoldings-(used??0);
-  return {plan,history,totals,reference,aggregate,converted,target,remaining,projections,allocations,holdings,totalHoldings,thisMonth,used,exchangeTotal,usageDifference,
+  return {plan,history,totals,reference,aggregate,converted,target,remaining,projections,allocations,holdings,totalHoldings,thisMonth,used,exchangeTotal,usageDifference,departureDifference,targetDifference,
     impliedCost:stated.length?sum(stated.map(({data})=>exchangeImpliedCost(data))):null,
     actualCost:settlements.length?sum(settlements.map(({data})=>cents(data.hkd_paid))):null,
     pricedCount:rated.length,weightedRate:pricedEUR?rated.reduce((total,row)=>total+row.cost,0)/pricedEUR:null};
@@ -230,7 +235,9 @@ export function fxEntryCard({h,tr,icon,ledger,moneyText,open}){
         targetBreakdown.length?h('span',{class:'ng-prep-fx-targets'},...targetBreakdown):null),
       h('span',{class:'ng-prep-fx-footline ng-prep-fx-exchanged','data-fx-summary':'exchanged'},
         h('small',{},tr('EUR exchanged')),h('b',{},money(converted)),
-        position.reference?h('small',{class:'ng-prep-fx-reference'},tr('Reference only')+' · '+position.reference.data.as_of):null)));
+        position.reference?h('small',{class:'ng-prep-fx-reference'},tr('Reference only')+' · '+position.reference.data.as_of):null)),
+    position.departureDifference||position.targetDifference?h('span',{class:'ng-prep-fx-reconcile','data-fx-summary':'departure-check'},
+      tr('Departure plan needs review'),position.departureDifference?h('b',{},money(Math.abs(position.departureDifference))):null):null);
 }
 
 export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDate,editAction,button,edit,editExchange,rateRecovery,retryRate,remove,skeleton,auditAllocation}){
@@ -265,6 +272,13 @@ export function fxManagement({ledger,model,openingRate,h,tr,moneyText,compactDat
         goalMetric('Planned exchange this month',position.thisMonth)),
       h('div',{class:'ng-fx-departure-target'},h('div',{},h('small',{},tr('Departure EUR target')),h('strong',{},money(position.target,'EUR'))),
         h('div',{class:'ng-fx-goal-split'},...position.allocations.map(item=>h('span',{},accountLabel(item,tr),' ',money(item.target,'EUR'))))),
+      position.departureDifference!==null?h('div',{class:'ng-fx-departure-check','data-departure-difference':position.departureDifference},
+        h('small',{},tr('Departure holdings check')),
+        h('span',{},money(position.totalHoldings,'EUR'),' + ',money(position.remaining,'EUR'),' − ',money(position.target,'EUR'),' = ',
+          h('strong',{},position.departureDifference<0?'− ':'',money(Math.abs(position.departureDifference),'EUR'))),
+        position.departureDifference!==0?h('p',{class:'ng-fx-flow-warning'},tr(position.departureDifference>0?
+          'Reconcile planned net EUR outflow before departure. This is not a confirmed expense.':'Reconcile additional EUR funding before departure. This is not an automatic exchange instruction.')):null):null,
+      position.targetDifference?h('p',{class:'ng-fx-flow-warning'},tr('Departure allocations do not add up to the target.')+' · ',money(Math.abs(position.targetDifference),'EUR')):null,
       h('p',{class:'ng-caption'},tr('Historical exchange volume, not current holdings'))));
     const table=(label,headers,rows,compact=false)=>h('div',{class:'ng-fx-table-wrap'+(compact?' ng-fx-month-table':''),tabindex:'0','aria-label':tr(label)},
       h('table',{class:'ng-fx-table',role:'table'},h('thead',{role:'rowgroup'},h('tr',{role:'row'},

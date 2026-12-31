@@ -165,11 +165,57 @@ def check(page, url, width):
     expect(details.get_by_text('一月旅行',exact=True)).to_be_visible()
     assert page.locator('.ng-formula-change .ng-week-track').count()==0
     no_overflow(page,'Expense equation')
+    # Add a dated synthetic observation 16 weeks ago. Exercise the visible axis,
+    # not merely aria-pressed: a 12-week chart must actually fit all 12 bars.
+    page.evaluate('''async()=>{
+      const repo=await import('./nextgen/repository.mjs');
+      const {saveSundaySavings,latestSunday}=await import('./nextgen/weekly-settlement.mjs');
+      const {calendarDay}=await import('./nextgen/lesson-time.mjs');
+      const saved=await repo.readLedger(), old=calendarDay(latestSunday(),-16*7);
+      saveSundaySavings(saved.settings,old,123456);
+      await repo.commitLedger(saved.revision,saved,'synthetic range regression');
+    }''')
+    page.reload()
+    expect(page.locator('.p4-list')).to_be_visible()
+    route(page,'Pre-departure')
     chart=page.locator('.ng-week-savings-chart')
-    chart.locator('[data-chart-range="4"]').click()
-    expect(chart.locator('[data-chart-range="4"]')).to_have_attribute('aria-pressed','true')
+    columns=chart.locator('.ng-week-chart-column')
+    selected=chart.locator('.ng-week-chart-column[aria-pressed=true]').get_attribute('data-sunday')
+    axes={}
+    for n in [4,8,12]:
+        chart.locator(f'[data-chart-range="{n}"]').click()
+        expect(chart).to_have_attribute('data-week-count',str(n))
+        expect(columns).to_have_count(n)
+        axes[n]=columns.evaluate_all("els=>els.map(el=>el.dataset.sunday)")
+        assert len(set(axes[n]))==n and axes[n]==sorted(axes[n])
+        assert chart.locator('.ng-week-chart-scroll').evaluate('''el=>{
+          const bounds=el.getBoundingClientRect();
+          return el.scrollWidth<=el.clientWidth+2 && [...el.querySelectorAll('.ng-week-chart-column')].every(col=>{
+            const r=col.getBoundingClientRect();
+            return r.left>=bounds.left-1 && r.right<=bounds.right+1 && r.width>0;
+          });
+        }'''), f'{width}px {n} weeks not fully visible'
+        expect(chart.locator('[data-week-range-summary]')).to_contain_text(str(n))
+        expect(chart.locator('.ng-week-chart-column[aria-pressed=true]')).to_have_attribute('data-sunday',selected)
+        no_overflow(page,f'{n} week chart')
+    assert axes[4]==axes[8][-4:] and axes[8]==axes[12][-8:]
     chart.locator('[data-chart-range=all]').click()
     expect(chart.locator('[data-chart-range=all]')).to_have_attribute('aria-pressed','true')
+    assert columns.count()>12
+    all_dates=columns.evaluate_all("els=>els.map(el=>el.dataset.sunday)")
+    assert all_dates[-12:]==axes[12]
+    oldest=all_dates[0]
+    columns.first.click()
+    expect(page.locator('.ng-weekly-formula')).to_have_attribute('data-sunday',oldest)
+    chart.locator('[data-chart-range="4"]').click()
+    expect(columns).to_have_count(4)
+    expect(columns.last).to_have_attribute('data-sunday',oldest)
+    chart.locator('[data-chart-range=all]').click()
+    chart.locator(f'.ng-week-chart-column[data-sunday="{selected}"]').click()
+    expect(page.locator('.ng-weekly-formula')).to_have_attribute('data-sunday',selected)
+    chart.locator('[data-chart-range=12]').click()
+    expect(columns).to_have_count(12)
+    no_overflow(page,'All/old week selection')
     before_history=records(page)
     button(chart,'Review weekly figures').click()
     history=page.locator('.ng-ledger-history')
