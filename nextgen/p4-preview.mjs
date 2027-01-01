@@ -299,7 +299,7 @@ function board(model,ledger,isTrip,empty){
   ],'Expenditure','<span>HKD</span>');
   const allocation=valuePanel([
     ['before',isTrip?'After Budget':'Before Budget',available,false],
-    ['deduct',isTrip?'Trips still to pay':'Budget still to pay',totals.outstanding===null?null:-totals.outstanding,outstandingReference],
+    ['deduct',isTrip?'Estimated total trip cost':'Estimated total cost',totals.total===null?null:-totals.total,paid.reference||outstandingReference],
     ['after',isTrip?'After Budget & Trips':'After Budget',balance,outstandingReference],
   ],'Funding position','<span>HKD</span>');
   const ratio=totals.total>0&&totals.paid!==null?Math.min(1,Math.max(0,totals.paid/totals.total)):null;

@@ -74,14 +74,16 @@
     font-size:clamp(1.55rem,7vw,2.3rem);max-width:100%;justify-self:start;
   }
   #nextgen-workspace .ng-terminal-board [data-finance-metric=expected]{order:2;border:0;}
-  #nextgen-workspace .ng-terminal-board [data-finance-metric=remaining]{order:3;border-bottom:1px solid var(--product-line);padding-bottom:.5rem;}
-  #nextgen-workspace .ng-terminal-board [data-finance-metric=cash]{order:4;}
-  #nextgen-workspace .ng-terminal-board .ng-terminal-cash .ng-terminal-support{order:5;}
-  #nextgen-workspace .ng-terminal-board [data-finance-metric=approved]{order:6;}
-  #nextgen-workspace .ng-terminal-board [data-terminal-page="0"]>.ng-terminal-support{order:7;}
-  #nextgen-workspace .ng-terminal-board [data-finance-metric=weekly]{order:8;border-top:1px solid var(--product-line);}
-  #nextgen-workspace .ng-terminal-board [data-terminal-page="2"]>.ng-terminal-support{order:9;}
-  #nextgen-workspace .ng-terminal-board>:not(.ng-terminal-heading,.ng-terminal-cash,.ng-terminal-groups,.ng-segment-control){order:10;}
+  #nextgen-workspace .ng-terminal-board [data-finance-metric=gross]{order:3;}
+  #nextgen-workspace .ng-terminal-board [data-finance-metric=remaining]{order:4;border-bottom:1px solid var(--product-line);padding-bottom:.5rem;}
+  #nextgen-workspace .ng-terminal-board [data-finance-metric=cash]{order:5;}
+  #nextgen-workspace .ng-terminal-board .ng-terminal-cash .ng-terminal-support{order:6;}
+  #nextgen-workspace .ng-terminal-board [data-finance-metric=approved]{order:7;}
+  #nextgen-workspace .ng-terminal-board [data-terminal-page="0"]>.ng-terminal-support{order:8;}
+  #nextgen-workspace .ng-terminal-board [data-finance-metric=net]{order:9;border-top:1px dotted var(--product-line);}
+  #nextgen-workspace .ng-terminal-board [data-finance-metric=weekly]{order:10;margin-top:.65rem;border-top:1px solid var(--product-line);padding-top:.65rem;}
+  #nextgen-workspace .ng-terminal-board [data-terminal-page="2"]>.ng-terminal-support{order:11;}
+  #nextgen-workspace .ng-terminal-board>:not(.ng-terminal-heading,.ng-terminal-cash,.ng-terminal-groups,.ng-segment-control){order:12;}
   #nextgen-workspace .ng-terminal-board .ng-terminal-metric:not([data-finance-metric=projected]){
     min-height:36px;padding-block:.34rem;gap:.35rem;
   }

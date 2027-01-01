@@ -1050,7 +1050,7 @@ function overview(deferEntrance=false) {
   const weekly=weeklyFormula(ledger,end);
   const empty=!savings&&!model.base&&!model.obligations.length&&!model.grants.length;
   const planned=model.obligations.length>0;
-  const projected=planned?difference(model.expected,funding.total):null;
+  const projected=planned?funding.projected:null;
   const entrance=homeArrivalPending;homeArrivalPending=false;
   const figures=new Map(),animations=[],reveals=[];
   const previous=pendingHomeFigures??lastHomeFigures;
@@ -1070,7 +1070,11 @@ function overview(deferEntrance=false) {
   };
   const detailRows={
     expected:()=>[['Cash available now',model.available],['+ '+tr('Approved outstanding'),model.approved],['= '+tr('Expected funding'),model.expected]],
-    projected:()=>[['Expected funding',model.expected],['− '+tr('Total still to pay'),funding.total],['= '+tr(projected<0?'Projected funding shortfall':'Projected surplus'),projected]],
+    projected:()=>[['Expected funding',model.expected],['− '+tr('Estimated total cost'),funding.gross],['= '+tr(projected<0?'Projected funding shortfall':'Projected surplus'),projected]],
+    gross:()=>[['Budget',sumKnown(model.obligations.filter((row,index)=>!budgetScope(model.budgetRows[index])).flatMap(row=>[row.cents,row.paid]))],
+      ['+ '+tr('Trips'),sumKnown([model.tripPaid,...model.obligations.filter((row,index)=>budgetScope(model.budgetRows[index])).map(row=>row.cents)])],
+      ['= '+tr('Estimated total cost'),funding.gross]],
+    net:()=>[['Estimated total cost',funding.gross],['− '+tr('Expected deposit refunds'),funding.expectedRefund],['= '+tr('Estimated total cost after deposit refunds'),funding.netCost]],
     remaining:()=>[['Budget',sumKnown(model.obligations.filter((row,index)=>!budgetScope(model.budgetRows[index])).map(row=>row.cents))],['+ '+tr('Trips'),sumKnown(model.obligations.filter((row,index)=>budgetScope(model.budgetRows[index])).map(row=>row.cents))],['= '+tr('Total still to pay'),funding.total]],
     weekly:()=>[['Current Sunday Balance',weekly.closing],['− '+tr('Previous Sunday Balance'),weekly.opening],['= '+tr('Weekly change'),weekly.change]]
   };
@@ -1106,9 +1110,11 @@ function overview(deferEntrance=false) {
           shortcut('Add subsidy','Add subsidy','Plus',()=>edit('grant',null,{status:'可申請',currency:'HKD'}))),
       metric('expected','Expected funding',empty?null:model.expected)),
     h('div',{class:'ng-terminal-group','data-terminal-page':'1',id:'ng-terminal-page-1'},
+      metric('gross','Estimated total cost',planned?funding.gross:null),
       metric('remaining','Total still to pay',planned?funding.total:null),
       metric('projected',projected===null?'Projected funding position':projected<0?'Projected funding shortfall':'Projected surplus',
-        projected,{signed:true})),
+        projected,{signed:true}),
+      metric('net','Estimated total cost after deposit refunds',planned?funding.netCost:null)),
     h('div',{class:'ng-terminal-group','data-terminal-page':'2',id:'ng-terminal-page-2'},
       metric('weekly','Weekly change',weekly.change,{signed:true}),
       support(h('span',{},compactDate(end)+(weekly.estimatedChange?' · '+tr('Estimated'):'')),
@@ -2486,7 +2492,7 @@ function tripWorkspace() {
     h('h2',{id:'ng-capacity-title'},tr('Travel funding')),
     h('dl',{class:'ng-capacity-breakdown'},
       capacityLine(capacity.expected<0?'Budget funding shortfall':'Funding remaining after Budget','expected',capacity.expected>=0?capacity.afterBudget:null),
-      capacityLine('Trips still to pay','tripsOutstanding'),
+      capacityLine('Estimated total trip cost','tripsGross'),
       capacityLine('Remaining after Budget and Trips','expectedAfter',capacity.expectedAfter>=0?capacity.afterTrips:null)),
     capacity.availableForTrips===0&&capacity.tripsOutstanding>0?h('p',{class:'ng-caption'},tr('No positive funding is available for Trips.')):null,
     budgetDependencies([['Budget still to pay',vienna.obligations,'cents'],['Trips still to pay',capacity.tripObligations,'cents']],{historical:spending.paid===null}),

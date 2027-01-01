@@ -53,6 +53,24 @@ def check(page, url, width):
     assert len(values)==3 and values[0]-values[1]==values[2],values
     button(calculation,'Close').click()
     expect(calculation).to_be_hidden()
+    home_values=page.locator('.ng-terminal-metric dd[data-cents]').evaluate_all(
+        "els=>Object.fromEntries(els.map(el=>[el.parentElement.dataset.financeMetric,Number(el.dataset.cents)]))")
+    gross=home_values['gross']
+    assert home_values['expected']-gross==home_values['projected'],home_values
+    assert abs(float(page.locator('[data-coverage]').get_attribute('data-coverage'))-100*home_values['expected']/gross)<1e-8
+    assert home_values['net']<=gross
+    assert page.locator('[data-finance-metric=net]').evaluate(
+        "el=>el.getBoundingClientRect().bottom<document.querySelector('[data-finance-metric=weekly]').getBoundingClientRect().top")
+    route(page,'Budget')
+    budget_total=int(page.locator('[data-board-number=total]').get_attribute('data-cents'))
+    budget_after=int(page.locator('[data-board-number=after]').get_attribute('data-cents'))
+    assert budget_after==home_values['expected']-budget_total
+    route(page,'Trips')
+    trips_total=int(page.locator('[data-board-number=total]').get_attribute('data-cents'))
+    assert budget_total+trips_total==gross
+    assert int(page.locator('[data-board-number=after]').get_attribute('data-cents'))==home_values['projected']
+    route(page,'Home')
+
     toolbar=page.locator('.ng-header-tools')
     expect(toolbar).to_have_css('background-color','rgba(0, 0, 0, 0)')
     if width>=1181:

@@ -353,3 +353,14 @@ body.ng-active:has(#nextgen-workspace[data-route]) {
   .ng-prep-fx-metric[data-fx-summary=remaining]{grid-column:1/-1}
   .ng-prep-fx-secondary{grid-template-columns:minmax(0,1fr) minmax(0,1.4fr)}
 }
+
+/* Weekly savings is a separate historic measure, not exchange plan funding. */
+#nextgen-workspace .ng-terminal-group[data-terminal-page="2"] {
+  margin-block-start:.6rem;
+  padding-block-start:.7rem;
+  border-block-start:1px solid var(--product-line);
+}
+#nextgen-workspace [data-finance-metric=net] {
+  border-block-start:1px dotted var(--product-line);
+}
+#nextgen-workspace [data-finance-metric=net] dt {font-weight:600;}
