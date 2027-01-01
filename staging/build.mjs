@@ -2,7 +2,8 @@ import { cp, mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 
 const branch = 'workie/cloud-handoff-20261219';
-if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REF_NAME !== branch) {
+const mainRegression = process.env.GITHUB_REF_NAME === 'main' && process.env.WORKIE_REGRESSION_ONLY === '1';
+if (process.env.GITHUB_ACTIONS === 'true' && process.env.GITHUB_REF_NAME !== branch && !mainRegression) {
   throw new Error(`Staging builds are restricted to ${branch}.`);
 }
 

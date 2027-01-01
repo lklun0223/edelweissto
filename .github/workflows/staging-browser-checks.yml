@@ -23,6 +23,8 @@ jobs:
           python -m playwright install --with-deps chromium
       - name: Test source and build isolated sample workspace
         id: build
+        env:
+          WORKIE_REGRESSION_ONLY: '1'
         run: |
           node --test tests/*.mjs
           node staging/build.mjs
