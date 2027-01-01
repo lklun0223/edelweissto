@@ -1081,7 +1081,7 @@ function overview(deferEntrance=false) {
   const explain=(key,label)=>formulaDetails(label,detailRows[key](),key==='weekly'?[['Prep',()=>navigate('Pre-departure')]]:[
     ['Budget',()=>navigate('Budget')],['Trips',()=>navigate('Trips')],['Manage subsidies',()=>showSection('Pre-departure','subsidy')]]);
   const metric=(key,label,value,{signed=false}={})=>h('dl',{class:'ng-terminal-metric','data-finance-metric':key},
-    h('dt',{},tr(label)),h('dd',{'data-cents':value,'data-negative':String(value!==null&&value<0),'data-positive':String(value>0)},
+    h('dt',{},key==='gross'?'− ':key==='projected'?'= ':'',tr(label)),h('dd',{'data-cents':value,'data-negative':String(value!==null&&value<0),'data-positive':String(value>0)},
       value===null?(empty||!model.issues.length?unrecordedValue(h,tr):
         h('span',{class:'workie-missing-value','aria-label':tr('Amount unavailable')},'—')):
         detailRows[key]?h('button',{type:'button',class:'ng-number-explain','aria-label':tr(label)+' · '+tr('View calculation'),onclick:()=>explain(key,label)},flip(key,amountParts(value,null,{signed}),true)):
@@ -1107,15 +1107,15 @@ function overview(deferEntrance=false) {
       metric('approved','Approved outstanding',!model.grants.length||model.missing?null:model.approved),
       support(h('span',{},tr(model.grants.length?'Grants awaiting payment':'Subsidy records')),
         model.grants.length?shortcut('Subsidies','Manage subsidies','subsidy',()=>showSection('Pre-departure','subsidy')):
-          shortcut('Add subsidy','Add subsidy','Plus',()=>edit('grant',null,{status:'可申請',currency:'HKD'}))),
-      metric('expected','Expected funding',empty?null:model.expected)),
+          shortcut('Add subsidy','Add subsidy','Plus',()=>edit('grant',null,{status:'可申請',currency:'HKD'})))),
     h('div',{class:'ng-terminal-group','data-terminal-page':'1',id:'ng-terminal-page-1'},
+      metric('expected','Expected funding',empty?null:model.expected),
       metric('gross','Estimated total cost',planned?funding.gross:null),
-      metric('remaining','Total still to pay',planned?funding.total:null),
       metric('projected',projected===null?'Projected funding position':projected<0?'Projected funding shortfall':'Projected surplus',
-        projected,{signed:true}),
-      metric('net','Estimated total cost after deposit refunds',planned?funding.netCost:null)),
+        projected,{signed:true})),
     h('div',{class:'ng-terminal-group','data-terminal-page':'2',id:'ng-terminal-page-2'},
+      metric('remaining','Total still to pay',planned?funding.total:null),
+      metric('net','Estimated total cost after deposit refunds',planned?funding.netCost:null),
       metric('weekly','Weekly change',weekly.change,{signed:true}),
       support(h('span',{},compactDate(end)+(weekly.estimatedChange?' · '+tr('Estimated'):'')),
         shortcut('History','Savings history','History',()=>openSundayHistory(end,history)),

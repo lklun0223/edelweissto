@@ -59,8 +59,12 @@ def check(page, url, width):
     assert home_values['expected']-gross==home_values['projected'],home_values
     assert abs(float(page.locator('[data-coverage]').get_attribute('data-coverage'))-100*home_values['expected']/gross)<1e-8
     assert home_values['net']<=gross
-    assert page.locator('[data-finance-metric=net]').evaluate(
-        "el=>el.getBoundingClientRect().bottom<document.querySelector('[data-finance-metric=weekly]').getBoundingClientRect().top")
+    assert page.locator('.ng-terminal-board').evaluate("""el=>{
+      const order=['cash','approved','expected','gross','projected','remaining','net','weekly'];
+      const rows=order.map(key=>el.querySelector('[data-finance-metric='+key+']').getBoundingClientRect());
+      return rows.every((r,i)=>i===0||r.top>=rows[i-1].bottom-.5)
+        && rows[5].top>rows[4].bottom && rows[7].top>rows[6].bottom;
+    }""")
     route(page,'Budget')
     budget_total=int(page.locator('[data-board-number=total]').get_attribute('data-cents'))
     budget_after=int(page.locator('[data-board-number=after]').get_attribute('data-cents'))
@@ -79,8 +83,6 @@ def check(page, url, width):
         assert page.locator('#ng-mobile-navigation button').evaluate_all("els=>els.every(el=>el.getBoundingClientRect().height>=44)")
     no_overflow(page,'Home')
     if width<=690:
-        assert projected.evaluate("""el=>el.getBoundingClientRect().top <
-          document.querySelector('[data-finance-metric=expected]').getBoundingClientRect().top""")
         dock=page.locator('#ng-mobile-navigation')
         assert dock.evaluate("""el=>{const r=el.getBoundingClientRect();
           return Math.abs(r.left)<2 && Math.abs(r.right-innerWidth)<2 &&
