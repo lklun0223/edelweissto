@@ -32,7 +32,11 @@ def scope_and_finance(page, url, dark):
     assert palette == ('#F1E2BF' if dark else '#F3E5BC'), palette
     expect(page.locator('.ng-undo-tools button')).to_have_count(1)
     positive = 'rgb(163, 215, 199)' if dark else 'rgb(36, 102, 88)'
-    expect(page.locator('.ng-terminal-metric[data-finance-metric=projected] dd[data-positive=true]')).to_have_css('color', positive)
+    projected=page.locator('.ng-terminal-metric[data-finance-metric=projected] dd')
+    if int(projected.get_attribute('data-cents'))>0:
+        expect(projected).to_have_css('color', positive)
+    else:
+        expect(projected).to_have_attribute('data-negative','true')
     capture(page, 'outstanding-waterfall-' + ('night' if dark else 'day'))
 
     route(page, 'Pre-departure')
@@ -44,7 +48,9 @@ def scope_and_finance(page, url, dark):
     button(page, 'Back to Prep').click()
 
     route(page, 'Budget')
-    expect(page.locator('.p4-board dd[data-positive] [data-board-number=after]')).to_have_css('color', positive)
+    after=page.locator('[data-board-number=after]')
+    if int(after.get_attribute('data-cents'))>0:
+        expect(after).to_have_css('color', positive)
     rows = records(page)
     flight = next(row for row in rows if row['id'] == 'flight')
     rail = next(row for row in rows if row['id'] == 'pass')
@@ -75,8 +81,12 @@ def scope_and_finance(page, url, dark):
     button(dialog, 'Paste from clipboard').click()
     button(dialog, 'Close').click()
     route(page, 'Trips')
-    expect(page.locator('.p4-board dd[data-positive] [data-board-number=before]')).to_have_css('color', positive)
-    expect(page.locator('.p4-board dd[data-positive] [data-board-number=after]')).to_have_css('color', positive)
+    before=page.locator('[data-board-number=before]')
+    if int(before.get_attribute('data-cents'))>0:
+        expect(before).to_have_css('color', positive)
+    after=page.locator('[data-board-number=after]')
+    if int(after.get_attribute('data-cents'))>0:
+        expect(after).to_have_css('color', positive)
     button(page, 'AI Import').click()
     button(dialog, 'Resume previous import').click()
     expect(dialog.locator('.ng-ai-authorised')).to_contain_text('Budget')

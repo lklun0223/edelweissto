@@ -14,8 +14,8 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
   const percentage=chart.coverage==null?null:new Intl.NumberFormat(
     document.querySelector('#nextgen-workspace')?.lang||document.documentElement.lang||undefined,
     {style:'percent',maximumFractionDigits:1}).formatToParts(chart.coverage/100);
-  const coverageParts=chart.obligationsTotal===0||!percentage?
-    [{type:'literal',value:tr(chart.obligationsTotal===0?'No outstanding obligations':'Coverage unavailable')}]:percentage;
+  const coverageParts=chart.gross===0||!percentage?
+    [{type:'literal',value:tr(chart.gross===0?'No planned costs':'Coverage unavailable')}]:percentage;
   const metrics=row=>[
     ['Estimated total cost',row.cost],['Already paid',row.paid],['Still to pay',row.target],
     ['Allocated funding',row.expected],['Unfunded',row.gap],
@@ -86,13 +86,15 @@ export function fundingInstrument({h,button,chart,amount,tr,selected,onSelect,on
     h('header',{class:'v3-instrument-head'},h('div',{},
       h('h2',{id:'v3-instrument-title'},tr('Funding waterfall'))),
       h('p',{class:'v3-instrument-target'},h('span',{},tr('Funding coverage')),
-        chart.coverage===null&&chart.obligationsTotal!==0?h('span',{class:'workie-missing-value','aria-label':tr('Coverage needs input')},'—'):
+        chart.coverage===null&&chart.gross!==0?h('span',{class:'workie-missing-value','aria-label':tr('Coverage needs input')},'—'):
           h('strong',{'data-coverage':chart.coverage},coverageValue?.(coverageParts)??coverageParts.map(part=>part.value).join('')))),
-    !coverageValue&&chart.coverage>100?h('p',{class:'ng-caption'},tr('Funding surplus')+' · '+amount(chart.expectedFunding-chart.obligationsTotal)):null,
+    !coverageValue&&chart.coverage>100?h('p',{class:'ng-caption'},tr('Funding surplus')+' · '+amount(chart.expectedFunding-chart.gross)):null,
     known?h('details',{class:'v3-coverage-explanation'},h('summary',{},tr('How coverage is calculated')),
-      h('p',{},tr('Expected funding divided by the total still to pay across Budget and eligible Trips. Funding can exceed 100%.'))):null,
-    chart.available<0?h('p',{class:'ng-caption'},tr('Coverage includes the cash deficit. The chart allocates approved funding and only positive cash.')):null,
-    h('p',{class:'ng-caption'},tr('Allocated funding shows how approved grants and available cash cover unpaid costs.')),
+      h('p',{},tr('Expected funding divided by the full estimated cost of Budget and included Trips, including recorded payments.')),
+      h('p',{},amount(chart.expectedFunding)+' ÷ '+amount(chart.gross)+' × 100%'),
+      h('p',{},tr('Recorded payments consume the funding plan once; only the remaining funding is allocated to unpaid costs.'))):null,
+    chart.available<0?h('p',{class:'ng-caption'},tr('A cash deficit reduces the planned funding available.')):null,
+    h('p',{class:'ng-caption'},tr('Paid costs and remaining funding are shown on the same total-budget scale.')),
     h('div',{class:'v3-chart-legend'},...['Already paid','Allocated funding','Unfunded'].map((label,index)=>
       h('span',{},h('i',{'aria-hidden':'true','data-swatch':String([3,0,2][index])}),tr(label)))),
     h('div',{class:'v3-chart-plot','data-chart-known':String(known)},columns,

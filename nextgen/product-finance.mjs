@@ -54,14 +54,30 @@ export function budgetBreakdown(obligations,key) {
     incomplete:needsReview||byCurrency.size>0||subtotal===null};
 }
 
+// The exchange funding envelope pays for the whole plan, not just future
+// bills. Recorded payments consume that envelope once. Keep actual cash and
+// approved grants unchanged: this is a planning allocation, not a ledger entry.
+export function budgetFundingPool(model,paid) {
+  const remaining=difference(model.expected,paid);
+  if(remaining===null||model.approved==null||model.missing)return {cash:null,approved:null,remaining};
+  const grantCapacity=Math.max(0,Math.min(model.approved,model.expected));
+  const available=Math.max(0,remaining);
+  const approved=Math.min(available,Math.max(0,grantCapacity-Math.max(0,paid)));
+  return {approved,cash:available-approved,remaining};
+}
+
 export function planPosition(model,scope=null) {
+  const budgetRows=model.budgetRows.filter(row=>budgetScope(row)===scope);
   const obligations=(scope!==null?model.originalObligations??model.obligations:model.obligations).filter((_,index)=>budgetScope(model.budgetRows[index])===scope);
   const total=sumKnown(obligations.map(item=>item.cents));
-  return {...model,obligations,total,
-    waterfall:allocateWaterfall(model.available,obligations),
-    planned:allocateWaterfall(model.expected,obligations),
-    cashPosition:difference(model.available,total),
-    expectedPosition:difference(model.expected,total)};
+  const recordedPaid=sumKnown(obligations.map(item=>item.paid));
+  const gross=sumKnown([recordedPaid,total]);
+  const pool=budgetFundingPool(model,recordedPaid);
+  return {...model,budgetRows,obligations,total,gross,recordedPaid,
+    waterfall:allocateWaterfall(difference(model.available,recordedPaid),obligations),
+    planned:allocateWaterfall(pool.remaining,obligations),
+    cashPosition:difference(model.available,gross),
+    expectedPosition:difference(model.expected,gross)};
 }
 
 export const refundableMetrics=Object.freeze([
@@ -85,9 +101,7 @@ export function fundingPosition(model,ledger=null,asOf=today()) {
       remaining:difference(row.remaining,portion.remaining)},recoverable];
   });
   const total=sumKnown(model.obligations.map(item=>item.cents));
-  const position={obligations,funding:allocateFunding(model.available,model.missing?null:model.approved,obligations),
-    total,expected:model.expected,available:model.available,
-    coverage:total!==null&&total>0&&model.expected!==null?model.expected*100/total:null};
+  const position={obligations,total,expected:model.expected,available:model.available};
   if(ledger) {
     const trips=new Set(ledger.records.filter(row=>row.entity==='trip'&&row.data.status!=='CANCELLED').map(row=>row.id));
     const tripPlans=model.obligations.filter(row=>trips.has(scopes.get(row.id))).map(row=>({...row,paid:paidForOriginal(row)}));
@@ -95,10 +109,21 @@ export function fundingPosition(model,ledger=null,asOf=today()) {
       const group=obligations.filter(row=>row.category===id);
       return [id,id==='TRIPS'?tripSpending(ledger,tripPlans,trips,asOf).paid:sumKnown(group.map(row=>row.paid))];
     }));
-    const entries=model.obligations.filter(row=>row.refundable);
-    position.refundMetrics=Object.fromEntries(refundableMetrics.map(([,key])=>
-      [key,sumKnown(entries.map(row=>row.refundable[key+'Hkd']))]));
   }
+  // Use the same gross cost as Budget + eligible Trips, including directly
+  // recorded trip payments. Unknown historic records remain unknown.
+  const paid=Object.hasOwn(model,'recordedPaid')?model.recordedPaid:
+    position.paidByGroup?sumKnown([...position.paidByGroup.values()]):sumKnown(model.obligations.map(row=>row.paid));
+  const gross=sumKnown([paid,total]);
+  const pool=budgetFundingPool(model,paid);
+  const entries=model.obligations.filter(row=>row.refundable);
+  position.refundMetrics=Object.fromEntries(refundableMetrics.map(([,key])=>
+    [key,sumKnown(entries.map(row=>row.refundable[key+'Hkd']))]));
+  const expectedRefund=sumKnown([position.refundMetrics.held,position.refundMetrics.remaining]);
+  Object.assign(position,{paid,gross,pool,expectedRefund,netCost:difference(gross,expectedRefund),
+    projected:difference(model.expected,gross),
+    coverage:gross!==null&&gross>0&&model.expected!==null?model.expected*100/gross:null,
+    funding:allocateFunding(pool.cash,pool.approved,obligations)});
   return position;
 }
 
@@ -134,7 +159,7 @@ export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledg
   const priorTripSpending=tripSpending(ledger,tripCosts,tripIds,asOf);
   const recordedPaid=sumKnown([priorTripSpending.paid,...model.obligations.filter(row=>!scopes.get(row.id)).map(row=>row.paid)]);
   const gross=sumKnown([recordedPaid,model.total]);
-  return {...model,gross,recordedPaid,extraTripPayments:priorTripSpending.extraPayments,extraTripRefunds:priorTripSpending.extraRefunds,base,exchangeOverride,reference,available,approved,expected,
+  return {...model,gross,recordedPaid,tripPaid:priorTripSpending.paid,extraTripPayments:priorTripSpending.extraPayments,extraTripRefunds:priorTripSpending.extraRefunds,base,exchangeOverride,reference,available,approved,expected,
     cashIssue:available!==null?null:base?'Review the cash sources for this allocation.':
       reference?'Add the missing dated exchange rate.':'Enter a Sunday balance to calculate available cash.',
     waterfall:allocateWaterfall(available,model.obligations),planned:allocateWaterfall(expected,model.obligations)};
@@ -156,20 +181,21 @@ export function travelCapacity(model,trips) {
   const selected=new Set(trips.filter(row=>row.data.status!=='CANCELLED').map(row=>row.id));
   const tripObligations=model.obligations.filter((_,index)=>selected.has(budgetScope(model.budgetRows[index])));
   const tripsOutstanding=sumKnown(tripObligations.map(row=>row.cents));
+  const tripsPaid=Object.hasOwn(model,'tripPaid')?model.tripPaid:sumKnown(tripObligations.map(row=>row.paid));
+  const tripsGross=sumKnown([tripsPaid,tripsOutstanding]);
   return {available:model.available,approved:model.approved,funding:model.expected,vienna:vienna.total,
-    cash:vienna.cashPosition,expected:vienna.expectedPosition,tripsOutstanding,tripObligations,
-    cashAfter:difference(vienna.cashPosition,tripsOutstanding),expectedAfter:difference(vienna.expectedPosition,tripsOutstanding)};
+    cash:vienna.cashPosition,expected:vienna.expectedPosition,tripsOutstanding,tripsGross,tripsPaid,tripObligations,
+    cashAfter:difference(vienna.cashPosition,tripsGross),expectedAfter:difference(vienna.expectedPosition,tripsGross)};
 }
 
 export function travelFunding(model,trips) {
   const capacity=travelCapacity(model,trips);
-  const {rows}=fundingPosition(model).funding;
-  const budget=fundingPosition(planPosition(model)).funding.rows;
-  const remaining=part=>({
-    grants:difference(model.missing?null:model.approved,sumKnown(part.map(row=>row.grant))),
-    cash:difference(model.available,sumKnown(part.map(row=>row.covered))),
+  const all=fundingPosition(model),budget=fundingPosition(planPosition(model));
+  const remaining=position=>({
+    grants:difference(position.pool.approved,sumKnown(position.funding.rows.map(row=>row.grant))),
+    cash:difference(position.pool.cash,sumKnown(position.funding.rows.map(row=>row.covered))),
   });
-  return {...capacity,afterBudget:remaining(budget),afterTrips:remaining(rows),
+  return {...capacity,afterBudget:remaining(budget),afterTrips:remaining(all),
     availableForTrips:capacity.expected===null?null:Math.max(0,capacity.expected)};
 }
 

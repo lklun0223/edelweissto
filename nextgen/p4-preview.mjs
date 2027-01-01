@@ -41,6 +41,20 @@ const state={
   Budget:{selection:'flight',filter:'all',opened:false,payments:false,notes:false},
   Trips:{selection:'poland',filter:'all',opened:false,payments:false,notes:false},
 };
+export function captureStageZero(view){
+  const current=state[view];if(!current)return null;
+  return {selection:current.selection,filter:current.filter,opened:Boolean(current.opened),listScroll:current.listScroll??0,
+    stage:stageSelection[current.selection]??null};
+}
+export function restoreStageZero(view,snapshot){
+  const current=state[view];if(!current||!snapshot)return;
+  if(typeof snapshot.selection==='string'||snapshot.selection===null)current.selection=snapshot.selection;
+  const filters=view==='Trips'?filtersTrips:filtersBudget;
+  if(Object.hasOwn(filters,snapshot.filter))current.filter=snapshot.filter;
+  current.opened=Boolean(snapshot.opened);
+  if(Number.isFinite(snapshot.listScroll)&&snapshot.listScroll>=0)current.listScroll=snapshot.listScroll;
+  if(view==='Trips'&&typeof snapshot.stage==='string'&&current.selection)stageSelection[current.selection]=snapshot.stage;
+}
 const pendingLists=new Map();
 export function retainStageZeroDetail(view){if(state[view])state[view].opened=true;}
 export function selectStageZeroStage(trip,id){selectStageZeroTrip(trip);stageSelection[trip]=id.startsWith('sample-itinerary:')?id.split(':').at(-1):id;}
@@ -285,7 +299,7 @@ function board(model,ledger,isTrip,empty){
   ],'Expenditure','<span>HKD</span>');
   const allocation=valuePanel([
     ['before',isTrip?'After Budget':'Before Budget',available,false],
-    ['deduct',isTrip?'Trips still to pay':'Budget still to pay',totals.outstanding===null?null:-totals.outstanding,outstandingReference],
+    ['deduct',isTrip?'Estimated total trip cost':'Estimated total cost',totals.total===null?null:-totals.total,paid.reference||outstandingReference],
     ['after',isTrip?'After Budget & Trips':'After Budget',balance,outstandingReference],
   ],'Funding position','<span>HKD</span>');
   const ratio=totals.total>0&&totals.paid!==null?Math.min(1,Math.max(0,totals.paid/totals.total)):null;
@@ -387,7 +401,7 @@ function tripList(records,model,ledger,current,tripPlanningExamples,scenario){
     const reorderId=' data-reorder-id="'+esc(row.id)+'"';
     if(!planned)return '<div'+reorderId+'>'+entry+'</div>';
     const label=esc(translate(excluded?'Excluded':'Planned',ledger.settings.language));
-    return '<div class="p4-trip-option" data-excluded="'+excluded+'"'+reorderId+'>'+entry+
+    return '<div class="p4-trip-option" data-excluded="'+excluded+'"'+(!excluded&&value.total===value.outstanding&&(!measure||measure.untimed)?' data-full-unpaid="true"':'')+reorderId+'>'+entry+
       '<button type="button" class="p4-scenario-option" data-scenario-trip="'+esc(row.id)+'" aria-pressed="'+excluded+
       '" aria-label="'+esc(translate('Exclude from funding scenario',ledger.settings.language)+' · '+row.data.description)+'">'+label+' ↻</button></div>';
   }).join('');
@@ -726,16 +740,20 @@ export function renderStageZero({view,content,header,ledger,model,tripPlanningEx
   }
   let stageEditing=false;
   const get=()=>records.find(row=>row.id===current.selection);
+  // Move the whole Trip row, including its independent scenario control.
+  // Animating only the description leaves the status button over another trip.
+  const motionRow=row=>isTrip?(row.closest('[data-reorder-id]')??row):row;
   const measureList=()=>new Map([...list.querySelectorAll('[data-record]')].filter(row=>row.getClientRects().length)
-    .map(row=>[row.dataset.record,row.getBoundingClientRect().top+window.scrollY]));
+    .map(row=>[row.dataset.record,motionRow(row).getBoundingClientRect().top+window.scrollY]));
   function animateRows(before,added){
     if(!before||!permitsMotion())return;
     for(const row of list.querySelectorAll('[data-record]')){
       if(!row.getClientRects().length)continue;
       const old=before.get(row.dataset.record);
-      const shift=old===undefined?0:old-row.getBoundingClientRect().top-window.scrollY;
-      if(Math.abs(shift)>1)move(row,'reflow',[{translate:'0 '+shift+'px'},{translate:'none'}]);
-      else if(row.dataset.record===added)move(row,'reflow',[{translate:'0 -6px',opacity:.55},{translate:'none',opacity:1}]);
+      const target=motionRow(row);
+      const shift=old===undefined?0:old-target.getBoundingClientRect().top-window.scrollY;
+      if(Math.abs(shift)>1)move(target,'reflow',[{translate:'0 '+shift+'px'},{translate:'none'}]);
+      else if(row.dataset.record===added)move(target,'reflow',[{translate:'0 -6px',opacity:.55},{translate:'none',opacity:1}]);
     }
   }
   function resumeListMotion(){

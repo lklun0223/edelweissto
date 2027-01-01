@@ -2,6 +2,7 @@
 from pathlib import Path
 from datetime import date, timedelta
 import re
+import os
 
 from playwright.sync_api import expect, sync_playwright
 from p6_browser import button, route, records
@@ -23,11 +24,21 @@ def rows_aligned(page, selector):
     })"""), selector
 
 
+def capture_phone(page, width, name):
+    folder=os.environ.get('WORKIE_SCREENSHOTS')
+    if folder and width==390:
+        path=Path(folder)
+        path.mkdir(parents=True,exist_ok=True)
+        page.evaluate('()=>window.scrollTo(0,0)')
+        page.screenshot(path=str(path/(name+'.png')),animations='disabled')
+
+
 def check(page, url, width):
     page.goto(url)
     expect(page.locator('.p4-list')).to_be_visible()
     assert page.evaluate('innerWidth') == width
     route(page, 'Home')
+    capture_phone(page,width,'01-home')
     expect(page.locator('.v3-chart-legend')).to_be_visible()
     assert page.locator('.v3-chart-allocated').first.evaluate(
         "el=>getComputedStyle(el).backgroundImage.includes('repeating-linear-gradient')")
@@ -35,6 +46,35 @@ def check(page, url, width):
     expect(projected).to_be_visible()
     assert projected.evaluate("el=>Number(getComputedStyle(el.querySelector('dt')).fontWeight)>=700")
     expect(projected.locator('.ng-flip-number')).to_be_visible()
+    projected.locator('.ng-number-explain').click()
+    calculation=page.locator('.ng-calculation-sheet')
+    expect(calculation).to_be_visible()
+    values=calculation.locator('.ng-calculation-lines dd').evaluate_all("els=>els.map(el=>Number(el.dataset.cents))")
+    assert len(values)==3 and values[0]-values[1]==values[2],values
+    button(calculation,'Close').click()
+    expect(calculation).to_be_hidden()
+    home_values=page.locator('.ng-terminal-metric dd[data-cents]').evaluate_all(
+        "els=>Object.fromEntries(els.map(el=>[el.parentElement.dataset.financeMetric,Number(el.dataset.cents)]))")
+    gross=home_values['gross']
+    assert home_values['expected']-gross==home_values['projected'],home_values
+    assert abs(float(page.locator('[data-coverage]').get_attribute('data-coverage'))-100*home_values['expected']/gross)<1e-8
+    assert home_values['net']<=gross
+    assert page.locator('.ng-terminal-board').evaluate("""el=>{
+      const order=['cash','approved','expected','gross','projected','remaining','net','weekly'];
+      const rows=order.map(key=>el.querySelector('[data-finance-metric='+key+']').getBoundingClientRect());
+      return rows.every((r,i)=>i===0||r.top>=rows[i-1].bottom-.5)
+        && rows[5].top>rows[4].bottom && rows[7].top>rows[6].bottom;
+    }""")
+    route(page,'Budget')
+    budget_total=int(page.locator('[data-board-number=total]').get_attribute('data-cents'))
+    budget_after=int(page.locator('[data-board-number=after]').get_attribute('data-cents'))
+    assert budget_after==home_values['expected']-budget_total
+    route(page,'Trips')
+    trips_total=int(page.locator('[data-board-number=total]').get_attribute('data-cents'))
+    assert budget_total+trips_total==gross
+    assert int(page.locator('[data-board-number=after]').get_attribute('data-cents'))==home_values['projected']
+    route(page,'Home')
+
     toolbar=page.locator('.ng-header-tools')
     expect(toolbar).to_have_css('background-color','rgba(0, 0, 0, 0)')
     if width>=1181:
@@ -42,6 +82,16 @@ def check(page, url, width):
     else:
         assert page.locator('#ng-mobile-navigation button').evaluate_all("els=>els.every(el=>el.getBoundingClientRect().height>=44)")
     no_overflow(page,'Home')
+    if width<=690:
+        dock=page.locator('#ng-mobile-navigation')
+        assert dock.evaluate("""el=>{const r=el.getBoundingClientRect();
+          return Math.abs(r.left)<2 && Math.abs(r.right-innerWidth)<2 &&
+          getComputedStyle(el).backgroundColor.startsWith('rgb(')}""")
+        page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
+        page.wait_for_timeout(250)
+        assert dock.evaluate("""el=>{const r=el.getBoundingClientRect();return Math.abs(r.left)<2 && Math.abs(r.right-innerWidth)<2}""")
+        page.evaluate('window.scrollTo(0,0)')
+
     # Exercise both themes in the actual application, then restore the fixture.
     if width in (390,1440):
         dark=page.locator('html').evaluate("el=>el.classList.contains('dark')")
@@ -52,9 +102,11 @@ def check(page, url, width):
             expect(page.locator('html')).to_have_class(re.compile(r'\bdark\b'))
         expect(projected.locator('.ng-flip-number')).to_be_visible()
         no_overflow(page,'Alternate theme')
+        capture_phone(page,width,'02-home-alternate')
         page.locator('#ng-theme').click()
         expect(page.locator('#ng-theme')).to_have_attribute('aria-pressed',str(dark).lower())
     route(page, 'Budget')
+    capture_phone(page,width,'03-budget')
     rows_aligned(page,'.p4-list .p4-row')
     assert page.locator('.p4-expense-group[open]').evaluate_all("""groups=>groups.every(g=>{
       const category=g.querySelector('.p4-category-name'),row=g.querySelector('.p4-row-name');
@@ -91,12 +143,38 @@ def check(page, url, width):
     button(editor,'Cancel').click()
     expect(editor).to_be_hidden()
     no_overflow(page,'Payment')
+    route(page,'Home')
+    route(page,'Budget')
+    expect(page.locator('.p4-list [data-record=pass]')).to_have_attribute('aria-pressed','true')
     route(page,'Trips')
+    capture_phone(page,width,'04-trips')
+    if width<=690:
+        planned=page.locator('.p4-trip-option:visible')
+        assert planned.count()>0
+        assert planned.evaluate_all("""rows=>rows.every(row=>{
+          const a=row.getBoundingClientRect(),b=row.querySelector('.p4-row').getBoundingClientRect(),
+            c=row.querySelector('.p4-scenario-option').getBoundingClientRect();
+          return c.height>=44 && c.top>=b.bottom-1 && c.bottom<=a.bottom+1 &&
+            (!row.nextElementSibling||a.bottom<=row.nextElementSibling.getBoundingClientRect().top+1);
+        })"""),'Trip status must not overlay an item or another row'
+        scenario=planned.first.locator('.p4-scenario-option')
+        before=scenario.get_attribute('aria-pressed')
+        scenario.tap()
+        expect(scenario).to_have_attribute('aria-pressed',str(before!='true').lower())
+        assert not page.locator('.p4-workspace').evaluate("el=>el.hasAttribute('data-open')")
+        scenario.tap()
+        expect(scenario).to_have_attribute('aria-pressed',before)
+        # Last row's action must be reachable ABOVE the dock, not behind it.
+        page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
+        last=planned.last.locator('.p4-scenario-option')
+        assert last.evaluate("""el=>el.getBoundingClientRect().bottom <= document.querySelector('#ng-mobile-navigation').getBoundingClientRect().top+1""")
+        page.evaluate('window.scrollTo(0,0)')
     page.locator('[data-record=poland]:visible').first.click()
     expect(page.locator('.p4-itinerary')).to_be_visible()
     rows_aligned(page,'.p4-cost-open')
     no_overflow(page,'Trip costs')
     route(page,'Pre-departure')
+    capture_phone(page,width,'05-prep')
     # Real special-expense form: purpose is visible, footer independent of scroll.
     button(page,'Add Special Expense').click()
     expense=page.locator('.ng-expense-sheet')
@@ -215,6 +293,11 @@ def check(page, url, width):
     expect(page.locator('.ng-weekly-formula')).to_have_attribute('data-sunday',selected)
     chart.locator('[data-chart-range="12"]').click()
     expect(columns).to_have_count(12)
+    route(page,'Home')
+    route(page,'Pre-departure')
+    expect(chart.locator('[data-chart-range="12"]')).to_have_attribute('aria-pressed','true')
+    expect(page.locator('.ng-weekly-formula')).to_have_attribute('data-sunday',selected)
+    expect(columns).to_have_count(12)
     no_overflow(page,'All/old week selection')
     before_history=records(page)
     button(chart,'Review weekly figures').click()
@@ -242,6 +325,7 @@ def check(page, url, width):
     no_overflow(page,'Prep')
     card.click()
     expect(page.locator('#ng-fx-monthly')).to_be_visible()
+    capture_phone(page,width,'06-fx')
     assert not page.get_by_text('Manage FX accounts',exact=True).count()
     no_overflow(page,'FX')
     button(page,'AI Import').click()
@@ -257,13 +341,56 @@ def check(page, url, width):
     expect(button(dialog,'Paste from clipboard')).to_be_in_viewport()
     assert page.evaluate('navigator.clipboard.readText()').find('Record each actual exchange separately')>=0
     no_overflow(page,'AI Import')
+    if width in (390,1440):
+        button(dialog,'Close').click()
+        expect(dialog).to_be_hidden()
+        page.locator('#ng-fx-history > summary').click()
+        button(page,'Record exchange').click()
+        exchange=page.locator('.ng-fx-exchange-sheet')
+        expect(exchange).to_be_visible()
+        before={r['id']:r['data'] for r in records(page)}
+        exchange.get_by_label('Actual HKD paid',exact=True).fill('84.25')
+        exchange.get_by_label('Actual EUR received',exact=True).fill('10')
+        actual=exchange.locator('input[aria-label="Actual date"]')
+        today=date.fromisoformat(actual.get_attribute('max'))
+        button(exchange,'Previous day').click()
+        expect(actual).to_have_value(str(today-timedelta(days=1)))
+        button(exchange,'Next day').click()
+        expect(actual).to_have_value(str(today))
+        button(exchange,'Save exchange').click()
+        expect(exchange).to_be_hidden()
+        added=[r for r in records(page) if r['id'] not in before]
+        assert len(added)==1 and added[0]['entity']=='fx_exchange',added
+        assert added[0]['data']['eur_received']==10 and added[0]['data']['hkd_paid']==84.25
+        route(page,'Settings')
+        capture_phone(page,width,'07-settings')
+        page.locator('[data-setting=data]').click()
+        history=page.locator('details:has(> #ng-section-undo-history)')
+        if history.get_attribute('open') is None:
+            history.locator(':scope > summary').click()
+        changes=page.locator('.ng-readable-history > details').filter(has=page.get_by_text('Save exchange',exact=True)).first
+        expect(changes).to_be_visible()
+        changes.locator(':scope > summary').click()
+        expect(changes.locator('.ng-record-diff')).to_have_count(1)
+        changes.locator('.ng-record-diff > summary').click()
+        expect(changes.locator('.ng-record-diff dl')).to_be_visible()
+        point=page.locator('.ng-restore-point').filter(has=page.get_by_text('Save exchange',exact=True)).first
+        button(point,'Review').click()
+        recovery=page.locator('.ng-recovery-surface')
+        expect(recovery).to_contain_text('1 Removed records')
+        assert any(r['id']==added[0]['id'] for r in records(page))
+        button(recovery,'Restore this point').click()
+        expect(recovery).to_be_hidden()
+        assert {r['id']:r['data'] for r in records(page)}==before
+        expect(page.locator('.ng-undo-tools button')).to_be_disabled()
+        print(f'{width}px: FX quick entry, audit diff and confirmed restore passed')
     print(f'{width}px: Home, aligned Budget and Trip costs, date shortcuts, FX and clipboard flow passed')
 
 
 if __name__=='__main__':
     with serve(Path(__file__).resolve().parents[1]/'.workie-staging') as url, sync_playwright() as pw:
         browser=pw.chromium.launch()
-        for width,height in [(320,568),(390,844),(768,1024),(1440,900)]:
+        for width,height in [(320,568),(390,844),(430,932),(768,1024),(1440,900)]:
             page=browser.new_page(viewport={'width':width,'height':height},
                 is_mobile=width<500,has_touch=width<500,reduced_motion='reduce',
                 permissions=['clipboard-read','clipboard-write'])
