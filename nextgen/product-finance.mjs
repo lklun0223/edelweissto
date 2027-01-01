@@ -127,6 +127,20 @@ export function fundingPosition(model,ledger=null,asOf=today()) {
   return position;
 }
 
+// Scenario selections are workspace data. An explicit false is retained so
+// including a trip again can sync independently of other trips' selections.
+export function tripScenarioSelection(ledger) {
+  return new Set(Object.entries(ledger?.settings?.trip_scenario??{}).filter(([,excluded])=>excluded===true).map(([id])=>id));
+}
+export function migrateTripScenario(ledger,raw) {
+  if(ledger.settings.trip_scenario!==undefined)return null;
+  let selected;
+  try{selected=JSON.parse(raw??'[]');}catch{return null;}
+  if(!Array.isArray(selected))return null;
+  const planned=new Set(ledger.records.filter(row=>row.entity==='trip'&&row.data.status==='PLANNED').map(row=>row.id));
+  const entries=selected.filter(id=>typeof id==='string'&&planned.has(id)&&!['__proto__','constructor','prototype'].includes(id));
+  return entries.length?Object.fromEntries(entries.map(id=>[id,true])):null;
+}
 // The scenario affects future obligations, never the source records or historic payments.
 export function applyTripScenario(model,ledger,selection=new Set()) {
   const excluded=new Set(ledger.records.filter(row=>row.entity==='trip'&&row.data.status==='PLANNED'&&selection.has(row.id)).map(row=>row.id));
@@ -144,7 +158,7 @@ export function applyTripScenario(model,ledger,selection=new Set()) {
   return {...model,originalObligations:model.obligations,scenarioExcludedTrips:[...excluded],scenarioExcludedCosts:[...excludedCosts],
     obligations,total,gap:model.available===null||total===null?null:Math.max(0,total-model.available)};
 }
-export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledger,selection=new Set()) {
+export function planningModel(ledger,reference,asOf=today(),valuationLedger=ledger,selection=tripScenarioSelection(ledger)) {
   const model=applyTripScenario(financialModel(ledger,asOf,valuationLedger,{exchangeOverrideOnly:true}),ledger,selection);
   const exchangeOverride=model.base;
   const base=!reference&&ledger.settings.planning_basis==='EXCHANGE'&&!exchangeOverride?.requiresReconciliation?exchangeOverride:null;

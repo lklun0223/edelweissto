@@ -159,11 +159,15 @@ def check(page, url, width):
         })"""),'Trip status must not overlay an item or another row'
         scenario=planned.first.locator('.p4-scenario-option')
         before=scenario.get_attribute('aria-pressed')
+        trip_id=scenario.get_attribute('data-scenario-trip')
+        read_selection="async id=> (await (await import('./nextgen/repository.mjs')).readLedger()).settings.trip_scenario?.[id]"
         scenario.tap()
         expect(scenario).to_have_attribute('aria-pressed',str(before!='true').lower())
+        assert page.evaluate(read_selection,trip_id)==(before!='true')
         assert not page.locator('.p4-workspace').evaluate("el=>el.hasAttribute('data-open')")
         scenario.tap()
         expect(scenario).to_have_attribute('aria-pressed',before)
+        assert page.evaluate(read_selection,trip_id)==(before=='true')
         # Last row's action must be reachable ABOVE the dock, not behind it.
         page.evaluate('window.scrollTo(0,document.documentElement.scrollHeight)')
         last=planned.last.locator('.p4-scenario-option')

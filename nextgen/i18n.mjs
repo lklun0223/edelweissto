@@ -11,6 +11,7 @@ export const translations={
   'Added':'已新增','Updated':'已更新','Removed':'已移除',
 
   'Update Workie':'更新 Workie',
+  'A Workie update is available':'Workie 有新版本',
   'Workie checks for updates when opened. Your saved records are kept.':'開啟 Workie 時會檢查更新，已儲存的紀錄會保留。',
   'Google sign-in could not load. Try again.':'未能載入 Google 登入，請重試。',
   'Retry sign-in':'重試登入',

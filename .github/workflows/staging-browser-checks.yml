@@ -1,7 +1,7 @@
-name: Workie staging browser regression
+name: Workie browser regression
 on:
   push:
-    branches: [workie/cloud-handoff-20261219]
+    branches: [main, workie/cloud-handoff-20261219]
   workflow_dispatch:
 
 permissions:
@@ -9,7 +9,7 @@ permissions:
 
 jobs:
   browser:
-    if: github.ref == 'refs/heads/workie/cloud-handoff-20261219'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/workie/cloud-handoff-20261219'
     runs-on: ubuntu-24.04
     timeout-minutes: 12
     env:

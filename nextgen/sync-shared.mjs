@@ -41,8 +41,9 @@ export function indexedDBCheckpoints() {
 
 export const weekSettings=new Set(['sunday_savings','weekly_formula_incomes','weekly_formula_expenses',
   'weekly_openings','weekly_observations','weekly_settlements','weekly_observation_history','legacy_expense_classes']);
+export const mapSettings=new Set([...weekSettings,'trip_scenario']);
 export const sharedSettings=new Set(['scenario','scenarios','departure_date','return_date','expense_currency',
-  'planning_basis','auto_fx','manual_eur_rate',...weekSettings]);
+  'planning_basis','auto_fx','manual_eur_rate',...mapSettings]);
 export const latestModification=ledger=>ledger.audit.reduce((latest,entry)=>{
   const changed=entry.changes?.some(row=>row.entity!=='document'&&!equal(row.before,row.after))||
     [...sharedSettings].some(key=>!equal(entry.settings_before?.[key],entry.settings_after?.[key]));

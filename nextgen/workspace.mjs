@@ -22,7 +22,7 @@ import {previewReplacement,replacementScopes,scopeLabels} from './backup-replace
 import {allocationView,allocationDeltas,allocationFraction} from './allocation-view.mjs';
 import {fundingInstrument} from './presentation.mjs';
 import {flipNumber} from './flip-number.mjs';
-import {budgetBreakdown,budgetScope,difference,expenditureSummary,fundingPosition,planningModel,periodMoney,planPosition,potentialBudgetDuplicates,sumKnown,travelFunding,tripSpending} from './product-finance.mjs';
+import {budgetBreakdown,budgetScope,difference,expenditureSummary,fundingPosition,planningModel,periodMoney,planPosition,potentialBudgetDuplicates,sumKnown,travelFunding,tripSpending,tripScenarioSelection,migrateTripScenario} from './product-finance.mjs';
 import {actionIcons,adaptiveChrome,positionActionPopup,displayedNumbers,installControlMotion,move,permitsMotion,replaceMotion,resizePanel,slideMotion,stopMotion,tweenNumbers} from './interaction.mjs';
 import {celebrationsEnabled,exchangeProgress,setCelebrations,journeySettings,journeyTimeline,
   journeyThresholds,milestones as journeyTitles,recordJourneyChange,setJourneyTarget,tripMotifs} from './exchange-progress.mjs';
@@ -166,22 +166,29 @@ function legacyChanges() {
   } catch {return true;}
 }
 const tripScenarioKey='workie.trip-scenario.v1';
+const scenarioStorageKey=()=>tripScenarioKey+(previewMode??'');
 function scenarioTrips(){
-  try {
-    const saved=JSON.parse(localStorage.getItem(tripScenarioKey+(previewMode??''))??'[]');
-    return new Set(Array.isArray(saved)?saved.filter(id=>typeof id==='string'):[]);
-  } catch {return new Set();}
+  if(ledger?.settings.trip_scenario!==undefined)return tripScenarioSelection(ledger);
+  try{return new Set(Object.keys(migrateTripScenario(ledger,localStorage.getItem(scenarioStorageKey()))??{}));}
+  catch{return new Set();}
 }
-function toggleScenarioTrip(id){
-  if(!leaveInlineEditor()||!leaveStageZero())return;
-  const selected=scenarioTrips();
-  if(selected.has(id))selected.delete(id);else selected.add(id);
-  try{localStorage.setItem(tripScenarioKey+(previewMode??''),JSON.stringify([...selected]));}
-  catch{say('The planning selection could not be saved on this device.',true);return;}
-  const y=scrollY;
-  render();
-  window.scrollTo({top:y,behavior:'instant'});
-  content.querySelector('[data-scenario-trip="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+function removeLegacyTripScenario(){
+  try{localStorage.removeItem(scenarioStorageKey());}catch{}
+}
+let scenarioSaving=false;
+async function toggleScenarioTrip(id){
+  if(scenarioSaving||!leaveInlineEditor()||!leaveStageZero())return;
+  if(!ledger.records.some(row=>row.id===id&&row.entity==='trip'&&row.data.status==='PLANNED'))return;
+  scenarioSaving=true;
+  const selected=scenarioTrips(),next=clone(ledger),y=scrollY;
+  next.settings.trip_scenario={...(next.settings.trip_scenario??Object.fromEntries([...selected].map(key=>[key,true]))),[id]:!selected.has(id)};
+  try{
+    await save(next,'Update trip funding selection',next.revision,{announce:false});
+    removeLegacyTripScenario();
+    window.scrollTo({top:y,behavior:'instant'});
+    content.querySelector('[data-scenario-trip="'+CSS.escape(id)+'"]')?.focus({preventScroll:true});
+  }catch(error){say(error.message,true);}
+  finally{scenarioSaving=false;}
 }
 function scenarioProjection(model){
   const excluded=model.scenarioExcludedTrips??[];
@@ -520,14 +527,13 @@ function openDialog(modal) {
     }
   }
   modal.showModal();
+  adjustEditorViewport(modal);
   move(modal,'enter',[{translate:'0 24px',scale:'.975'},{translate:'none',scale:'1'}]);
   if(modal.matches('.ng-budget-transfer-dialog')) {
-    adjustEditorViewport();
     title?.setAttribute('tabindex','-1');
     title?.focus({preventScroll:true});
   }
   if(modal===dialog) {
-    adjustEditorViewport();
     const origin=dialogOpener?.getBoundingClientRect();
     const sheet=modal.getBoundingClientRect();
     if(origin&&sheet.width&&sheet.height) {
@@ -595,9 +601,9 @@ async function dismissSurface(modal,focus,remove=false) {
   visibleReturnControl(focus,pageHeading())?.focus({preventScroll:true});
   return true;
 }
-function adjustEditorViewport() {
+function adjustEditorViewport(target) {
   const viewport=window.visualViewport;
-  const surface=document.querySelector('.ng-budget-transfer-dialog[open]')??dialog;
+  const surface=target instanceof HTMLDialogElement?target:document.querySelector('dialog[open]');
   if(!surface?.open||!viewport)return;
   const offset=Math.max(0,window.innerHeight-viewport.height-viewport.offsetTop);
   const height=viewport.height+'px';
@@ -3796,7 +3802,7 @@ function settings() {
           },'Undo2'),
           unwrap(backup),sectionDisclosure('settings-advanced','Advanced data tools',host=>host.append(advanced()),'SlidersHorizontal'));
       }],
-      ['app-update','About Workie','Info',null,()=>{
+      ['app-update','About Workie','Info',build??null,()=>{
         const host=h('div',{},h('p',{class:'ng-current-build'},build??tr('Unavailable')));
         appUpdatePanel(host);
         if(workspacePreview()===null&&['127.0.0.1','localhost','[::1]'].includes(location.hostname))host.append(h('p',{},h('a',{href:'?workspace=empty',target:'_blank',rel:'noopener'},tr('Open first-use preview'))));
@@ -4040,6 +4046,26 @@ function syncSettings(surface='sync') {
   }).catch(()=>host.replaceChildren(h('p',{role:'alert'},tr('Google sign-in could not load. Try again.')),
     button(tr('Retry sign-in'),()=>host.replaceWith(syncSettings(surface)))));
   return host;
+}
+let releaseCheckAt=0,releaseCheckPending=false;
+async function checkAvailableRelease() {
+  if(previewMode||document.hidden||releaseCheckPending||Date.now()-releaseCheckAt<30000)return;
+  const current=document.querySelector('meta[name="workie-release"]')?.content;
+  if(!current)return;
+  releaseCheckPending=true;releaseCheckAt=Date.now();
+  const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),5000);
+  try{
+    const response=await fetch('./release.json?workie-check='+Date.now(),{cache:'no-store',signal:abort.signal});
+    if(!response.ok)return;
+    const {release,build}=await response.json();
+    if(!/^workie-[a-z0-9-]+$/.test(release??''))return;
+    const banner=document.getElementById('ng-release-notice');
+    if(!banner)return;
+    if(release===current){banner.hidden=true;return;}
+    banner.replaceChildren(h('span',{},tr('A Workie update is available')+(typeof build==='string'?' · '+build:'')),
+      h('a',{class:'ng-button',href:'./update.html'},tr('Update Workie')));
+    banner.hidden=false;
+  }catch{}finally{clearTimeout(timer);releaseCheckPending=false;}
 }
 function appUpdatePanel(host) {
   if(previewMode)return;
@@ -6156,6 +6182,7 @@ async function start() {
     h('div',{class:'ng-header-tools'},
       undoTools,currencyButton,themeButton)),
     workspaceHeader(),status,
+    h('aside',{id:'ng-release-notice',class:'ng-release-notice',role:'status',hidden:true}),
     h('aside',{id:'ng-migration-choice',class:'ng-warning',hidden:true},
       h('p',{},tr('Workie found records from an earlier version. Review these records or choose a Gen 1 backup. Synced records from other devices do not load automatically.')),
       actionButton('Restore Gen 1 data','import',chooseLegacyBackup)),content);
@@ -6228,6 +6255,20 @@ async function start() {
     ...await import('./p4-itinerary-review.mjs'),
   };
   ledger=await readLedger()??(samplePreview?await commitLedger(0,sampleAssets.stageZeroLedger(),'Stage 0 synthetic fixture'):null);
+  if(ledger){
+    try{
+      const previous=localStorage.getItem(scenarioStorageKey());
+      if(previous!==null){
+        const selection=migrateTripScenario(ledger,previous);
+        if(selection){
+          const next=clone(ledger);next.settings.trip_scenario=selection;
+          ledger=await commitLedger(ledger.revision,next,'Migrate trip funding selections');
+          channel?.postMessage(ledger.revision);
+        }
+        removeLegacyTripScenario();
+      }
+    }catch(error){console.warn('Trip funding selection migration will retry on reload.',error);}
+  }
   migrationRequired=!ledger&&localStorage.getItem('tutoring_data')!==null;
   window.addEventListener('storage',event=>{
     if(event.key==='tutoring_data'&&ledger&&!ledger.revision&&!root.hidden&&!dialog.open) {
@@ -6257,8 +6298,9 @@ async function start() {
   queueMicrotask(discoverRates);
   if(!previewMode&&(localStorage.getItem('workie-sync-auto')||localStorage.getItem('workie-sync-session')))void syncControllerReady().catch(()=>{});
   void checkJourneyDate();
-  window.addEventListener('focus',()=>void checkJourneyDate());
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden)void checkJourneyDate();});
+  window.addEventListener('focus',()=>{void checkJourneyDate();void checkAvailableRelease();});
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden){void checkJourneyDate();void checkAvailableRelease();}});
+  void checkAvailableRelease();
   setInterval(()=>void checkJourneyDate(),60000);
   if(!root.hasAttribute('data-stage-landing')&&!localEmptyPreview&&!establishedWorkspace()&&!localStorage.getItem(welcomePreference))onboarding();
   else if(!migrationRequired&&(ledger.settings.welcome_step||

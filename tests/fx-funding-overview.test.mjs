@@ -132,3 +132,15 @@ test('departure goal and remaining exchange retain confirmed values and expose r
   assert.equal(q.departureDifference,0);
   assert.equal(q.targetDifference,94320);
 });
+
+test('legacy trip selection migrates only known planned IDs and never overwrites a synced selection',async()=>{
+  const {migrateTripScenario,tripScenarioSelection}=await import('../nextgen/product-finance.mjs');
+  const ledger={...emptyLedger(),records:[
+    {id:'a',entity:'trip',data:{status:'PLANNED'}},
+    {id:'b',entity:'trip',data:{status:'CONFIRMED'}}]};
+  assert.deepEqual(migrateTripScenario(ledger,'["a","a","b","missing"]'),{a:true});
+  assert.equal(migrateTripScenario(ledger,'not json'),null);
+  ledger.settings.trip_scenario={a:false,b:true};
+  assert.equal(migrateTripScenario(ledger,'["a"]'),null);
+  assert.deepEqual([...tripScenarioSelection(ledger)],['b']);
+});

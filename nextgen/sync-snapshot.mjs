@@ -1,7 +1,7 @@
 import {digest,exportLedger,inspectBackup} from './repository.mjs';
 import {clone,emptyLedger} from './ledger.mjs';
 import {calendarDay,weekOf} from './lesson-time.mjs';
-import {equal,mergeRows,weekSettings,sharedSettings,latestModification} from './sync-shared.mjs';
+import {equal,mergeRows,weekSettings,mapSettings,sharedSettings,latestModification} from './sync-shared.mjs';
 
 const utf8=new TextEncoder();
 export const limit=700*1024;
@@ -84,7 +84,7 @@ export function projectSync(ledger) {
   for(const key of sharedSettings) {
     if(!Object.hasOwn(ledger.settings,key))continue;
     const value=ledger.settings[key];
-    if(weekSettings.has(key)) {
+    if(mapSettings.has(key)) {
       for(const [date,figure] of Object.entries(value??{}))rows.set(key+'/'+date,figure);
     } else rows.set('setting/'+key,{value});
   }
@@ -122,9 +122,9 @@ async function hydrate(ledger,rows,{replace=false}={}) {
       const old=replace?null:batches.get(id);
       if(old&&old.hash!==value.hash)throw Error('A transfer batch has a different checksum. Preserve both backups and review the source.');
       next.batches.push(old??clone(value));
-    } else if(family==='setting'&&sharedSettings.has(id)&&!weekSettings.has(id)&&plain(value)&&Object.hasOwn(value,'value')) {
+    } else if(family==='setting'&&sharedSettings.has(id)&&!mapSettings.has(id)&&plain(value)&&Object.hasOwn(value,'value')) {
       next.settings[id]=clone(value.value);
-    } else if(weekSettings.has(family)) {
+    } else if(mapSettings.has(family)) {
       (next.settings[family]??={})[id]=clone(value);
     } else if(family==='source'&&plain(value)&&id===value.version+':'+value.hash&&typeof value.raw==='string'&&
       await digest(value.raw)===value.hash) {

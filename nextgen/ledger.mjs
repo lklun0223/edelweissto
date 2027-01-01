@@ -582,6 +582,9 @@ export function validateRelations(ledger, operations=new Map()) {
   const settings=ledger.settings;
   if(!settings||typeof settings!=='object'||Array.isArray(settings))throw Error('Workspace settings need recovery.');
   validateJourney(settings);
+  if(settings.trip_scenario!==undefined&&(!settings.trip_scenario||typeof settings.trip_scenario!=='object'||Array.isArray(settings.trip_scenario)||
+    Object.entries(settings.trip_scenario).some(([id,excluded])=>!id||['__proto__','constructor','prototype'].includes(id)||typeof excluded!=='boolean')))
+    throw Error('Trip funding selections are invalid.');
   if(ledger.reference_rates!==undefined&&(!Array.isArray(ledger.reference_rates)||ledger.reference_rates.some(row=>!validReference(row))))throw Error('Saved reference metadata is invalid.');
   if(settings.fx_overrides!==undefined){
     if(!settings.fx_overrides||typeof settings.fx_overrides!=='object'||Array.isArray(settings.fx_overrides))throw Error('Planning overrides are invalid.');

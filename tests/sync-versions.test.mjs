@@ -102,3 +102,36 @@ test('compatible changes still sync automatically and concurrent device edits bl
   assert.equal(fixture.current().records.find(row=>row.entity==='trip').data.note,'Local edit');
   assert.equal(fixture.current().records.find(row=>row.entity==='trip_budget_item').data.amount,125);
 });
+
+test('trip exclusion, re-inclusion and independent changes sync by trip without changing payments',async()=>{
+  const fixture=await build();
+  await fixture.engine.replace(await fixture.engine.preview(),'cloud',{consent:true});
+  fixture.editDevice(ledger=>{
+    ledger.records.find(row=>row.entity==='trip').data.status='PLANNED';
+    ledger.settings.trip_scenario={'trip-cloud':true};
+  });
+  const originalRecords=fixture.current().records;
+  const upload=await fixture.engine.preview();
+  assert.equal(upload.needsVersionChoice,false);
+  await fixture.engine.apply(upload,{consent:true});
+  let rows=new Map(JSON.parse(fixture.head().payload).rows);
+  assert.equal(rows.get('trip_scenario/trip-cloud'),true);
+  // An independent exclusion on the other device and re-inclusion here
+  // must not overwrite each other, including explicit false.
+  fixture.editDevice(ledger=>{ledger.settings.trip_scenario['trip-cloud']=false;});
+  rows.set('trip_scenario/trip-other',true);
+  await fixture.publish(rows);
+  const merge=await fixture.engine.preview();
+  assert.equal(merge.conflicts.length,0);
+  await fixture.engine.apply(merge,{consent:true});
+  assert.deepEqual(fixture.current().settings.trip_scenario,{'trip-cloud':false,'trip-other':true});
+  assert.deepEqual(fixture.current().records.map(row=>row.data),originalRecords.map(row=>row.data));
+  rows=new Map(JSON.parse(fixture.head().payload).rows);
+  assert.equal(rows.get('trip_scenario/trip-cloud'),false);
+  assert.equal(rows.get('trip_scenario/trip-other'),true);
+  // A cloud-side toggle is downloaded to the existing workspace.
+  rows.set('trip_scenario/trip-cloud',true);
+  await fixture.publish(rows);
+  await fixture.engine.apply(await fixture.engine.preview(),{consent:true});
+  assert.equal(fixture.current().settings.trip_scenario['trip-cloud'],true);
+});

@@ -115,10 +115,11 @@
   #nextgen-workspace .p4-trip-option>.p4-row{padding-block-end:.4rem;border-bottom:0;}
   #nextgen-workspace .p4-trip-option[data-full-unpaid=true] .p4-row-balance{display:none;}
   #nextgen-workspace .p4-scenario-option{
-    position:static;align-self:flex-start;min-block-size:44px;min-inline-size:64px;
+    position:static;align-self:flex-end;min-block-size:44px;min-inline-size:64px;
     margin:0 .75rem .25rem;padding:.35rem .55rem;border:0;background:none;
     border-radius:6px;color:var(--product-muted);font-size:.77rem;
   }
+  #nextgen-workspace .p4-scenario-option:focus-visible{outline:2px solid var(--product-action);outline-offset:1px;}
   #nextgen-workspace .p4-scenario-option[aria-pressed=true]{background:var(--p4-select);color:var(--product-action);}
   /* Flat settings list and comfortable single-column panels. */
   #nextgen-workspace .ng-settings-choices{padding:.25rem .75rem;border-radius:12px;}
@@ -134,4 +135,13 @@
     flex:1;min-height:44px;font-size:.84rem;padding:.45rem .55rem;justify-content:center;
   }
   body:has(.p4-workspace[data-editing]) #nextgen-workspace[data-route]{padding-block-end:max(.7rem,env(safe-area-inset-bottom));}
+}
+
+/* Keep the update visible without throwing away a foreground editor or draft. */
+.ng-release-notice:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:.6rem;flex-wrap:wrap;margin:0 0 .7rem;padding:.55rem .75rem;border:1px solid var(--product-line);border-radius:10px;background:var(--product-surface);font-size:.82rem;overflow-wrap:anywhere;}
+.ng-release-notice .ng-button{min-height:44px;flex:none;}
+@media(max-width:690px){
+  #nextgen-workspace .ng-terminal-board .ng-terminal-metric:has(.ng-number-explain){min-height:44px;}
+  #nextgen-workspace .ng-settings-choices button small{overflow-wrap:anywhere;}
+  dialog[open] :is(.ng-sheet-body,.ng-editor-body){scroll-padding-block:16px;overscroll-behavior:contain;}
 }
